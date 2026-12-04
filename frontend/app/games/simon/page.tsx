@@ -9,7 +9,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useAccount, useSignMessage, useWriteContract, useReadContract } from "wagmi";
 import { keccak256, toBytes } from "viem";
 import MintScorePrompt from "@/components/MintScorePrompt";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import GuestScorePrompt, { GuestPlayChip, SetupPlayChip } from "@/components/GuestScorePrompt";
@@ -477,7 +477,7 @@ export default function SimonGamePage() {
   const [petEvolveAtLevel, setPetEvolveAtLevel] = useState<number>(1);
   const [gameTimeMs, setGameTimeMs] = useState(0);
 
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, user } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const { writeContractAsync } = useWriteContract();
   const isMiniPay = useIsMiniPay();

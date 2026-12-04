@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 
@@ -22,7 +22,7 @@ import { useIsMiniPay } from "@/hooks/useMiniPay";
 const DISCONNECT_DELAY_MS = 5000;
 
 export function useWalletAuthSync(): void {
-  const { authenticated, logout, ready } = usePrivy();
+  const { authenticated, logout, ready } = useAuth();
   const { address } = useAccount();
   const isMiniPay = useIsMiniPay();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

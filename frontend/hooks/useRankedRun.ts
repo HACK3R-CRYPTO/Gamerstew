@@ -20,7 +20,7 @@
 import { outOfEnergy, energyChanged } from "@/lib/energy";
 import { useCallback, useRef, useState } from "react";
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
@@ -45,7 +45,7 @@ export type RankedStatus = "idle" | "checking" | "wallet" | "saving" | "saved" |
 export function useRankedRun(game: GameId) {
   const { address } = useAccount();
   const { authed } = useAuthStatus();
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, user } = useAuth();
   const isMiniPay = useIsMiniPay();
   const { writeContractAsync } = useWriteContract();
   const { data: hasMinted } = useReadContract({

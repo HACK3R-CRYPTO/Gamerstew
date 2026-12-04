@@ -23,7 +23,7 @@ import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
 import { useRouter } from "next/navigation";
 import { useAccount, useSignMessage, useWriteContract, useReadContract } from "wagmi";
 import MintScorePrompt from "@/components/MintScorePrompt";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import { PET_STAGES, petForLevel } from "@/lib/pets";
@@ -238,7 +238,7 @@ export default function StackTowerPage() {
     }
   }, [phase, isGuest]);
 
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, user } = useAuth();
   // signMessageAsync is unused for stack (no tap-log replay) but kept here
   // so the import shape matches simon · easier diff when we add anti-replay.
   useSignMessage();

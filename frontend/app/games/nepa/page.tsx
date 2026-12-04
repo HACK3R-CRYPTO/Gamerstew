@@ -29,7 +29,7 @@ import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
 import { useRouter } from "next/navigation";
 import { useAccount, useWriteContract, useReadContract } from "wagmi";
 import MintScorePrompt from "@/components/MintScorePrompt";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import { PET_STAGES, petForLevel, type PetStage } from "@/lib/pets";
@@ -387,7 +387,7 @@ export default function NepaGamePage() {
   const needsMint = authed && hasMinted === false;
   const isGuest = !authed && !authPending;
 
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, user } = useAuth();
   const { writeContractAsync } = useWriteContract();
   const isMiniPay = useIsMiniPay();
   const isEmbeddedWallet = user?.linkedAccounts?.some(

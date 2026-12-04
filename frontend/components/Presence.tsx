@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAccount } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { asInvite, openOwnLine, type OwnInvite } from "@/lib/ownLine";
 import { track } from "@/lib/track";
@@ -26,7 +26,7 @@ function done(): string[] { try { const v = JSON.parse(window.localStorage.getIt
 function markDone(i: OwnInvite) { try { window.localStorage.setItem(DONE_KEY, JSON.stringify([...done().filter((k) => k !== key(i)), key(i)].slice(-40))); } catch { /* private window: it may show once more */ } }
 
 export default function Presence() {
-  const { address: realAddress } = useAccount(); const { authenticated, getAccessToken } = usePrivy(); const realMiniPay = useIsMiniPay();
+  const { address: realAddress } = useAccount(); const { authenticated, getAccessToken } = useAuth(); const realMiniPay = useIsMiniPay();
   const router = useRouter(); const pathname = usePathname();
   // a way to stand in as a player while testing on a developer's machine; never in the real app
   const test = process.env.NODE_ENV !== "production" && typeof window !== "undefined" ? (window as unknown as { __presenceWallet?: string }).__presenceWallet : undefined;

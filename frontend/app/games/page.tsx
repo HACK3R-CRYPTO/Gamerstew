@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useReadContract } from "wagmi";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI } from "@/lib/contracts";
 import AppHeader from "@/components/AppHeader";
@@ -391,7 +391,7 @@ function GameCard({ game, onClick }: { game: typeof GAMES[number]; onClick: () =
 // ─── page ───────────────────────────────────────────────────────────────
 export default function GamesPage() {
   const router = useRouter();
-  const { authenticated } = usePrivy();
+  const { authenticated } = useAuth();
   const { address } = useAccount();
   const [isDesktop, setIsDesktop] = useState(false);
   // Framed inside a Vatar world? Hide the guest "sign in" banner — the Vatar

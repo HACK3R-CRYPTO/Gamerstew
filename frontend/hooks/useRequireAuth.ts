@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 
@@ -44,7 +44,7 @@ export function useRequireAuth(): { ready: boolean; authed: boolean } {
 // free-play routes: guests may enter and play, and the page decides
 // at the action layer (score save, leaderboard) what needs a session.
 export function useAuthStatus(): { ready: boolean; authed: boolean; pending: boolean } {
-  const { ready, authenticated } = usePrivy();
+  const { ready, authenticated } = useAuth();
   const { address } = useAccount();
   const isMiniPay = useIsMiniPay();
 

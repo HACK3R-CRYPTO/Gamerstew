@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
 import { useAccount, useBalance, useReadContract, useWriteContract, usePublicClient } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { celo } from "viem/chains";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI, detectFeeSpread } from "@/lib/contracts";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
@@ -81,7 +81,7 @@ export default function Onboarding({
   const { address } = useAccount();
   const isMiniPay = useIsMiniPay();
   const { writeContractAsync } = useWriteContract();
-  const { getAccessToken, logout } = usePrivy();
+  const { getAccessToken, logout } = useAuth();
 
   // Balance · refetches every 6s while the user is on the switch-on panel, every 15s otherwise.
   const { data: balance, refetch: refetchBalance } = useBalance({

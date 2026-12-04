@@ -18,7 +18,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useBalance, useReadContract, useWriteContract, usePublicClient } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI, detectFeeSpread, MINIPAY_DEEPLINKS } from "@/lib/contracts";
@@ -44,7 +44,7 @@ function MintInner() {
   // requested destination through the chain of redirects.
   const afterMint = `/verify?next=${encodeURIComponent(next)}`;
 
-  const { authenticated, ready } = usePrivy();
+  const { authenticated, ready } = useAuth();
   const { address } = useAccount();
   const isMiniPay = useIsMiniPay();
   const { writeContractAsync } = useWriteContract();

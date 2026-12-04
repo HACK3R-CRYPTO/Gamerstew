@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAccount, useSignMessage } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useSelfVerification } from "@/contexts/SelfVerificationContext";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { claimMission, claimMissionMiniPay } from "@/app/actions/missions";
@@ -70,7 +70,7 @@ export default function DailyRewardsModal({
   const address = realAddress ?? devWallet;
 
   const isMiniPay = useIsMiniPay();
-  const { getAccessToken } = usePrivy();
+  const { getAccessToken } = useAuth();
   const { signMessageAsync } = useSignMessage();
 
   const [missions, setMissions] = useState<ApiMission[] | null>(null);

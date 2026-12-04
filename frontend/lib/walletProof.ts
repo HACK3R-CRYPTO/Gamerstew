@@ -1,4 +1,4 @@
-import { PrivyClient } from "@privy-io/server-auth";
+import { tokenOwnsWallet } from "@/lib/server/authProof";
 import { createPublicClient, fallback, http, type PublicClient } from "viem";
 import { celo } from "viem/chains";
 import { CONTRACT_ADDRESSES } from "@/lib/contracts";
@@ -32,25 +32,11 @@ import { CONTRACT_ADDRESSES } from "@/lib/contracts";
 //         one could be contested later.
 //     Reserve irreversible effects for the strong proof.
 
-const privy = new PrivyClient(
-  process.env.NEXT_PUBLIC_PRIVY_APP_ID!,
-  process.env.PRIVY_APP_SECRET!,
-);
-
-export async function verifyPrivyOwnership(
+export function verifyPrivyOwnership(
   accessToken: string,
   claimedWallet: string,
 ): Promise<boolean> {
-  try {
-    const claims = await privy.verifyAuthToken(accessToken);
-    const user = await privy.getUser(claims.userId);
-    const wallets = user.linkedAccounts.filter(
-      (a: { type: string }) => a.type === "wallet",
-    ) as { type: string; address: string }[];
-    return wallets.some(w => w.address.toLowerCase() === claimedWallet.toLowerCase());
-  } catch {
-    return false;
-  }
+  return tokenOwnsWallet(accessToken, claimedWallet);
 }
 
 const readClient = createPublicClient({

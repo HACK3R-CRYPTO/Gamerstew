@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
-import { usePrivy, useLogin, useConnectWallet } from "@privy-io/react-auth";
+import { useLogin, useConnectWallet } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useDisconnect } from "wagmi";
 import { useAudioSettings } from "@/hooks/useAudioSettings";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
@@ -504,7 +505,7 @@ function climbPillLabel(climb: { phase: string; endsAt: string } | null): string
 export default function HomePage() {
   preload("/logo-full.png", { as: "image", fetchPriority: "high" }); // this screen shows the logo first
   const router = useRouter();
-  const { authenticated, user, ready, logout } = usePrivy();
+  const { authenticated, user, ready, logout } = useAuth();
   // Privy's useLogin gives us a guaranteed onComplete callback that fires
   // after auth (and embedded-wallet creation) finishes. This is the source
   // of truth for "the user is now signed in" · using it instead of watching

@@ -6,7 +6,7 @@ import StreakFlame from "@/components/StreakFlame";
 import { petForLevel, restingMood } from "@/lib/pets";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useBalance, useReadContract } from "wagmi";
 import { celo } from "viem/chains";
 import { formatEther } from "viem";
@@ -81,7 +81,7 @@ const readHeaderAs = (): HeaderAs | null => (process.env.NODE_ENV !== "productio
 export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" } = {}) {
   const T = tone === "light" ? LIGHT : DARK;
   const router = useRouter();
-  const { authenticated, logout } = usePrivy();
+  const { authenticated, logout } = useAuth();
   const { address } = useAccount();
   const audio = useAudioSettings();
   // Notifications sheet · slides up from the bottom when the bell is

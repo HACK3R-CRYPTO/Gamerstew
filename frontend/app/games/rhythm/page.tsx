@@ -6,7 +6,7 @@ import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useAccount, useSignMessage, useWriteContract, useReadContract } from "wagmi";
 import MintScorePrompt from "@/components/MintScorePrompt";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import GuestScorePrompt, { GuestPlayChip, SetupPlayChip } from "@/components/GuestScorePrompt";
@@ -932,7 +932,7 @@ export default function RhythmGamePage() {
 
   // Auth context — Privy users provide a JWT, MiniPay users sign a message.
   // Both code paths live in the submit effect below.
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, user } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const { writeContractAsync } = useWriteContract();
   const isMiniPay = useIsMiniPay();
