@@ -16,6 +16,7 @@
     "@goodcash/sdk": "0.2.1",
     "@goodsdks/citizen-sdk": "^1.2.3",
     "@goodsdks/identity-sdk": "^1.0.5",
+    "@magic-sdk/admin": "^2.8.4",
     "@privy-io/react-auth": "^3.21.2",
     "@privy-io/server-auth": "^1.32.5",
     "@privy-io/wagmi": "^4.0.5",
