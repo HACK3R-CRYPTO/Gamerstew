@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMagicAuth } from "@/contexts/MagicAuthContext";
+import { hasInjectedWallet, useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
 import { getRememberedProvider, type AuthProviderKind } from "@/lib/magic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,8 +44,9 @@ export default function SignInSheet({
   showWalletOption = false,
 }: SignInSheetProps) {
   const magic = useMagicAuth();
+  const directWallet = useDirectWalletAuth();
   const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState<"email" | "google" | null>(null);
+  const [busy, setBusy] = useState<"email" | "google" | "wallet" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remembered, setRemembered] = useState<AuthProviderKind | null>(null);
 
@@ -340,9 +342,27 @@ export default function SignInSheet({
             {showWalletOption && (
               <button
                 type="button"
-                onClick={() => {
-                  onClose();
-                  onPrivyLogin();
+                onClick={async () => {
+                  if (!hasInjectedWallet()) {
+                    onClose();
+                    onPrivyLogin();
+                    return;
+                  }
+                  setError(null);
+                  setBusy("wallet");
+                  try {
+                    await directWallet.loginWithInjectedWallet();
+                    setBusy(null);
+                    onClose();
+                    onMagicSuccess();
+                  } catch (err) {
+                    setBusy(null);
+                    setError(
+                      err instanceof Error && err.message
+                        ? err.message
+                        : "Wallet sign-in was cancelled.",
+                    );
+                  }
                 }}
                 disabled={!!busy}
                 style={{
@@ -356,10 +376,11 @@ export default function SignInSheet({
                   fontWeight: 800,
                   letterSpacing: "0.06em",
                   cursor: busy ? "wait" : "pointer",
+                  opacity: busy && busy !== "wallet" ? 0.6 : 1,
                   fontFamily: "inherit",
                 }}
               >
-                CONNECT CRYPTO WALLET
+                {busy === "wallet" ? "SIGN MESSAGE IN WALLET…" : "CONNECT CRYPTO WALLET"}
               </button>
             )}
 
@@ -384,3 +405,4 @@ export default function SignInSheet({
     </div>
   );
 }
+

@@ -7,6 +7,7 @@ import { useAccount, useDisconnect } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuth } from "@/hooks/useAuth";
 import { useMagicAuth } from "@/contexts/MagicAuthContext";
+import { hasInjectedWallet, useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
 import { MAGIC_ENABLED } from "@/lib/magic";
 import SignInSheet from "@/components/SignInSheet";
 
@@ -102,9 +103,12 @@ function ConnectInner() {
 
   const { login, logout, authenticated, ready, provider } = useAuth();
   const { completingOAuth, oauthError, consumeOAuthNext } = useMagicAuth();
+  const directWallet = useDirectWalletAuth();
   const { address } = useAccount();
   const isMiniPay = useIsMiniPay();
   const [showSignIn, setShowSignIn] = useState(false);
+  const [walletBusy, setWalletBusy] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
 
   // A session only counts when there's a usable wallet address behind it.
   // Privy can stay authenticated=true long after the player disconnects
@@ -142,6 +146,27 @@ function ConnectInner() {
     if (MAGIC_ENABLED) { setShowSignIn(true); return; }
     login();
   };
+  const cryptoWalletLogin = async () => {
+    if (zombieSession) { connectWallet(); return; }
+    if (!hasInjectedWallet()) {
+      login();
+      return;
+    }
+    if (walletBusy) return;
+    setWalletError(null);
+    setWalletBusy(true);
+    try {
+      await directWallet.loginWithInjectedWallet();
+    } catch (err) {
+      setWalletError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Wallet sign-in was cancelled.",
+      );
+    } finally {
+      setWalletBusy(false);
+    }
+  };
 
   // MiniPay auto-connects via components/MiniPayConnector.tsx. Per the Celo
   // MiniPay reference, apps running inside MiniPay must NOT show any
@@ -159,7 +184,13 @@ function ConnectInner() {
     }
   }, [isConnected, params, consumeOAuthNext, router]);
   const shortAddr = address ? `${address.slice(0, 6)}...${address.slice(-4)}` : null;
-  const source = isMiniPay ? "MiniPay" : provider === "magic" ? "Magic" : "Privy";
+  const source = isMiniPay
+    ? "MiniPay"
+    : provider === "magic"
+      ? "Magic"
+      : provider === "wallet"
+        ? "Wallet"
+        : "Privy";
 
   // Copy-to-clipboard for the full address. New players signing in with
   // Google have an embedded wallet but no UI to grab the address, so they
@@ -502,14 +533,14 @@ function ConnectInner() {
               ) : (
                 // Not connected — show wallet options (non-MiniPay only)
                 <>
-                  {oauthError && (
+                  {(oauthError || walletError) && (
                     <div style={{
                       padding: "10px 14px", borderRadius: 13,
                       background: "rgba(244,63,94,0.12)",
                       border: "1px solid rgba(244,63,94,0.45)",
                       color: "#fda4af", fontSize: 11.5, lineHeight: 1.4,
                     }}>
-                      {oauthError}
+                      {walletError || oauthError}
                     </div>
                   )}
                   {zombieSession && (
@@ -571,12 +602,12 @@ function ConnectInner() {
                   />
 
                   <JuicyBtn
-                    onClick={freshLogin}
+                    onClick={cryptoWalletLogin}
                     wall="#003050"
                     gradient="linear-gradient(160deg, #67e8f9 0%, #06b6d4 50%, #0e7490 100%)"
                     glow="rgba(6,182,212,0.6)"
-                    label="CRYPTO WALLET"
-                    sub="MetaMask · MiniPay · WalletConnect"
+                    label={walletBusy ? "SIGN IN WALLET…" : "CRYPTO WALLET"}
+                    sub="MetaMask · Rabby · WalletConnect"
                     icon={
                       <svg width="28" height="28" viewBox="0 0 24 24" fill="white">
                         <rect x="2" y="5" width="20" height="14" rx="3" fill="none" stroke="white" strokeWidth="2"/>

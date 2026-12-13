@@ -3,22 +3,26 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 import { useMagicAuth } from "@/contexts/MagicAuthContext";
+import { useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
 import { setRememberedProvider, type AuthProviderKind } from "@/lib/magic";
 
 // ─── The one sign-in hook pages use ──────────────────────────────────────────
 // Pages and games ask this hook who the player is and for a token the server
-// can check, instead of calling Privy or Magic directly.
+// can check, instead of calling Privy, Magic, or wallet auth directly.
 //
-// Two providers run side-by-side (docs/sign-in-costs.md):
-//   · Privy: existing email/Google players (and external wallets until step 4)
-//   · Magic: new email/Google sign-ups; getAccessToken() returns "magic:<did>"
-// The server reads both through lib/server/authProof.ts.
+// Three providers run side-by-side (docs/sign-in-costs.md):
+//   · Privy:  existing email/Google players
+//   · Magic:  new email/Google sign-ups ("magic:<did>")
+//   · Wallet: MetaMask/Rabby direct connect ("wlt:<payload>.<sig>")
+// The server reads all three through lib/server/authProof.ts.
 
 type LinkedAccount = { type: string; address?: string; walletClientType?: string };
+export type ActiveAuthProvider = AuthProviderKind | "wallet";
 
 export function useAuth() {
   const privy = usePrivy();
   const magic = useMagicAuth();
+  const directWallet = useDirectWalletAuth();
 
   // Remember when a device has signed in via Privy so returning Google players
   // go straight to Privy without an extra email step.
@@ -28,22 +32,26 @@ export function useAuth() {
     }
   }, [privy.ready, privy.authenticated]);
 
-  const provider: AuthProviderKind | null = magic.authenticated
+  const provider: ActiveAuthProvider | null = magic.authenticated
     ? "magic"
-    : privy.authenticated
-      ? "privy"
-      : null;
+    : directWallet.authenticated
+      ? "wallet"
+      : privy.authenticated
+        ? "privy"
+        : null;
 
-  const ready = privy.ready && magic.ready;
-  const authenticated = privy.authenticated || magic.authenticated;
+  const ready = privy.ready && magic.ready && directWallet.ready;
+  const authenticated =
+    privy.authenticated || magic.authenticated || directWallet.authenticated;
 
   const privyLinked = (privy.user?.linkedAccounts ?? []) as LinkedAccount[];
   const isEmbeddedWallet =
     magic.authenticated ||
-    privyLinked.some((a) => a.type === "wallet" && a.walletClientType === "privy");
+    (!directWallet.authenticated &&
+      privyLinked.some((a) => a.type === "wallet" && a.walletClientType === "privy"));
 
-  // Provide a compatible `user` shape for Magic sessions so callers that read
-  // `user?.wallet?.address` or `user?.linkedAccounts` continue working cleanly.
+  // Provide a compatible `user` shape for Magic / direct-wallet sessions so
+  // callers that read `user?.wallet?.address` continue working cleanly.
   const user = useMemo(() => {
     if (privy.authenticated && privy.user) return privy.user;
     if (magic.authenticated && magic.address) {
@@ -60,22 +68,45 @@ export function useAuth() {
         ],
       } as unknown as typeof privy.user;
     }
+    if (directWallet.authenticated && directWallet.address) {
+      return {
+        id: `wallet:${directWallet.address.toLowerCase()}`,
+        wallet: { address: directWallet.address },
+        linkedAccounts: [
+          {
+            type: "wallet",
+            address: directWallet.address,
+            walletClientType: "injected",
+          },
+        ],
+      } as unknown as typeof privy.user;
+    }
     return privy.user;
-  }, [privy.authenticated, privy.user, magic.authenticated, magic.address, magic.email]);
+  }, [
+    privy.authenticated,
+    privy.user,
+    magic.authenticated,
+    magic.address,
+    magic.email,
+    directWallet.authenticated,
+    directWallet.address,
+  ]);
 
   const getAccessToken = useCallback(async (): Promise<string | null> => {
     if (magic.authenticated) return magic.getAccessToken();
+    if (directWallet.authenticated) return directWallet.getAccessToken();
     if (privy.authenticated) return privy.getAccessToken();
     return null;
-  }, [magic, privy]);
+  }, [magic, directWallet, privy]);
 
   const logout = useCallback(async () => {
     setRememberedProvider(null);
     const jobs: Promise<unknown>[] = [];
     if (magic.authenticated) jobs.push(magic.logout());
+    if (directWallet.authenticated) jobs.push(directWallet.logout());
     if (privy.authenticated) jobs.push(privy.logout());
     await Promise.allSettled(jobs);
-  }, [magic, privy]);
+  }, [magic, directWallet, privy]);
 
   return {
     ready,

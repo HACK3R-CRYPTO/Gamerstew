@@ -60,3 +60,4 @@ export async function POST(req: Request) {
     return NextResponse.json({ provider: "privy" as const });
   }
 }
+

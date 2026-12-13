@@ -1,15 +1,17 @@
 import { PrivyClient } from "@privy-io/server-auth";
 import { Magic } from "@magic-sdk/admin";
+import { createHmac, timingSafeEqual } from "crypto";
 
 // ─── Who does this sign-in token belong to? ──────────────────────────────────
 // The one place the server reads a browser's sign-in token. Every check that
 // used to call Privy on its own (score submits, missions, the gas faucet,
-// friend rooms, wallet proofs) asks this instead, so a second sign-in
-// provider is added here once rather than in every file.
+// friend rooms, wallet proofs) asks this instead, so every sign-in provider
+// is verified here once rather than in every file.
 //
-// Two providers issue tokens: Privy (every player so far) and Magic (new
-// email/Google sign-ups, docs/sign-in-costs.md). The browser marks a Magic
-// token with a "magic:" prefix; anything else is read as a Privy token.
+// Three providers issue tokens (docs/sign-in-costs.md):
+//   · "magic:<did>" — Magic DID token (new email/Google sign-ups)
+//   · "wlt:<p>.<s>" — HMAC-signed wallet session (MetaMask/Rabby direct connect)
+//   · anything else — Privy access token (existing players)
 //
 // Not a 'use server' file on purpose: every export of one of those becomes an
 // endpoint the browser can call, and this must stay server-internal.
@@ -37,6 +39,47 @@ const magicClient = () => {
 };
 
 export const MAGIC_PREFIX = "magic:";
+export const WALLET_PREFIX = "wlt:";
+export const WALLET_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function walletSigningSecret(): string | null {
+  return process.env.WALLET_AUTH_SECRET || process.env.INTERNAL_SECRET || process.env.PRIVY_APP_SECRET || null;
+}
+
+/** Issues a stateless HMAC-SHA256 bearer token after verifying a wallet signature. */
+export function issueWalletToken(address: string): { token: string; exp: number } {
+  const secret = walletSigningSecret();
+  if (!secret) throw new Error("Missing server signing secret");
+  const lower = address.toLowerCase();
+  const exp = Date.now() + WALLET_TOKEN_TTL_MS;
+  const payload = Buffer.from(JSON.stringify({ a: lower, exp })).toString("base64url");
+  const sig = createHmac("sha256", secret).update(payload).digest("base64url");
+  return { token: `${WALLET_PREFIX}${payload}.${sig}`, exp };
+}
+
+function walletTokenOwner(raw: string): TokenOwner | null {
+  const secret = walletSigningSecret();
+  if (!secret) return null;
+  const dot = raw.indexOf(".");
+  if (dot <= 0 || dot === raw.length - 1) return null;
+  const payload = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  const expected = createHmac("sha256", secret).update(payload).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      a?: unknown;
+      exp?: unknown;
+    };
+    if (typeof parsed.a !== "string" || !/^0x[0-9a-f]{40}$/.test(parsed.a)) return null;
+    if (typeof parsed.exp !== "number" || Date.now() > parsed.exp) return null;
+    return { userId: `wallet:${parsed.a}`, wallets: [parsed.a] };
+  } catch {
+    return null;
+  }
+}
 
 async function magicOwner(didToken: string): Promise<TokenOwner | null> {
   const client = magicClient();
@@ -69,6 +112,7 @@ async function privyOwner(token: string): Promise<TokenOwner | null> {
 export async function tokenOwner(token: string | null | undefined): Promise<TokenOwner | null> {
   if (!token) return null;
   if (token.startsWith(MAGIC_PREFIX)) return magicOwner(token.slice(MAGIC_PREFIX.length));
+  if (token.startsWith(WALLET_PREFIX)) return walletTokenOwner(token.slice(WALLET_PREFIX.length));
   return privyOwner(token);
 }
 
