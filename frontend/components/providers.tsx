@@ -4,6 +4,7 @@ import { PrivyProvider } from '@privy-io/react-auth';
 import { WagmiProvider } from '@privy-io/wagmi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { wagmiConfig, supportedChains } from '@/lib/wagmiConfig';
+import { getBrandLogoSrc } from '@/lib/brandLogo';
 import { Toaster } from 'react-hot-toast';
 import { SelfVerificationProvider } from '@/contexts/SelfVerificationContext';
 import { MagicAuthProvider } from '@/contexts/MagicAuthContext';
@@ -36,7 +37,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         appearance: {
           theme: 'dark',
           accentColor: '#7b2ff7',
-          logo: '/logo-full.png',
+          logo: getBrandLogoSrc(),
           showWalletLoginFirst: false,
         },
         loginMethods: ['google', 'email', 'wallet'],

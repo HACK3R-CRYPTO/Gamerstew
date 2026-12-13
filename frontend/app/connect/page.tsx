@@ -5,11 +5,13 @@ import { Suspense, useEffect, useState } from "react";
 import { useConnectWallet } from "@privy-io/react-auth";
 import { useAccount, useDisconnect } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
+import { getBrandLogoSrc } from "@/lib/brandLogo";
 import { useAuth } from "@/hooks/useAuth";
 import { useMagicAuth } from "@/contexts/MagicAuthContext";
 import { hasInjectedWallet, useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
 import { MAGIC_ENABLED } from "@/lib/magic";
 import SignInSheet from "@/components/SignInSheet";
+import { DecemberSnow } from "@/components/DecemberDecor";
 
 const D = "/splash_screen_icons/dice.png";
 const G = "/splash_screen_icons/gamepad.png";
@@ -269,7 +271,7 @@ function ConnectInner() {
         {/* Logo */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/logo-full.png"
+          src={getBrandLogoSrc()}
           alt="Game Arena"
           style={{ width: "clamp(200px, 32vw, 420px)", height: "auto", animation: "bounce-scale-in 0.7s cubic-bezier(0.34,1.56,0.64,1) both" }}
         />
@@ -661,6 +663,7 @@ function ConnectInner() {
           </div>
         </div>
       </main>
+      <DecemberSnow tone="dark" />
       <SignInSheet
         open={showSignIn}
         onClose={() => setShowSignIn(false)}

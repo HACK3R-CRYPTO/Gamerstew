@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
+import { getBrandLogoSrc } from "@/lib/brandLogo";
 import { useLogin, useConnectWallet } from "@privy-io/react-auth";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useDisconnect } from "wagmi";
@@ -14,6 +15,7 @@ import { getHomeData } from "@/lib/homePreload";
 import { isEmbedded } from "@/lib/vatar";
 import Onboarding, { type OnboardingResult } from "@/components/Onboarding";
 import SignInSheet from "@/components/SignInSheet";
+import { DecemberSnow } from "@/components/DecemberDecor";
 import { MAGIC_ENABLED } from "@/lib/magic";
 
 const ONBOARDED_KEY = "gamearena:onboarded";
@@ -297,7 +299,7 @@ function HomeScreenMobile({
           what compresses the layout: the old flex: 1 hero was eating all
           leftover height, opening a ~40% dead gap between hero and CTAs. */}
       <div style={{ display: "flex", flexDirection: "column", paddingTop: "clamp(72px, 15vh, 136px)", position: "relative", zIndex: 2, gap: 20 }}>
-        <img src="/logo-full.png" alt="Game Arena" style={{ width: "82%", maxWidth: 360, alignSelf: "center", filter: "drop-shadow(0 4px 28px rgba(167,139,250,0.6))" }} />
+        <img src={getBrandLogoSrc()} alt="Game Arena" style={{ width: "82%", maxWidth: 360, alignSelf: "center", filter: "drop-shadow(0 4px 28px rgba(167,139,250,0.6))" }} />
         <h1 style={{ fontFamily: T.display, fontSize: 34, lineHeight: 1.0, color: T.ink, margin: 0, textAlign: "center", letterSpacing: "-0.01em" }}>
           Play. Compete. <span style={{ color: T.accent, textShadow: `0 0 18px ${T.accent}` }}>Win.</span>
         </h1>
@@ -372,7 +374,7 @@ function HomeScreenDesktop({
           <SoundToggle muted={muted} onToggle={onMute} size={34} />
           <TelegramLink />
         </div>
-        <img src="/logo-full.png" alt="Game Arena" style={{ width: "clamp(280px, 32vw, 440px)", height: "auto", filter: "drop-shadow(0 4px 32px rgba(167,139,250,0.55))" }} />
+        <img src={getBrandLogoSrc()} alt="Game Arena" style={{ width: "clamp(280px, 32vw, 440px)", height: "auto", filter: "drop-shadow(0 4px 32px rgba(167,139,250,0.55))" }} />
         <h1 style={{ fontFamily: T.display, fontSize: 56, lineHeight: 1.02, color: T.ink, margin: 0, letterSpacing: "-0.015em" }}>
           Play. Compete. <span style={{ color: T.accent, textShadow: `0 0 28px ${T.accent}` }}>Win.</span>
         </h1>
@@ -505,7 +507,7 @@ function climbPillLabel(climb: { phase: string; endsAt: string } | null): string
 }
 
 export default function HomePage() {
-  preload("/logo-full.png", { as: "image", fetchPriority: "high" }); // this screen shows the logo first
+  preload(getBrandLogoSrc(), { as: "image", fetchPriority: "high" }); // this screen shows the logo first
   const router = useRouter();
   const { authenticated, user, ready, logout } = useAuth();
   // Privy's useLogin gives us a guaranteed onComplete callback that fires
@@ -812,6 +814,7 @@ export default function HomePage() {
           onPlayFree={() => { dismissOnboarding(); router.push("/dashboard"); }}
         />
       )}
+      <DecemberSnow tone="light" />
       <SignInSheet
         open={showSignIn}
         onClose={() => setShowSignIn(false)}

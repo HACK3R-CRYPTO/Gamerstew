@@ -23,6 +23,7 @@ import { useAccount, useBalance, useReadContract, useWriteContract, usePublicCli
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI, detectFeeSpread, MINIPAY_DEEPLINKS } from "@/lib/contracts";
 import { captureReferralFromUrl, readPendingReferral, clearPendingReferral, resolveRefCode } from "@/lib/referral";
+import { getBrandLogoSrc } from "@/lib/brandLogo";
 
 // Minimum CELO we ask non-MiniPay wallets to hold before we let them tap
 // MINT. 0.002 CELO is a comfortable margin over the ~0.0005 CELO a Game
@@ -297,7 +298,7 @@ function MintInner() {
         {/* Logo */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/logo-full.png"
+          src={getBrandLogoSrc()}
           alt="Game Arena"
           style={{
             width: "clamp(140px, 28vw, 380px)",

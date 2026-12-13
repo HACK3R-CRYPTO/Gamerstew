@@ -19,6 +19,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
+import { getBrandLogoSrc } from "@/lib/brandLogo";
 
 // Brand palette references so every slide feels part of the app
 const GOLD = "#fbbf24";
@@ -358,7 +359,7 @@ const SLIDES: { key: string; render: () => React.ReactNode }[] = [
       }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/logo-full.png"
+          src={getBrandLogoSrc()}
           alt="Game Arena"
           style={{
             width: "clamp(260px, 55vw, 640px)",
