@@ -11,7 +11,8 @@ import { preload } from "react-dom";
 import { useRouter } from "next/navigation";
 import { captureReferralFromUrl } from "@/lib/referral";
 import { isEmbedded } from "@/lib/vatar";
-import { getBrandLogoSrc } from "@/lib/brandLogo";
+import { getBrandLogoSrc, isDecemberSeason } from "@/lib/brandLogo";
+import { DecemberSnow } from "@/components/DecemberDecor";
 
 const SHOW_MS = 1200; // long enough not to flash by, short enough not to be a wait
 const BITS: { src: string; x: string; y: string; size: number; turn: number; delay: number }[] = [
@@ -44,6 +45,7 @@ export default function SplashScreen() {
 
   return (
     <main className="sp" role="status" aria-live="polite" aria-label="Loading GameArena">
+      <DecemberSnow tone="light" />
       {BITS.map((b) => (
         // eslint-disable-next-line @next/next/no-img-element
         <img key={b.src} className="sp-bit" src={b.src} alt="" width={b.size} height={b.size} loading="lazy" decoding="async"
@@ -53,7 +55,7 @@ export default function SplashScreen() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="sp-logo" src={logoSrc} alt="Game Arena" fetchPriority="high" decoding="async" />
         <div className="sp-bar" aria-hidden><i /></div>
-        <p>Loading your games</p>
+        <p>{isDecemberSeason() ? "Loading your December arena" : "Loading your games"}</p>
       </div>
       <style>{`
         .sp { position: fixed; inset: 0; overflow: hidden; display: grid; place-items: center; background: radial-gradient(120% 60% at 50% 0%, #fbf8ff 0%, #f0e8ff 45%, #e2d6ff 100%); color: #22104f; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }

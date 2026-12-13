@@ -15,6 +15,7 @@ import { getHomeData } from "@/lib/homePreload";
 import { isEmbedded } from "@/lib/vatar";
 import Onboarding, { type OnboardingResult } from "@/components/Onboarding";
 import SignInSheet from "@/components/SignInSheet";
+import { DecemberSnow } from "@/components/DecemberDecor";
 import { MAGIC_ENABLED } from "@/lib/magic";
 
 const ONBOARDED_KEY = "gamearena:onboarded";
@@ -813,6 +814,7 @@ export default function HomePage() {
           onPlayFree={() => { dismissOnboarding(); router.push("/dashboard"); }}
         />
       )}
+      <DecemberSnow tone="light" />
       <SignInSheet
         open={showSignIn}
         onClose={() => setShowSignIn(false)}

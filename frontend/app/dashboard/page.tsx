@@ -16,6 +16,7 @@ import { useSelfVerification } from "@/contexts/SelfVerificationContext";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import InstallPrompt from "@/components/InstallPrompt";
 import WhatsNewModal from "@/components/WhatsNewModal";
+import { DecemberSnow } from "@/components/DecemberDecor";
 import PotCard from "@/components/home/PotCard";
 import StreakFlame from "@/components/StreakFlame";
 import FriendsStrip from "@/components/home/FriendsStrip";
@@ -570,6 +571,7 @@ export default function DashboardPage() {
       {/* Persistent header — full-viewport sticky band; content centers itself
           inside. The band carries the dark glass, the content sits on the
           page's column. */}
+      <DecemberSnow tone="light" />
       <AppHeader tone="light" />
 
 

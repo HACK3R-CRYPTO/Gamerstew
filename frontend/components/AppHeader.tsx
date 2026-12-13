@@ -3,6 +3,7 @@
 import Pet from "@/components/Pet";
 import EnergyLine from "@/components/EnergyLine";
 import StreakFlame from "@/components/StreakFlame";
+import { FestiveHeaderLights, SantaCapBadge } from "@/components/DecemberDecor";
 import { petForLevel, restingMood } from "@/lib/pets";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -269,6 +270,7 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
             overlay anchors to a relative wrapper around the button so it
             never breaks layout flex alignment. */}
         <div style={{ position: "relative", flexShrink: 0 }}>
+        <SantaCapBadge />
         <button onClick={showVatar ? undefined : () => router.push("/profile")} style={{
           width: 42, height: 42, borderRadius: 14, overflow: "hidden",
           background: identified
@@ -505,6 +507,7 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
           copy-address) + quick nav to profile / settings. Address-gated
           internally so guest taps no-op. */}
       <AccountSheet open={accountSheetOpen} onClose={() => setAccountSheetOpen(false)} />
+      <FestiveHeaderLights />
     </header>
   );
 }

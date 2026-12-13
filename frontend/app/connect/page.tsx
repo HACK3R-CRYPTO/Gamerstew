@@ -11,6 +11,7 @@ import { useMagicAuth } from "@/contexts/MagicAuthContext";
 import { hasInjectedWallet, useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
 import { MAGIC_ENABLED } from "@/lib/magic";
 import SignInSheet from "@/components/SignInSheet";
+import { DecemberSnow } from "@/components/DecemberDecor";
 
 const D = "/splash_screen_icons/dice.png";
 const G = "/splash_screen_icons/gamepad.png";
@@ -662,6 +663,7 @@ function ConnectInner() {
           </div>
         </div>
       </main>
+      <DecemberSnow tone="dark" />
       <SignInSheet
         open={showSignIn}
         onClose={() => setShowSignIn(false)}
