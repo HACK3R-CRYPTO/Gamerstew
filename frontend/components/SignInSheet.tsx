@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useMagicAuth } from "@/contexts/MagicAuthContext";
-import { hasInjectedWallet, useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
 import { getRememberedProvider, type AuthProviderKind } from "@/lib/magic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -16,8 +15,6 @@ export interface SignInSheetProps {
   onMagicSuccess: () => void;
   /** Post-auth route stored across Magic's Google OAuth redirect. */
   nextPath?: string;
-  /** Whether to show the Crypto Wallet button inside the sheet (used on /home). */
-  showWalletOption?: boolean;
 }
 
 async function lookupProvider(email: string): Promise<AuthProviderKind> {
@@ -41,12 +38,10 @@ export default function SignInSheet({
   onPrivyLogin,
   onMagicSuccess,
   nextPath = "/dashboard",
-  showWalletOption = false,
 }: SignInSheetProps) {
   const magic = useMagicAuth();
-  const directWallet = useDirectWalletAuth();
   const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState<"email" | "google" | "wallet" | null>(null);
+  const [busy, setBusy] = useState<"email" | "google" | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remembered, setRemembered] = useState<AuthProviderKind | null>(null);
@@ -353,51 +348,6 @@ export default function SignInSheet({
               </svg>
               {busy === "google" ? "REDIRECTING…" : "CONTINUE WITH GOOGLE"}
             </button>
-
-            {showWalletOption && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!hasInjectedWallet()) {
-                    onClose();
-                    onPrivyLogin();
-                    return;
-                  }
-                  setError(null);
-                  setBusy("wallet");
-                  try {
-                    await directWallet.loginWithInjectedWallet();
-                    setBusy(null);
-                    onClose();
-                    onMagicSuccess();
-                  } catch (err) {
-                    setBusy(null);
-                    setError(
-                      err instanceof Error && err.message
-                        ? err.message
-                        : "Wallet sign-in was cancelled.",
-                    );
-                  }
-                }}
-                disabled={!!busy}
-                style={{
-                  width: "100%",
-                  padding: "11px 16px",
-                  borderRadius: "12px",
-                  border: "1px solid rgba(103,232,249,0.35)",
-                  background: "rgba(6,182,212,0.1)",
-                  color: "#67e8f9",
-                  fontSize: "12px",
-                  fontWeight: 800,
-                  letterSpacing: "0.06em",
-                  cursor: busy ? "wait" : "pointer",
-                  opacity: busy && busy !== "wallet" ? 0.6 : 1,
-                  fontFamily: "inherit",
-                }}
-              >
-                {busy === "wallet" ? "SIGN MESSAGE IN WALLET…" : "CONNECT CRYPTO WALLET"}
-              </button>
-            )}
 
             {statusNote && !error && (
               <div

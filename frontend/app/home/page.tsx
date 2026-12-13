@@ -818,7 +818,6 @@ export default function HomePage() {
         onPrivyLogin={() => login()}
         onMagicSuccess={() => setShowOnboarding(true)}
         nextPath="/dashboard"
-        showWalletOption
       />
       {showAbout && (
         <AboutSheet
