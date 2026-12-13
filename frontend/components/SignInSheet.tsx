@@ -47,6 +47,7 @@ export default function SignInSheet({
   const directWallet = useDirectWalletAuth();
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState<"email" | "google" | "wallet" | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remembered, setRemembered] = useState<AuthProviderKind | null>(null);
 
@@ -54,6 +55,7 @@ export default function SignInSheet({
     if (open) {
       setRemembered(getRememberedProvider());
       setError(null);
+      setStatusNote(null);
       setBusy(null);
     }
   }, [open]);
@@ -69,21 +71,28 @@ export default function SignInSheet({
     }
 
     setError(null);
+    setStatusNote("Checking your email…");
     setBusy("email");
     try {
       const provider = await lookupProvider(cleaned);
       if (provider === "privy") {
+        setStatusNote("Existing account found — opening Privy sign-in…");
+        await new Promise((r) => setTimeout(r, 550));
         setBusy(null);
+        setStatusNote(null);
         onClose();
         onPrivyLogin();
         return;
       }
+      setStatusNote("New account — sending Magic login code…");
       await magic.loginWithEmail(cleaned);
       setBusy(null);
+      setStatusNote(null);
       onClose();
       onMagicSuccess();
     } catch (err) {
       setBusy(null);
+      setStatusNote(null);
       setError(
         err instanceof Error && err.message
           ? err.message
@@ -125,18 +134,24 @@ export default function SignInSheet({
       return;
     }
 
+    setStatusNote("Checking your email…");
     setBusy("google");
     try {
       const provider = await lookupProvider(cleaned);
       if (provider === "privy") {
+        setStatusNote("Existing account found — opening Privy sign-in…");
+        await new Promise((r) => setTimeout(r, 550));
         setBusy(null);
+        setStatusNote(null);
         onClose();
         onPrivyLogin();
         return;
       }
+      setStatusNote("New account — redirecting to Magic Google sign-in…");
       await magic.loginWithGoogle(nextPath);
     } catch (err) {
       setBusy(null);
+      setStatusNote(null);
       setError(
         err instanceof Error && err.message
           ? err.message
@@ -382,6 +397,23 @@ export default function SignInSheet({
               >
                 {busy === "wallet" ? "SIGN MESSAGE IN WALLET…" : "CONNECT CRYPTO WALLET"}
               </button>
+            )}
+
+            {statusNote && !error && (
+              <div
+                style={{
+                  padding: "9px 12px",
+                  borderRadius: "10px",
+                  background: "rgba(139,92,246,0.16)",
+                  border: "1px solid rgba(167,139,250,0.4)",
+                  color: "#ddd6fe",
+                  fontSize: "11.5px",
+                  lineHeight: 1.4,
+                  textAlign: "center",
+                }}
+              >
+                {statusNote}
+              </div>
             )}
 
             {error && (
