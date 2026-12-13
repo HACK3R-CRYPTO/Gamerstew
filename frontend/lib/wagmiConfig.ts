@@ -2,6 +2,7 @@ import { fallback, http } from 'wagmi';
 import { createConfig } from '@privy-io/wagmi';
 import { celo } from 'wagmi/chains';
 import { injected } from 'wagmi/connectors';
+import { magicConnector } from '@/lib/magicConnector';
 
 const customCelo = {
   ...celo,
@@ -21,7 +22,7 @@ export const wagmiConfig = createConfig({
   // the wagmi shim can wedge in a stale "disconnected" state when the
   // MiniPay tab is reopened, which looks to users like the auto-connect
   // broke.
-  connectors: [injected({ shimDisconnect: false })],
+  connectors: [injected({ shimDisconnect: false }), magicConnector()],
   // Multi-RPC fallback — if Forno throttles or goes down, wagmi fails over
   // to Ankr then 1rpc then wagmi's default. One bad node no longer stalls
   // the whole app, which matters on MiniPay where users cannot refresh

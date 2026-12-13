@@ -1,17 +1,12 @@
 'use server';
 
-import { PrivyClient } from '@privy-io/server-auth';
+import { tokenOwner } from '@/lib/server/authProof';
 import { createHash } from 'crypto';
 import { headers } from 'next/headers';
 
 // Server-only env. Both never ship to the browser bundle.
 const BACKEND_URL     = process.env.BACKEND_URL;
 const INTERNAL_SECRET = process.env.INTERNAL_SECRET;
-
-const privy = new PrivyClient(
-  process.env.NEXT_PUBLIC_PRIVY_APP_ID!,
-  process.env.PRIVY_APP_SECRET!,
-);
 
 export type ClaimGasResult =
   | { success: true;  txHash: string; amount: string }
@@ -39,21 +34,11 @@ export async function claimGas(
   }
 
   // Verify the JWT and pull the Privy userId for cross-wallet dedup.
-  let privyUserId: string | null = null;
-  try {
-    const claims = await privy.verifyAuthToken(accessToken);
-    const user   = await privy.getUser(claims.userId);
-    const wallet = user.linkedAccounts.find(
-      (a: { type: string }) => a.type === 'wallet',
-    ) as { type: string; address: string } | undefined;
-    if (!wallet) return { success: false, error: 'Unauthorized' };
-    if (wallet.address.toLowerCase() !== playerAddress.toLowerCase()) {
-      return { success: false, error: 'Unauthorized' };
-    }
-    privyUserId = claims.userId;
-  } catch {
+  const owner = await tokenOwner(accessToken);
+  if (!owner || owner.wallets[0] !== playerAddress.toLowerCase()) {
     return { success: false, error: 'Unauthorized' };
   }
+  const privyUserId: string | null = owner.userId;
 
   // Hash the request IP so the backend can enforce a per-IP daily cap without
   // either side storing raw IPs. Next.js puts the originating IP in x-forwarded-

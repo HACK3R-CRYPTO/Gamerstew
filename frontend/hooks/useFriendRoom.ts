@@ -17,7 +17,7 @@ import { openRoomSocket, type RoomSocket } from "@/lib/roomSocket";
 // arrive a little late.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 
@@ -125,7 +125,7 @@ export function useFriendRoom(game: string) {
   // chain, so the site checks this before it tells the game server; a guest
   // sends nothing and simply plays.
   const { address } = useAccount();
-  const { authenticated, getAccessToken } = usePrivy();
+  const { authenticated, getAccessToken } = useAuth();
   const miniPay = useIsMiniPay();
   const who = useCallback(async (): Promise<Record<string, string>> => {
     if (!address) return {};

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useReadContract } from "wagmi";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI } from "@/lib/contracts";
 import { HABITATS as HABITAT_TIERS, type HabitatTier } from "@/lib/habitats";
@@ -39,7 +39,7 @@ function Icon({ name, size = 16, color = "currentColor" }: { name: string; size?
 
 export default function ShopPage() {
   const router = useRouter();
-  const { authenticated } = usePrivy();
+  const { authenticated } = useAuth();
   const { address } = useAccount();
   const [isDesktop, setIsDesktop] = useState(false);
   useEffect(() => {

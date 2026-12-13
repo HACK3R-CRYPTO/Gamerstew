@@ -6,7 +6,7 @@ import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useAccount, useSignMessage, useWriteContract, useReadContract } from "wagmi";
 import MintScorePrompt from "@/components/MintScorePrompt";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import GuestScorePrompt, { GuestPlayChip, SetupPlayChip } from "@/components/GuestScorePrompt";
@@ -932,17 +932,10 @@ export default function RhythmGamePage() {
 
   // Auth context — Privy users provide a JWT, MiniPay users sign a message.
   // Both code paths live in the submit effect below.
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, isEmbeddedWallet } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const { writeContractAsync } = useWriteContract();
   const isMiniPay = useIsMiniPay();
-  // Privy-embedded wallets sign transactions silently (no popup). External
-  // wallets like MiniPay / injected show a confirmation. We use this to bump
-  // the gas limit for embedded (their estimation is sometimes too tight).
-  const isEmbeddedWallet = user?.linkedAccounts?.some(
-    (a: { type: string; walletClientType?: string }) =>
-      a.type === "wallet" && a.walletClientType === "privy"
-  );
 
   // On-chain submission UI states — finish screen renders different messaging
   // for "waiting for wallet", "tx rejected", "insufficient gas", etc.

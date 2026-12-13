@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useReadContract } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useSelfVerification } from "@/contexts/SelfVerificationContext";
@@ -58,7 +58,7 @@ function VerifyInner() {
   // pet + stats first, not the games hub.
   const next = params.get("next") ?? "/dashboard";
 
-  const { authenticated } = usePrivy();
+  const { authenticated } = useAuth();
   const { address } = useAccount();
   const isMiniPay = useIsMiniPay();
   const { isVerified, isVerificationResolved, hasLapsed, isVerifying, verifyIdentity, fvLink, popupBlocked } = useSelfVerification();

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
-import { usePrivy, useLogin, useConnectWallet } from "@privy-io/react-auth";
+import { useLogin, useConnectWallet } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useDisconnect } from "wagmi";
 import { useAudioSettings } from "@/hooks/useAudioSettings";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
@@ -12,6 +13,8 @@ import { type AllTimeEntry } from "@/lib/subgraph";
 import { getHomeData } from "@/lib/homePreload";
 import { isEmbedded } from "@/lib/vatar";
 import Onboarding, { type OnboardingResult } from "@/components/Onboarding";
+import SignInSheet from "@/components/SignInSheet";
+import { MAGIC_ENABLED } from "@/lib/magic";
 
 const ONBOARDED_KEY = "gamearena:onboarded";
 
@@ -504,7 +507,7 @@ function climbPillLabel(climb: { phase: string; endsAt: string } | null): string
 export default function HomePage() {
   preload("/logo-full.png", { as: "image", fetchPriority: "high" }); // this screen shows the logo first
   const router = useRouter();
-  const { authenticated, user, ready, logout } = usePrivy();
+  const { authenticated, user, ready, logout } = useAuth();
   // Privy's useLogin gives us a guaranteed onComplete callback that fires
   // after auth (and embedded-wallet creation) finishes. This is the source
   // of truth for "the user is now signed in" · using it instead of watching
@@ -546,6 +549,7 @@ export default function HomePage() {
   const [isDesktop, setIsDesktop] = useState(false);
   const [live, setLive] = useState<LiveData | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showSignIn, setShowSignIn] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   // Framed inside a Vatar world? Computed on the client after mount (SSR always
   // renders the standalone site) so the sign-in UI can be hidden — the Vatar
@@ -707,6 +711,10 @@ export default function HomePage() {
       connectWallet();
       return;
     }
+    if (MAGIC_ENABLED) {
+      setShowSignIn(true);
+      return;
+    }
     login();
   };
 
@@ -719,8 +727,10 @@ export default function HomePage() {
     if (new URLSearchParams(window.location.search).get("signin") !== "1") return;
     autoSignInRef.current = true;
     window.history.replaceState(null, "", window.location.pathname);
-    if (!authenticated) login();
-    else if (walletAddress) setShowOnboarding(true);
+    if (!authenticated) {
+      if (MAGIC_ENABLED) setShowSignIn(true);
+      else login();
+    } else if (walletAddress) setShowOnboarding(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, authenticated, walletAddress]);
 
@@ -802,6 +812,13 @@ export default function HomePage() {
           onPlayFree={() => { dismissOnboarding(); router.push("/dashboard"); }}
         />
       )}
+      <SignInSheet
+        open={showSignIn}
+        onClose={() => setShowSignIn(false)}
+        onPrivyLogin={() => login()}
+        onMagicSuccess={() => setShowOnboarding(true)}
+        nextPath="/dashboard"
+      />
       {showAbout && (
         <AboutSheet
           onClose={() => setShowAbout(false)}

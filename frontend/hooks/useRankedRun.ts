@@ -20,7 +20,7 @@
 import { outOfEnergy, energyChanged } from "@/lib/energy";
 import { useCallback, useRef, useState } from "react";
 import { useAccount, useReadContract, useWriteContract } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
@@ -45,14 +45,13 @@ export type RankedStatus = "idle" | "checking" | "wallet" | "saving" | "saved" |
 export function useRankedRun(game: GameId) {
   const { address } = useAccount();
   const { authed } = useAuthStatus();
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, isEmbeddedWallet } = useAuth();
   const isMiniPay = useIsMiniPay();
   const { writeContractAsync } = useWriteContract();
   const { data: hasMinted } = useReadContract({
     address: CONTRACT_ADDRESSES.GAME_PASS as `0x${string}`, abi: GAME_PASS_ABI, functionName: "hasMinted",
     args: address ? [address] : undefined, query: { enabled: !!address },
   });
-  const isEmbeddedWallet = user?.linkedAccounts?.some((a: { type: string; walletClientType?: string }) => a.type === "wallet" && a.walletClientType === "privy");
 
   const tokenRef = useRef<string | null>(null);
   const [status, setStatus] = useState<RankedStatus>("idle");

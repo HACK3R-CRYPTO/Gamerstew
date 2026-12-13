@@ -1,6 +1,6 @@
 'use server';
 
-import { PrivyClient } from '@privy-io/server-auth';
+import { tokenPrimaryWallet } from '@/lib/server/authProof';
 import { verifyMessage } from 'viem';
 
 // ─── Server-only env vars ────────────────────────────────────────────────────
@@ -15,25 +15,10 @@ const INTERNAL_SECRET = process.env.INTERNAL_SECRET;
 // Used to verify access tokens that browsers pass in — confirms the caller
 // actually logged in via Privy AND that their linked wallet matches the address
 // they claim to be submitting for. Blocks "submit a score for someone else".
-const privy = new PrivyClient(
-  process.env.NEXT_PUBLIC_PRIVY_APP_ID!,
-  process.env.PRIVY_APP_SECRET!,
-);
-
 // ═══ Auth verifiers ══════════════════════════════════════════════════════════
 
-async function verifyUser(accessToken: string, claimedAddress: string): Promise<boolean> {
-  try {
-    const claims = await privy.verifyAuthToken(accessToken);
-    const user   = await privy.getUser(claims.userId);
-    const wallet = user.linkedAccounts.find(
-      (a: { type: string }) => a.type === 'wallet',
-    ) as { type: string; address: string } | undefined;
-    if (!wallet) return false;
-    return wallet.address.toLowerCase() === claimedAddress.toLowerCase();
-  } catch {
-    return false;
-  }
+function verifyUser(accessToken: string, claimedAddress: string): Promise<boolean> {
+  return tokenPrimaryWallet(accessToken, claimedAddress);
 }
 
 // MiniPay users have no Privy JWT — they sign a short message with their

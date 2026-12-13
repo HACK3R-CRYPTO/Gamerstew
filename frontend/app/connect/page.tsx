@@ -2,9 +2,14 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { usePrivy, useConnectWallet } from "@privy-io/react-auth";
+import { useConnectWallet } from "@privy-io/react-auth";
 import { useAccount, useDisconnect } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
+import { useAuth } from "@/hooks/useAuth";
+import { useMagicAuth } from "@/contexts/MagicAuthContext";
+import { hasInjectedWallet, useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
+import { MAGIC_ENABLED } from "@/lib/magic";
+import SignInSheet from "@/components/SignInSheet";
 
 const D = "/splash_screen_icons/dice.png";
 const G = "/splash_screen_icons/gamepad.png";
@@ -96,9 +101,14 @@ function ConnectInner() {
   // explicitly via ?next=/games.
   const next = params.get("next") ?? "/dashboard";
 
-  const { login, logout, authenticated, ready } = usePrivy();
+  const { login, logout, authenticated, ready, provider } = useAuth();
+  const { completingOAuth, oauthError, consumeOAuthNext } = useMagicAuth();
+  const directWallet = useDirectWalletAuth();
   const { address } = useAccount();
   const isMiniPay = useIsMiniPay();
+  const [showSignIn, setShowSignIn] = useState(false);
+  const [walletBusy, setWalletBusy] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
 
   // A session only counts when there's a usable wallet address behind it.
   // Privy can stay authenticated=true long after the player disconnects
@@ -131,6 +141,32 @@ function ConnectInner() {
     if (zombieSession) { connectWallet(); return; }
     login();
   };
+  const socialLogin = () => {
+    if (zombieSession) { connectWallet(); return; }
+    if (MAGIC_ENABLED) { setShowSignIn(true); return; }
+    login();
+  };
+  const cryptoWalletLogin = async () => {
+    if (zombieSession) { connectWallet(); return; }
+    if (!hasInjectedWallet()) {
+      login();
+      return;
+    }
+    if (walletBusy) return;
+    setWalletError(null);
+    setWalletBusy(true);
+    try {
+      await directWallet.loginWithInjectedWallet();
+    } catch (err) {
+      setWalletError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Wallet sign-in was cancelled.",
+      );
+    } finally {
+      setWalletBusy(false);
+    }
+  };
 
   // MiniPay auto-connects via components/MiniPayConnector.tsx. Per the Celo
   // MiniPay reference, apps running inside MiniPay must NOT show any
@@ -139,15 +175,22 @@ function ConnectInner() {
   // wait for the shim. If MiniPay is connected, skip straight to the next
   // route so the user never sees this screen at all.
   useEffect(() => {
-    // After Privy / MiniPay auth lands, drop the user on /home where the
+    // After Privy / Magic / MiniPay auth lands, drop the user on /home where the
     // new Onboarding overlay handles name + GamePass mint + verify. The old
     // /mint redirect is gone — the overlay is the source of truth now.
     if (isConnected) {
-      router.replace(`/home?next=${encodeURIComponent(next)}`);
+      const dest = params.get("next") ?? consumeOAuthNext() ?? "/dashboard";
+      router.replace(`/home?next=${encodeURIComponent(dest)}`);
     }
-  }, [isConnected, next, router]);
+  }, [isConnected, params, consumeOAuthNext, router]);
   const shortAddr = address ? `${address.slice(0, 6)}...${address.slice(-4)}` : null;
-  const source = isMiniPay ? "MiniPay" : "Privy";
+  const source = isMiniPay
+    ? "MiniPay"
+    : provider === "magic"
+      ? "Magic"
+      : provider === "wallet"
+        ? "Wallet"
+        : "Privy";
 
   // Copy-to-clipboard for the full address. New players signing in with
   // Google have an embedded wallet but no UI to grab the address, so they
@@ -463,9 +506,43 @@ function ConnectInner() {
                     We sign you in with your MiniPay wallet. This takes a second.
                   </div>
                 </div>
+              ) : completingOAuth ? (
+                <div style={{
+                  padding: "22px 10px",
+                  textAlign: "center",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: "14px",
+                }}>
+                  <div style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: "50%",
+                    border: "3px solid rgba(134,239,172,0.25)",
+                    borderTopColor: "#22c55e",
+                    animation: "rotate 0.9s linear infinite",
+                  }} />
+                  <div style={{
+                    color: "rgba(230,220,255,0.85)",
+                    fontSize: "13px",
+                    fontWeight: 800,
+                    letterSpacing: "0.06em",
+                  }}>Finishing Google sign-in...</div>
+                </div>
               ) : (
                 // Not connected — show wallet options (non-MiniPay only)
                 <>
+                  {(oauthError || walletError) && (
+                    <div style={{
+                      padding: "10px 14px", borderRadius: 13,
+                      background: "rgba(244,63,94,0.12)",
+                      border: "1px solid rgba(244,63,94,0.45)",
+                      color: "#fda4af", fontSize: 11.5, lineHeight: 1.4,
+                    }}>
+                      {walletError || oauthError}
+                    </div>
+                  )}
                   {zombieSession && (
                     // Half-dead session: Privy still signed in, but the wallet
                     // was disconnected from the extension. Show it honestly
@@ -508,7 +585,7 @@ function ConnectInner() {
                     </div>
                   )}
                   <JuicyBtn
-                    onClick={freshLogin}
+                    onClick={socialLogin}
                     wall="#003a00"
                     gradient="linear-gradient(160deg, #6ee76e 0%, #22c55e 50%, #15803d 100%)"
                     glow="rgba(34,197,94,0.6)"
@@ -525,12 +602,12 @@ function ConnectInner() {
                   />
 
                   <JuicyBtn
-                    onClick={freshLogin}
+                    onClick={cryptoWalletLogin}
                     wall="#003050"
                     gradient="linear-gradient(160deg, #67e8f9 0%, #06b6d4 50%, #0e7490 100%)"
                     glow="rgba(6,182,212,0.6)"
-                    label="CRYPTO WALLET"
-                    sub="MetaMask · MiniPay · WalletConnect"
+                    label={walletBusy ? "SIGN IN WALLET…" : "CRYPTO WALLET"}
+                    sub="MetaMask · Rabby · WalletConnect"
                     icon={
                       <svg width="28" height="28" viewBox="0 0 24 24" fill="white">
                         <rect x="2" y="5" width="20" height="14" rx="3" fill="none" stroke="white" strokeWidth="2"/>
@@ -584,6 +661,13 @@ function ConnectInner() {
           </div>
         </div>
       </main>
+      <SignInSheet
+        open={showSignIn}
+        onClose={() => setShowSignIn(false)}
+        onPrivyLogin={freshLogin}
+        onMagicSuccess={() => router.replace(`/home?next=${encodeURIComponent(next)}`)}
+        nextPath={next}
+      />
     </div>
   );
 }

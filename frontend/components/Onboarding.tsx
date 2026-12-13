@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
-import { useAccount, useBalance, useReadContract, useWriteContract, usePublicClient } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAccount, useBalance, useDisconnect, useReadContract, useWriteContract, usePublicClient } from "wagmi";
+import { useAuth } from "@/hooks/useAuth";
 import { celo } from "viem/chains";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI, detectFeeSpread } from "@/lib/contracts";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
@@ -79,9 +79,17 @@ export default function Onboarding({
   onPlayFree: () => void;
 }) {
   const { address } = useAccount();
+  const { disconnectAsync } = useDisconnect();
   const isMiniPay = useIsMiniPay();
   const { writeContractAsync } = useWriteContract();
-  const { getAccessToken, logout } = usePrivy();
+  const { getAccessToken, logout, provider } = useAuth();
+  const providerLabel = isMiniPay
+    ? "MiniPay"
+    : provider === "magic"
+      ? "Magic"
+      : provider === "wallet"
+        ? "Wallet"
+        : "Privy";
 
   // Balance · refetches every 6s while the user is on the switch-on panel, every 15s otherwise.
   const { data: balance, refetch: refetchBalance } = useBalance({
@@ -629,14 +637,30 @@ export default function Onboarding({
           </>
         )}
 
-        {/* Wrong-account escape hatch — always visible on the create step.
-            "I signed in with the wrong Gmail" was a dead end: the player
-            didn't want to name a slime on the wrong account and had no
-            way out. One tap signs them out and returns to the sign-in. */}
+        {/* Signed-in wallet indicator + wrong-account escape hatch */}
+        {shortAddress && (
+          <div style={{
+            marginTop: 6,
+            padding: "5px 11px",
+            borderRadius: 999,
+            background: "rgba(76,29,149,0.06)",
+            border: `1px solid ${T.hairline}`,
+            fontFamily: T.body,
+            fontSize: 11,
+            fontWeight: 700,
+            color: T.inkDim,
+          }}>
+            Signed in with <strong style={{ color: T.ink }}>{providerLabel}</strong> · {shortAddress}
+          </div>
+        )}
         <button
-          onClick={async () => { try { await logout(); } catch { /* already out */ } onClose(); }}
+          onClick={async () => {
+            try { await disconnectAsync(); } catch { /* already disconnected */ }
+            try { await logout(); } catch { /* already out */ }
+            onClose();
+          }}
           style={{
-            marginTop: 4, background: "transparent", border: "none", cursor: "pointer",
+            marginTop: 2, background: "transparent", border: "none", cursor: "pointer",
             fontFamily: T.body, fontSize: 11, color: T.inkSoft, fontWeight: 700,
             textDecoration: "underline", textUnderlineOffset: 3,
           }}>

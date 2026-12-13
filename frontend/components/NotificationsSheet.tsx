@@ -19,7 +19,7 @@ import { track } from "@/lib/track";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { inboxList, inboxUnread, inboxMarkRead, inboxDelete, type InboxItem, type InboxKind } from "@/app/actions/game";
 
@@ -44,7 +44,7 @@ function ago(sec: number): string {
 
 // one place that knows how to ask for this player's token
 function useInboxAuth() {
-  const { getAccessToken } = usePrivy();
+  const { getAccessToken } = useAuth();
   const isMiniPay = useIsMiniPay();
   return useCallback(async () => (isMiniPay ? null : await getAccessToken().catch(() => null)), [isMiniPay, getAccessToken]);
 }

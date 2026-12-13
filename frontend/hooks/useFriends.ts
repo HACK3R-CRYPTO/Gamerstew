@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAccount } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 
 export interface Found { wallet: string; name: string | null; state: "none" | "asked" | "incoming" | "friends" }
@@ -29,7 +29,7 @@ export const explainFriends = (code: string) => WORDS[code] ?? "Something went w
 export const friendLabel = (f: { name: string | null; wallet: string }) => (f.name ? `@${f.name}` : `${f.wallet.slice(0, 6)}…${f.wallet.slice(-4)}`);
 
 export function useFriends() {
-  const real = useAccount().address; const { authenticated: realAuth, getAccessToken, ready } = usePrivy(); const realMini = useIsMiniPay();
+  const real = useAccount().address; const { authenticated: realAuth, getAccessToken, ready } = useAuth(); const realMini = useIsMiniPay();
   // local development only: ?as=0x… looks at the page as that wallet (the build drops this in production)
   const [as, setAs] = useState<string | null>(null);
   useEffect(() => { if (process.env.NODE_ENV !== "production") { const a = new URLSearchParams(window.location.search).get("as") || ""; if (/^0x[0-9a-fA-F]{40}$/.test(a)) setAs(a); } }, []);

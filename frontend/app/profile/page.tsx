@@ -4,7 +4,7 @@ import Pet from "@/components/Pet";
 import { petForLevel, restingMood, moodLine } from "@/lib/pets";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useReadContract, useReadContracts } from "wagmi";
 import { encodeFunctionData } from "viem";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI } from "@/lib/contracts";
@@ -242,7 +242,7 @@ const KEYFRAMES = `
 // ─── page ───────────────────────────────────────────────────────────────
 export default function ProfilePage() {
   const router = useRouter();
-  const { authenticated: realAuth } = usePrivy();
+  const { authenticated: realAuth } = useAuth();
   const { address: realAddress } = useAccount();
   // Local development only: /profile?as=0x… shows the page as that wallet, so
   // the signed-in layout can be looked at without a wallet. Never on a deployed build.

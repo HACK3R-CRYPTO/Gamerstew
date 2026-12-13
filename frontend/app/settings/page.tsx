@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { usePrivy, useExportWallet } from "@privy-io/react-auth";
+import { useExportWallet } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useReadContract, useBalance, useDisconnect } from "wagmi";
 import { celo } from "viem/chains";
 import { formatEther } from "viem";
@@ -159,7 +160,7 @@ function fmtG(rawWei?: bigint) {
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { authenticated, logout } = usePrivy();
+  const { authenticated, logout } = useAuth();
   // Export the embedded wallet's private key via Privy's secure modal (key
   // loads in an isolated iframe our app can't read). Players use this to
   // import their verified address into Valora / MetaMask / Rabby so they can

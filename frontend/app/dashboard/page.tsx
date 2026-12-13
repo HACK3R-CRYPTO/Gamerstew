@@ -3,7 +3,7 @@
 import EnergyLine from "@/components/EnergyLine";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import Link from "next/link";
 import HomeGames from "@/components/home/HomeGames";
 import { useAccount, useReadContract } from "wagmi";
@@ -284,7 +284,7 @@ async function fetchGlobalStat() {
 // ─── page ───────────────────────────────────────────────────────────────
 export default function DashboardPage() {
   const router = useRouter();
-  const { authenticated } = usePrivy();
+  const { authenticated } = useAuth();
   const { address } = useAccount();
   const [isDesktop, setIsDesktop] = useState(false);
   const [dash, setDash] = useState<DashData | null>(null);
@@ -1374,7 +1374,7 @@ function MissionCard({ connected: signedIn, onConnect }: { connected: boolean; o
   const address = realAddress ?? devWallet;
   const connected = signedIn || !!devWallet;
   const isMiniPay = useIsMiniPay();
-  const { getAccessToken } = usePrivy();
+  const { getAccessToken } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const [missions, setMissions] = useState<ApiMission[] | null>(null);
   const [resetSec, setResetSec] = useState(0);

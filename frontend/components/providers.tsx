@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { wagmiConfig, supportedChains } from '@/lib/wagmiConfig';
 import { Toaster } from 'react-hot-toast';
 import { SelfVerificationProvider } from '@/contexts/SelfVerificationContext';
+import { MagicAuthProvider } from '@/contexts/MagicAuthContext';
+import { DirectWalletAuthProvider } from '@/contexts/DirectWalletAuthContext';
 import MiniPayConnector from '@/components/MiniPayConnector';
 import ActiveWalletSync from '@/components/ActiveWalletSync';
 // NOTE: the auto-logout reaper (useWalletAuthSync) was retired on purpose.
@@ -42,7 +44,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         supportedChains: [...supportedChains],
         embeddedWallets: {
           ethereum: {
-            createOnLogin: 'all-users',
+            createOnLogin: 'users-without-wallets',
           },
           showWalletUIs: false,
         },
@@ -50,23 +52,27 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     >
       <QueryClientProvider client={queryClient}>
         <WagmiProvider config={wagmiConfig}>
-          <MiniPayConnector />
-          <ActiveWalletSync />
-          <SelfVerificationProvider>
-            <Toaster
-              position="top-center"
-              toastOptions={{
-                style: {
-                  background: 'rgba(20,8,60,0.95)',
-                  border: '1px solid rgba(140,80,255,0.3)',
-                  color: '#fff',
-                  fontFamily: 'Melon Pop, sans-serif',
-                  fontSize: '13px',
-                },
-              }}
-            />
-            {children}
-          </SelfVerificationProvider>
+          <MagicAuthProvider>
+            <DirectWalletAuthProvider>
+              <MiniPayConnector />
+              <ActiveWalletSync />
+              <SelfVerificationProvider>
+                <Toaster
+                  position="top-center"
+                  toastOptions={{
+                    style: {
+                      background: 'rgba(20,8,60,0.95)',
+                      border: '1px solid rgba(140,80,255,0.3)',
+                      color: '#fff',
+                      fontFamily: 'Melon Pop, sans-serif',
+                      fontSize: '13px',
+                    },
+                  }}
+                />
+                {children}
+              </SelfVerificationProvider>
+            </DirectWalletAuthProvider>
+          </MagicAuthProvider>
         </WagmiProvider>
       </QueryClientProvider>
     </PrivyProvider>

@@ -1,6 +1,6 @@
 'use server';
 
-import { PrivyClient } from '@privy-io/server-auth';
+import { tokenPrimaryWallet } from '@/lib/server/authProof';
 import { verifyMessage } from 'viem';
 
 // ─── Mission claim server actions ────────────────────────────────────────────
@@ -17,23 +17,8 @@ import { verifyMessage } from 'viem';
 const BACKEND_URL     = process.env.BACKEND_URL || 'http://localhost:3005';
 const INTERNAL_SECRET = process.env.INTERNAL_SECRET;
 
-const privy = new PrivyClient(
-  process.env.NEXT_PUBLIC_PRIVY_APP_ID!,
-  process.env.PRIVY_APP_SECRET!,
-);
-
-async function verifyUser(accessToken: string, claimedAddress: string): Promise<boolean> {
-  try {
-    const claims = await privy.verifyAuthToken(accessToken);
-    const user   = await privy.getUser(claims.userId);
-    const wallet = user.linkedAccounts.find(
-      (a: { type: string }) => a.type === 'wallet',
-    ) as { type: string; address: string } | undefined;
-    if (!wallet) return false;
-    return wallet.address.toLowerCase() === claimedAddress.toLowerCase();
-  } catch {
-    return false;
-  }
+function verifyUser(accessToken: string, claimedAddress: string): Promise<boolean> {
+  return tokenPrimaryWallet(accessToken, claimedAddress);
 }
 
 // MiniPay message format: "GameArena|mission|{missionId}|{ts}". parts[1] is

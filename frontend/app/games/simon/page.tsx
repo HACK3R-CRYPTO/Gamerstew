@@ -9,7 +9,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useAccount, useSignMessage, useWriteContract, useReadContract } from "wagmi";
 import { keccak256, toBytes } from "viem";
 import MintScorePrompt from "@/components/MintScorePrompt";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useAuthStatus } from "@/hooks/useRequireAuth";
 import GuestScorePrompt, { GuestPlayChip, SetupPlayChip } from "@/components/GuestScorePrompt";
@@ -477,14 +477,10 @@ export default function SimonGamePage() {
   const [petEvolveAtLevel, setPetEvolveAtLevel] = useState<number>(1);
   const [gameTimeMs, setGameTimeMs] = useState(0);
 
-  const { getAccessToken, user } = usePrivy();
+  const { getAccessToken, isEmbeddedWallet } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const { writeContractAsync } = useWriteContract();
   const isMiniPay = useIsMiniPay();
-  const isEmbeddedWallet = user?.linkedAccounts?.some(
-    (a: { type: string; walletClientType?: string }) =>
-      a.type === "wallet" && a.walletClientType === "privy"
-  );
 
   // dev only: lets an automated test play (read the pattern, tap a colour)
   useEffect(() => {
