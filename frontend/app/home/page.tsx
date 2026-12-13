@@ -13,6 +13,8 @@ import { type AllTimeEntry } from "@/lib/subgraph";
 import { getHomeData } from "@/lib/homePreload";
 import { isEmbedded } from "@/lib/vatar";
 import Onboarding, { type OnboardingResult } from "@/components/Onboarding";
+import SignInSheet from "@/components/SignInSheet";
+import { MAGIC_ENABLED } from "@/lib/magic";
 
 const ONBOARDED_KEY = "gamearena:onboarded";
 
@@ -547,6 +549,7 @@ export default function HomePage() {
   const [isDesktop, setIsDesktop] = useState(false);
   const [live, setLive] = useState<LiveData | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showSignIn, setShowSignIn] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   // Framed inside a Vatar world? Computed on the client after mount (SSR always
   // renders the standalone site) so the sign-in UI can be hidden — the Vatar
@@ -708,6 +711,10 @@ export default function HomePage() {
       connectWallet();
       return;
     }
+    if (MAGIC_ENABLED) {
+      setShowSignIn(true);
+      return;
+    }
     login();
   };
 
@@ -720,8 +727,10 @@ export default function HomePage() {
     if (new URLSearchParams(window.location.search).get("signin") !== "1") return;
     autoSignInRef.current = true;
     window.history.replaceState(null, "", window.location.pathname);
-    if (!authenticated) login();
-    else if (walletAddress) setShowOnboarding(true);
+    if (!authenticated) {
+      if (MAGIC_ENABLED) setShowSignIn(true);
+      else login();
+    } else if (walletAddress) setShowOnboarding(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, authenticated, walletAddress]);
 
@@ -803,6 +812,14 @@ export default function HomePage() {
           onPlayFree={() => { dismissOnboarding(); router.push("/dashboard"); }}
         />
       )}
+      <SignInSheet
+        open={showSignIn}
+        onClose={() => setShowSignIn(false)}
+        onPrivyLogin={() => login()}
+        onMagicSuccess={() => setShowOnboarding(true)}
+        nextPath="/dashboard"
+        showWalletOption
+      />
       {showAbout && (
         <AboutSheet
           onClose={() => setShowAbout(false)}

@@ -477,14 +477,10 @@ export default function SimonGamePage() {
   const [petEvolveAtLevel, setPetEvolveAtLevel] = useState<number>(1);
   const [gameTimeMs, setGameTimeMs] = useState(0);
 
-  const { getAccessToken, user } = useAuth();
+  const { getAccessToken, isEmbeddedWallet } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const { writeContractAsync } = useWriteContract();
   const isMiniPay = useIsMiniPay();
-  const isEmbeddedWallet = user?.linkedAccounts?.some(
-    (a: { type: string; walletClientType?: string }) =>
-      a.type === "wallet" && a.walletClientType === "privy"
-  );
 
   // dev only: lets an automated test play (read the pattern, tap a colour)
   useEffect(() => {

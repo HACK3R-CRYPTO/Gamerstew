@@ -387,12 +387,9 @@ export default function NepaGamePage() {
   const needsMint = authed && hasMinted === false;
   const isGuest = !authed && !authPending;
 
-  const { getAccessToken, user } = useAuth();
+  const { getAccessToken, isEmbeddedWallet } = useAuth();
   const { writeContractAsync } = useWriteContract();
   const isMiniPay = useIsMiniPay();
-  const isEmbeddedWallet = user?.linkedAccounts?.some(
-    (a: { type: string; walletClientType?: string }) => a.type === "wallet" && a.walletClientType === "privy",
-  );
 
   const juice = useGameJuice();
   const { status: gasStatus } = useGasStatus();
