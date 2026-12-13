@@ -11,6 +11,7 @@ import { preload } from "react-dom";
 import { useRouter } from "next/navigation";
 import { captureReferralFromUrl } from "@/lib/referral";
 import { isEmbedded } from "@/lib/vatar";
+import { getBrandLogoSrc } from "@/lib/brandLogo";
 
 const SHOW_MS = 1200; // long enough not to flash by, short enough not to be a wait
 const BITS: { src: string; x: string; y: string; size: number; turn: number; delay: number }[] = [
@@ -21,7 +22,8 @@ const BITS: { src: string; x: string; y: string; size: number; turn: number; del
 ];
 
 export default function SplashScreen() {
-  preload("/logo-full.png", { as: "image", fetchPriority: "high" }); // the logo is the first thing painted
+  const logoSrc = getBrandLogoSrc();
+  preload(logoSrc, { as: "image", fetchPriority: "high" }); // the logo is the first thing painted
   const router = useRouter();
 
   // A share link's ?ref has to be read before the move to the dashboard, which
@@ -49,7 +51,7 @@ export default function SplashScreen() {
       ))}
       <div className="sp-mid">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="sp-logo" src="/logo-full.png" alt="Game Arena" fetchPriority="high" decoding="async" />
+        <img className="sp-logo" src={logoSrc} alt="Game Arena" fetchPriority="high" decoding="async" />
         <div className="sp-bar" aria-hidden><i /></div>
         <p>Loading your games</p>
       </div>

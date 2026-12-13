@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useConnectWallet } from "@privy-io/react-auth";
 import { useAccount, useDisconnect } from "wagmi";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
+import { getBrandLogoSrc } from "@/lib/brandLogo";
 import { useAuth } from "@/hooks/useAuth";
 import { useMagicAuth } from "@/contexts/MagicAuthContext";
 import { hasInjectedWallet, useDirectWalletAuth } from "@/contexts/DirectWalletAuthContext";
@@ -269,7 +270,7 @@ function ConnectInner() {
         {/* Logo */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/logo-full.png"
+          src={getBrandLogoSrc()}
           alt="Game Arena"
           style={{ width: "clamp(200px, 32vw, 420px)", height: "auto", animation: "bounce-scale-in 0.7s cubic-bezier(0.34,1.56,0.64,1) both" }}
         />
