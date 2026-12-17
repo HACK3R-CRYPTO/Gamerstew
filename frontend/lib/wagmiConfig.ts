@@ -38,3 +38,21 @@ export const wagmiConfig = createConfig({
   pollingInterval: 30_000,
   batch: { multicall: true },
 });
+
+// @privy-io/wagmi's internal `useSyncPrivyWallets` calls
+// `config._internal.connectors.setState(privyConnectors)` whenever Privy's
+// wallet list updates (including `[]` when a player signs in with Magic or
+// MiniPay instead of Privy). Without this guard, Privy silently wipes our
+// `magic` and `injected` connectors out of wagmi, causing `Connector not
+// connected` on writeContractAsync / signMessage.
+// Preserve the initial permanent connectors across every setState call.
+const permanentConnectors = [...wagmiConfig.connectors];
+const origSetState = wagmiConfig._internal.connectors.setState;
+wagmiConfig._internal.connectors.setState = ((value) => {
+  return origSetState((prev) => {
+    const next = typeof value === 'function' ? value(prev) : value;
+    const seen = new Set(next.map((c) => c.id));
+    const preserved = permanentConnectors.filter((c) => !seen.has(c.id));
+    return preserved.length > 0 ? [...next, ...preserved] : next;
+  });
+}) as typeof origSetState;
