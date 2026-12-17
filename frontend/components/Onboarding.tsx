@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
 import { useAccount, useBalance, useDisconnect, useReadContract, useWriteContract, usePublicClient } from "wagmi";
 import { useAuth } from "@/hooks/useAuth";
+import { useMagicAuth } from "@/contexts/MagicAuthContext";
 import { celo } from "viem/chains";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI, detectFeeSpread } from "@/lib/contracts";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
@@ -78,11 +79,13 @@ export default function Onboarding({
   onClose: () => void;
   onPlayFree: () => void;
 }) {
-  const { address } = useAccount();
+  const { address: wagmiAddress } = useAccount();
   const { disconnectAsync } = useDisconnect();
   const isMiniPay = useIsMiniPay();
   const { writeContractAsync } = useWriteContract();
   const { getAccessToken, logout, provider } = useAuth();
+  const magic = useMagicAuth();
+  const address = (wagmiAddress ?? magic.address ?? undefined) as `0x${string}` | undefined;
   const providerLabel = isMiniPay
     ? "MiniPay"
     : provider === "magic"
@@ -289,6 +292,12 @@ export default function Onboarding({
           const token = await getAccessToken();
           if (token) await claimGas(token, address);
         } catch { /* drip failed · let mint proceed and surface the error */ }
+      }
+
+      // Ensure Magic's wagmi connector is attached before firing the on-chain
+      // mint tx (prevents "Connector not connected" on mobile / fresh logins).
+      if (provider === "magic" && !wagmiAddress) {
+        await magic.ensureWagmiConnected();
       }
 
       const mintTx = await writeContractAsync({

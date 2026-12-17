@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAccount, useConnect, useDisconnect } from "wagmi";
+import { useAccount, useConfig, useConnect, useDisconnect } from "wagmi";
 import { getAddress } from "viem";
 import {
   extractMagicAddress,
@@ -17,7 +17,7 @@ import {
   MAGIC_ENABLED,
   setRememberedProvider,
 } from "@/lib/magic";
-import { MAGIC_CONNECTOR_ID } from "@/lib/magicConnector";
+import { MAGIC_CONNECTOR_ID, magicConnector } from "@/lib/magicConnector";
 
 const MAGIC_PREFIX = "magic:";
 const OAUTH_NEXT_KEY = "ga_magic_oauth_next";
@@ -36,6 +36,8 @@ export type MagicAuthValue = {
   /** Returns "magic:<didToken>" for the server's lib/server/authProof.ts. */
   getAccessToken: () => Promise<string | null>;
   consumeOAuthNext: () => string | null;
+  /** Ensures Magic's wagmi connector is registered and connected before on-chain writes. */
+  ensureWagmiConnected: () => Promise<boolean>;
 };
 
 const MagicAuthContext = createContext<MagicAuthValue>({
@@ -54,6 +56,7 @@ const MagicAuthContext = createContext<MagicAuthValue>({
   logout: async () => {},
   getAccessToken: async () => null,
   consumeOAuthNext: () => null,
+  ensureWagmiConnected: async () => false,
 });
 
 function hasMagicOAuthParams(): boolean {
@@ -94,20 +97,53 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
   const [completingOAuth, setCompletingOAuth] = useState(false);
   const [oauthError, setOauthError] = useState<string | null>(null);
 
+  const config = useConfig();
   const { address: wagmiAddress, connector: activeConnector } = useAccount();
   const { connectors, connectAsync } = useConnect();
   const { disconnectAsync } = useDisconnect();
   const initStarted = useRef(false);
 
-  const attachWagmi = useCallback(async () => {
-    const magicConn = connectors.find((c) => c.id === MAGIC_CONNECTOR_ID);
-    if (!magicConn) return;
+  const attachWagmi = useCallback(async (): Promise<boolean> => {
+    let magicConn =
+      config.connectors.find((c) => c.id === MAGIC_CONNECTOR_ID) ??
+      connectors.find((c) => c.id === MAGIC_CONNECTOR_ID);
+
+    // Defense-in-depth: if anything ever removed the Magic connector from
+    // wagmi's store, re-register it before connecting.
+    if (!magicConn) {
+      const setupConn = config._internal.connectors.setup(magicConnector());
+      config._internal.connectors.setState((prev) => [
+        ...prev.filter((c) => c.id !== MAGIC_CONNECTOR_ID),
+        setupConn,
+      ]);
+      magicConn = setupConn;
+    }
+
+    try {
+      await config.storage?.removeItem(`${MAGIC_CONNECTOR_ID}.disconnected`);
+    } catch {
+      // non-fatal
+    }
+
+    // Already connected with the Magic connector.
+    if (
+      config.state.status === "connected" &&
+      config.state.current === magicConn.uid
+    ) {
+      return true;
+    }
+
     try {
       await connectAsync({ connector: magicConn });
+      return true;
     } catch {
-      // Already connected or user cancelled — ignore.
+      // Already connected or transient error — check actual wagmi state.
+      return (
+        config.state.status === "connected" &&
+        config.state.current === magicConn.uid
+      );
     }
-  }, [connectors, connectAsync]);
+  }, [config, connectors, connectAsync]);
 
   const syncFromMagic = useCallback(async () => {
     const magic = getMagic();
@@ -268,6 +304,7 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       getAccessToken,
       consumeOAuthNext,
+      ensureWagmiConnected: attachWagmi,
     }),
     [
       ready,
@@ -281,6 +318,7 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       getAccessToken,
       consumeOAuthNext,
+      attachWagmi,
     ],
   );
 
