@@ -83,7 +83,10 @@ Every figure is on-chain and auditable — see [Public analytics](#public-analyt
 What has been built since, all in this repository:
 
 - **Three new games.** Word Ladder, Street Strike (3D) and UP NEPA 3D, a walkable Lagos street with two modes and a free roam.
-- **Friend rooms in every skill game.** Up to four players, same round, same time, by a five-letter code. In server-checked games a signed-in player's room round is recorded on-chain.
+- **Friend rooms in every skill game.** Up to four players, same round, same time, by a five-letter code. Players who leave or disconnect mid-round by mistake can rejoin and reclaim their seat. In server-checked games a signed-in player's room round is recorded on-chain.
+- **Four Word Ladder multiplayer modes.** Host a friend room in **Word Rally** (10-second turn-based shot clock on one shared 4-letter word, no repeats, last player standing wins), **5-Ladder Race** (classic), **3-Min Climb** (same endless 60-ladder deck), or **Sudden Death** (25s per ladder, miss or time out and you are out).
+- **Street Strike live opponent spectating.** When you finish bowling early in an online room, your 3D lane automatically switches to watch your opponent's live throws until the match ends.
+- **Mobile 3D & audio optimization.** Lazy-loaded PostFX, shared GPU materials across 3D scenes, compressed audio assets, and safe static asset caching for smoother play on low-end phones.
 - **G$ entry with nothing held.** Rooms in server-checked games can be played for an entry. Each player signs a G$ permit; at the end each loser's entry goes straight to the winner. No escrow contract.
 - **Gasless ranked scores.** The backend checks a run and records it on-chain for the player. Result screens wait for the receipt and link to it.
 - **Boards from confirmed runs.** Weekly boards, rank and the activity feed read the backend's own record, each row linked to its transaction.

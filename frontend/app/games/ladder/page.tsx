@@ -43,6 +43,16 @@ const PARS = [2, 3, 3, 4, 4]; // short first, so the first ladder teaches the ga
 const CLIMB_MS = 180_000;
 const CLIMB_DEALT = 60;
 const CLIMB_PARS = [2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5];
+const SUDDEN_MS = 25_000;
+const RALLY_MS = 10_000;
+type OnlineMode = "ladder-rally" | "ladder" | "ladder-climb" | "ladder-sudden";
+const ONLINE_MODES: { id: OnlineMode; label: string; tag: string; desc: string }[] = [
+  { id: "ladder-rally", label: "Word Rally", tag: "10s turns", desc: "Share 1 word. Change 1 letter before the 10s shot clock hits zero. No repeats. Last player standing wins." },
+  { id: "ladder", label: "5-Ladder Race", tag: "Classic", desc: "Everyone gets the same 5 ladders. Highest score wins." },
+  { id: "ladder-climb", label: "3-Min Climb", tag: "Endless", desc: "Same endless ladder deck, 3 minutes on the clock. Highest score before the buzzer wins." },
+  { id: "ladder-sudden", label: "Sudden Death", tag: "25s / round", desc: "25 seconds per ladder. Miss or time out and you are knocked out. Deepest survivor wins." },
+];
+const modeMeta = (id?: string) => ONLINE_MODES.find((m) => m.id === id) ?? ONLINE_MODES[1];
 const parAt = (i: number) => CLIMB_PARS[i] ?? 6;
 const clock = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const KEYS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
@@ -127,13 +137,19 @@ export default function WordLadderPage() {
   const gate = useGuestGate("ladder", "Word Ladder");
   const [isRanked, setIsRanked] = useState(false); // this round has a server ticket
   const [opening, setOpening] = useState(false);
-  // Friend rooms: everyone in the room is dealt the same five ladders and plays
-  // at once. The server scores each player from their words.
-  const room = useFriendRoom("ladder");
+  // Friend rooms: supports 4 online modes (Word Rally, 5-Ladder Race, 3-Min Climb, Sudden Death).
+  const [onlineMode, setOnlineMode] = useState<OnlineMode>("ladder-rally");
+  const room = useFriendRoom("ladder", onlineMode);
   const friendsOpen = room.sheetOpen, inviteCode = room.inviteCode;
   const setFriendsOpen = (on: boolean) => (on ? room.openSheet() : room.closeSheet());
   const [isRoomRound, setIsRoomRound] = useState(false);
+  const [sudden, setSudden] = useState(false);
+  const [suddenLeft, setSuddenLeft] = useState(SUDDEN_MS);
+  const [rallyLeft, setRallyLeft] = useState(RALLY_MS);
+  const rallySyncRef = useRef<{ at: number; leftMs: number; moves: number; word: string; turn: number }>({ at: 0, leftMs: RALLY_MS, moves: -1, word: "", turn: -1 });
   const roomRound = useRef(0);
+  const activeRoomMeta = modeMeta(room.view?.game ?? onlineMode);
+  const isRally = isRoomRound && room.view?.game === "ladder-rally";
   const [phase, setPhase] = useState<"start" | "play" | "done">("start");
   const [set, setSet] = useState<[string, string, number][]>([]);
   const [daily, setDaily] = useState(false);
@@ -201,7 +217,7 @@ export default function WordLadderPage() {
   }, []);
   const startPractice = () => {
     track("tutorial_start", { game: "Word Ladder" });
-    setIsRoomRound(false); setIsRanked(false); setDaily(false); setClimb(false); setReady(false); setPractice(true);
+    setIsRoomRound(false); setIsRanked(false); setDaily(false); setClimb(false); setSudden(false); setReady(false); setPractice(true);
     setSet([PRACTICE]); endedRef.current = false; setResults([]); setPhase("play"); openPuzzle([PRACTICE], 0);
   };
   /** The practice is over, by finishing it or by leaving it. Either way the player has seen how it works. */
@@ -227,7 +243,7 @@ export default function WordLadderPage() {
       else toast("This round is not ranked: the game server could not open it. You can still play."); // never fall back to unranked without saying so
     }
     if (!list) list = deal(CLIMB_DEALT);
-    setClimb(list.length > ROUND); used.current = 0; setLeft(CLIMB_MS); setTimeUp(false);
+    setClimb(list.length > ROUND); setSudden(false); used.current = 0; setLeft(CLIMB_MS); setTimeUp(false);
     setIsRanked(rankedRound);
     setDaily(isDaily); setSet(list); endedRef.current = false; setResults([]); setPhase("play"); openPuzzle(list, 0);
   };
@@ -239,31 +255,86 @@ export default function WordLadderPage() {
   }, [phase, solved, ix]);
   useEffect(() => { ladderEnd.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [rungs.length]);
 
-  // the host pressed start: begin the room's round with the ladders it dealt
+  // the host pressed start: begin the room's round with the mode & ladders it dealt
   useEffect(() => {
     const v = room.view;
     if (!v) return;
-    const dealt = (v.deal as { ladders?: [string, string, number][] } | undefined)?.ladders;
-    if (v.status === "playing" && v.round !== roomRound.current && dealt?.length === ROUND && !v.players[v.you]?.done) {
-      roomRound.current = v.round;
-      setIsRoomRound(true); setIsRanked(false); setDaily(false); setClimb(false); setPractice(false);
-      setSet(dealt); endedRef.current = false; setResults([]); setPhase("play"); openPuzzle(dealt, 0); setFriendsOpen(false);
+    if (v.status === "playing" && v.round !== roomRound.current && !v.players[v.you]?.done) {
+      if (v.game === "ladder-rally" && v.rally) {
+        roomRound.current = v.round;
+        setIsRoomRound(true); setIsRanked(false); setDaily(false); setClimb(false); setSudden(false); setPractice(false);
+        endedRef.current = false; setResults([]); setSet([]); setSel(0); setMsg(null); setTimeUp(false);
+        setPhase("play"); setFriendsOpen(false);
+      } else {
+        const dealt = (v.deal as { ladders?: [string, string, number][] } | undefined)?.ladders;
+        if (dealt && dealt.length >= ROUND) {
+          roomRound.current = v.round;
+          const isClimbRoom = v.game === "ladder-climb";
+          const isSuddenRoom = v.game === "ladder-sudden";
+          setIsRoomRound(true); setIsRanked(false); setDaily(false); setClimb(isClimbRoom); setSudden(isSuddenRoom); setPractice(false);
+          used.current = 0; setLeft(CLIMB_MS); setSuddenLeft(SUDDEN_MS); setTimeUp(false);
+          setSet(dealt); endedRef.current = false; setResults([]); setPhase("play"); openPuzzle(dealt, 0); setFriendsOpen(false);
+        }
+      }
+    }
+    // Word Rally ends on the server (last survivor standing): move to the results screen
+    if (v.game === "ladder-rally" && v.status === "over" && isRoomRound && phase === "play") {
+      const myScore = v.players[v.you]?.score ?? 0;
+      if (myScore > best) { setBest(myScore); try { localStorage.setItem(BEST_KEY, String(myScore)); } catch { /* ignore */ } }
+      setPhase("done");
+      if (v.players[v.you]?.score != null && v.players.every((p) => (p.score ?? -1) <= (v.players[v.you]?.score ?? 0))) crowd("crowd-cheer");
+      else crowd("crowd-clap");
     }
     // the host called a rematch: back to the lobby
-    if (v.status === "waiting" && isRoomRound && phase === "done") { setPhase("start"); setIsRoomRound(false); setFriendsOpen(true); }
+    if (v.status === "waiting" && isRoomRound && phase === "done") { setPhase("start"); setIsRoomRound(false); setSudden(false); setFriendsOpen(true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.view, phase, isRoomRound]);
+
+  // Word Rally: sync local smooth shot clock to server's rally.leftMs and ping server at 0ms
+  useEffect(() => {
+    const r = room.view?.rally;
+    if (!isRally || !r) return;
+    const prev = rallySyncRef.current;
+    if (prev.moves !== r.moves || prev.word !== r.word || prev.turn !== r.turn) {
+      if (prev.moves >= 0 && r.moves > prev.moves) {
+        playLadderStep(4);
+        buzz(14);
+        setMsg(null);
+      }
+      rallySyncRef.current = { at: Date.now(), leftMs: r.leftMs, moves: r.moves, word: r.word, turn: r.turn };
+      setRallyLeft(r.leftMs);
+    } else {
+      rallySyncRef.current = { ...prev, at: Date.now(), leftMs: r.leftMs };
+      setRallyLeft(r.leftMs);
+    }
+  }, [isRally, room.view?.rally, buzz]);
+
+  useEffect(() => {
+    if (!isRally || phase !== "play" || room.view?.status !== "playing") return;
+    let lastPing = 0;
+    const id = window.setInterval(() => {
+      const s = rallySyncRef.current;
+      const rem = Math.max(0, s.leftMs - (Date.now() - s.at));
+      setRallyLeft(rem);
+      if (rem <= 0 && Date.now() - lastPing > 650) {
+        lastPing = Date.now();
+        void room.refresh();
+      }
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isRally, phase, room.view?.status, room.refresh]);
+
   // People watching see the SHAPE of this ladder: which letters are in place on
   // each rung, never the letters. Everyone in the room has the same words, so
   // showing them would hand a rival the answer.
   const tell = room.progress; const pointsSoFar = results.reduce((a, x) => a + x.points, 0);
   useEffect(() => {
-    if (!isRoomRound || phase !== "play" || !target) return;
+    if (!isRoomRound || isRally || phase !== "play" || !target) return;
     const t = setTimeout(() => tell(results.length, { ix: results.length, pts: pointsSoFar, rows: [start, ...rungs].slice(-10).map((w) => w.split("").map((c, i) => (c === target[i] ? 1 : 0))) }), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rungs, ix, isRoomRound, phase]);
-  const leaveRoom = () => { room.leave(); setIsRoomRound(false); roomRound.current = 0; setFriendsOpen(false); setPhase("start"); };
+  }, [rungs, ix, isRoomRound, isRally, phase]);
+  const leaveRoom = () => { room.leave(); setIsRoomRound(false); setSudden(false); roomRound.current = 0; setFriendsOpen(false); setPhase("start"); };
 
   const say = (text: string) => setMsg({ text, key: Date.now() });
   const finishPuzzle = (steps: number, skipped: boolean) => {
@@ -277,7 +348,20 @@ export default function WordLadderPage() {
     setTimeout(() => {
       if (practice) { endPractice(skipped ? "skipped" : "done"); return; }
       if (endedRef.current) return; // the player ended the run while this ladder was closing
-      if (climb ? ix + 1 < set.length && used.current < CLIMB_MS : ix + 1 < ROUND) { playWhooshIn(); openPuzzle(set, ix + 1); }
+      // Sudden Death: skipping or missing knocks you out immediately
+      if (sudden && skipped) {
+        const rest = set.slice(ix + 1).map((pz) => ({ start: pz[0], target: pz[1], par: pz[2], steps: 0, seconds: 0, hints: 0, skipped: true, points: 0, words: [] as string[], ms: 0 }));
+        const finalAll = [...all, ...rest];
+        const total = finalAll.reduce((a, x) => a + x.points, 0);
+        setResults(finalAll); setTimeUp(true); setPhase("done");
+        if (isRoomRound) void room.finish({ ladderRuns: finalAll.map((x) => ({ words: x.words, ms: x.ms, hints: x.hints, skipped: x.skipped })) });
+        return;
+      }
+      if (climb ? ix + 1 < set.length && used.current < CLIMB_MS : ix + 1 < set.length) {
+        playWhooshIn();
+        if (sudden) setSuddenLeft(SUDDEN_MS);
+        openPuzzle(set, ix + 1);
+      }
       else {
         const total = all.reduce((a, x) => a + x.points, 0);
         if (total > best) { setBest(total); try { localStorage.setItem(BEST_KEY, String(total)); } catch { /* ignore */ } }
@@ -287,7 +371,7 @@ export default function WordLadderPage() {
         // dev only: hands the finished round to an automated test, which checks it
         // against the server's rules
         if (process.env.NODE_ENV !== "production") (window as unknown as { __ladderProbe?: (x: unknown) => void }).__ladderProbe?.({ set, total, climb, ladderRuns: all.map((x) => ({ words: x.words, ms: x.ms, hints: x.hints, skipped: x.skipped })) });
-        if (isRoomRound) void room.finish({ ladderRuns: all.map((x) => ({ words: x.words, ms: x.ms, hints: x.hints, skipped: x.skipped })) });
+        if (isRoomRound) void room.finish({ ladderRuns: all.map((x) => ({ words: x.words, ms: x.ms, hints: x.hints, skipped: x.skipped })), ...(climb ? { ladderClimb: true } : {}) });
         if (isRanked) void ranked.finish({ score: total, gameTime: all.reduce((a, x) => a + x.ms, 0), proof: { ladderRuns: all.map((x) => ({ words: x.words, ms: x.ms, hints: x.hints, skipped: x.skipped })), ...(climb ? { ladderClimb: true } : {}) } });
         if (climb) setTimeUp(true);
       }
@@ -337,7 +421,33 @@ export default function WordLadderPage() {
     return () => clearInterval(t);
   }, [phase, climb]);
 
+  // Sudden Death per-ladder 25s shot clock
+  useEffect(() => {
+    if (phase !== "play" || !sudden) return;
+    const t = setInterval(() => {
+      if (solvedRef.current) return;
+      const l = SUDDEN_MS - (Date.now() - t0.current);
+      setSuddenLeft(Math.max(0, l));
+      if (l <= 0) endRef.current(true);
+    }, 150);
+    return () => clearInterval(t);
+  }, [phase, sudden, ix]);
+
+  const typeRally = useCallback((letter: string) => {
+    const v = room.view;
+    const r = v?.rally;
+    if (!r || v.status !== "playing") return;
+    if (r.turn !== v.you) { say("Wait for your turn"); return; }
+    if (r.word[sel] === letter) return;
+    const next = r.word.slice(0, sel) + letter + r.word.slice(sel + 1);
+    if (!WORDS.has(next)) { setShake((n) => n + 1); setFlash((n) => n + 1); playLadderWrong(); buzz(45); say(`${next.toUpperCase()} is not a word`); return; }
+    if (r.used.includes(next)) { setShake((n) => n + 1); setFlash((n) => n + 1); playLadderWrong(); buzz(45); say(`${next.toUpperCase()} was already used`); return; }
+    setMsg(null); setFlash(0);
+    void room.turn(next);
+  }, [room, sel, buzz]);
+
   const type = useCallback((letter: string) => {
+    if (isRally) { typeRally(letter); return; }
     if (phase !== "play" || solved || !puzzle) return;
     if (current[sel] === letter) return;
     const next = current.slice(0, sel) + letter + current.slice(sel + 1);
@@ -349,10 +459,10 @@ export default function WordLadderPage() {
     const nxt = [0, 1, 2, 3].findIndex((k) => next[k] !== target[k]);
     if (next[sel] === target[sel] && nxt >= 0) setSel(nxt);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, solved, puzzle, current, sel, rungs, start, target]);
-  const undo = () => { if (!solved && rungs.length) { playLadderUndo(); setRungs(rungs.slice(0, -1)); setHintWord(null); setMsg(null); } };
+  }, [isRally, typeRally, phase, solved, puzzle, current, sel, rungs, start, target]);
+  const undo = () => { if (!isRally && !solved && rungs.length) { playLadderUndo(); setRungs(rungs.slice(0, -1)); setHintWord(null); setMsg(null); } };
   const hint = () => {
-    if (solved || climb || practice) return; // no hints against the clock, and the practice has its own coach
+    if (solved || climb || sudden || practice || isRally) return; // no hints against the clock, sudden death, or rally
     const w = nextStep(current, target);
     if (!w) { say("No route from here. Undo a step"); return; }
     playLadderHint(); setHints((h) => h + 1); setHintWord(w); setSel([0, 1, 2, 3].findIndex((k) => w[k] !== current[k]));
@@ -412,9 +522,9 @@ export default function WordLadderPage() {
   return (
     <div className="wl">
       <header className="wl-top">
-        <button className="wl-back" onClick={() => (phase !== "play" ? router.push("/dashboard") : practice ? endPractice("skipped") : isRanked || isRoomRound ? setQuitAsk(true) : setPhase("start"))} aria-label={phase === "play" ? "End this run" : "Back"}>←</button>
-        <b style={{ fontFamily: DISPLAY }}>Word Ladder</b>
-        {phase === "play" && !practice ? <span className="wl-meta">{total}</span> : <span className="wl-meta" />}
+        <button className="wl-back" onClick={() => (phase !== "play" ? router.push("/dashboard") : practice ? endPractice("skipped") : isRally ? leaveRoom() : isRanked || isRoomRound ? setQuitAsk(true) : setPhase("start"))} aria-label={phase === "play" ? "End this run" : "Back"}>←</button>
+        <b style={{ fontFamily: DISPLAY }}>{isRoomRound ? activeRoomMeta.label : "Word Ladder"}</b>
+        {phase === "play" && !practice ? <span className="wl-meta">{isRally ? (room.view?.rally?.moves ?? 0) : total}</span> : <span className="wl-meta" />}
       </header>
       {phase === "play" && climb && (
         <div className={`wl-clock${left <= 20_000 ? " low" : ""}`} role="timer" aria-label={`${clock(left)} left`}>
@@ -423,8 +533,15 @@ export default function WordLadderPage() {
           <strong style={{ fontFamily: DISPLAY }}>{clock(left)}</strong>
         </div>
       )}
+      {phase === "play" && sudden && (
+        <div className={`wl-clock${suddenLeft <= 6_000 ? " low" : ""}`} role="timer" aria-label={`${Math.ceil(suddenLeft / 1000)} seconds left`}>
+          <span>Round <b>{ix + 1}/{set.length}</b></span>
+          <i><u style={{ width: `${Math.max(0, Math.min(100, (suddenLeft / SUDDEN_MS) * 100))}%` }} /></i>
+          <strong style={{ fontFamily: DISPLAY }}>{Math.ceil(suddenLeft / 1000)}s</strong>
+        </div>
+      )}
       {phase === "play" && practice && <div className="wl-practice"><b>PRACTICE</b> Nothing is scored. Follow the yellow.</div>}
-      {phase === "play" && !climb && !practice && (
+      {phase === "play" && !climb && !sudden && !isRally && !practice && (
         <div className="wl-pips" aria-label={`Ladder ${ix + 1} of ${ROUND}`}>
           {Array.from({ length: ROUND }, (_, i) => {
             const r = results[i];
@@ -471,16 +588,95 @@ export default function WordLadderPage() {
         </main>
       )}
 
-      {phase === "play" && puzzle && (
+      {phase === "play" && isRally && room.view?.rally && (() => {
+        const v = room.view!;
+        const r = v.rally!;
+        const myTurn = r.turn === v.you && !r.eliminated.includes(v.you);
+        const imOut = r.eliminated.includes(v.you);
+        const turnName = v.players[r.turn]?.name ?? "Opponent";
+        const pct = Math.max(0, Math.min(100, (rallyLeft / RALLY_MS) * 100));
+        const recent = r.used.slice(-6);
+        return (
+          <main className="wl-play wl-rally" data-no-click-sound="true">
+            <div className="wl-room" aria-label="Players in this rally">
+              {v.players.map((pl, i) => {
+                const isOut = r.eliminated.includes(i);
+                const isTurn = r.turn === i && !isOut;
+                return (
+                  <span key={i} className={`${i === v.you ? "me" : ""}${isOut || pl.away ? " away" : ""}${isTurn ? " turn" : ""}`}>
+                    <b>{pl.name}{i === v.you ? " (you)" : ""}</b>
+                    <u className="wl-rtag">{isOut ? "OUT" : isTurn ? "TURN" : `${pl.progress} words`}</u>
+                  </span>
+                );
+              })}
+            </div>
+
+            <div className={`wl-clock wl-rclock${rallyLeft <= 3_000 ? " low" : ""}`} role="timer" aria-label={`${(rallyLeft / 1000).toFixed(1)} seconds left`}>
+              <span>Shot clock</span>
+              <i><u style={{ width: `${pct}%` }} /></i>
+              <strong style={{ fontFamily: DISPLAY }}>{(rallyLeft / 1000).toFixed(1)}s</strong>
+            </div>
+
+            <div className={`wl-rbanner${myTurn ? " go" : imOut ? " out" : ""}`}>
+              {myTurn ? "YOUR TURN — Change 1 letter" : imOut ? "YOU ARE OUT — Watching the rally" : `Waiting for ${turnName}…`}
+            </div>
+
+            <div className="wl-rstage">
+              <div className="wl-rchain" aria-label="Recent words">
+                {recent.slice(0, -1).map((w, i) => <span key={`${w}-${i}`}>{w.toUpperCase()}</span>)}
+              </div>
+              <div className={`wl-row live wl-rword${shake ? ` wl-shake-${shake % 2}` : ""}${flash ? ` wl-flash-${flash % 2}` : ""}`}>
+                {r.word.split("").map((ch, i) => (
+                  <button
+                    key={i}
+                    disabled={!myTurn}
+                    onClick={() => { playLadderKey(); setSel(i); }}
+                    className={`wl-tile${myTurn && i === sel ? " sel" : ""}`}
+                    aria-label={`Letter ${i + 1}: ${ch}${myTurn && i === sel ? ", selected" : ""}`}
+                  >
+                    {ch}
+                  </button>
+                ))}
+              </div>
+              <div className="wl-rcount">{r.used.length} word{r.used.length === 1 ? "" : "s"} in the chain · no repeats</div>
+            </div>
+
+            <div className="wl-msg" key={msg?.key ?? room.error ?? "rally"} role="status">
+              {msg?.text ?? room.error ?? (myTurn ? "Tap a letter tile, then tap its replacement" : `${turnName} has ${(rallyLeft / 1000).toFixed(1)}s to change 1 letter`)}
+            </div>
+
+            <div className={`wl-keys${!myTurn ? " wl-keys-off" : ""}`}>
+              {KEYS.map((row) => (
+                <div key={row}>
+                  {row.split("").map((k) => (
+                    <button key={k} disabled={!myTurn || room.busy} onClick={() => { playLadderKey(); typeRally(k); }}>
+                      {k}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </main>
+        );
+      })()}
+
+      {phase === "play" && !isRally && puzzle && (
         <main className="wl-play" data-no-click-sound="true">{/* this screen has its own sounds: no app click on top */}
           {isRoomRound && room.view && (
             <div className="wl-room" aria-label="Players in this room">
-              {room.view.players.map((pl, i) => (
-                <span key={i} className={`${i === room.view!.you ? "me" : ""}${pl.away ? " away" : ""}${pl.done ? " done" : ""}`}>
-                  <b>{pl.name}</b>
-                  <em>{Array.from({ length: ROUND }, (_, k) => <i key={k} className={k < (i === room.view!.you ? results.length : pl.progress) ? "on" : ""} />)}</em>
-                </span>
-              ))}
+              {room.view.players.map((pl, i) => {
+                const doneCount = i === room.view!.you ? results.length : pl.progress;
+                return (
+                  <span key={i} className={`${i === room.view!.you ? "me" : ""}${pl.away ? " away" : ""}${pl.done ? " done" : ""}`}>
+                    <b>{pl.name}</b>
+                    {climb ? (
+                      <u className="wl-rtag">{pl.done ? `${pl.score ?? 0} pts` : `${doneCount} solved`}</u>
+                    ) : (
+                      <em>{Array.from({ length: set.length || ROUND }, (_, k) => <i key={k} className={k < doneCount ? "on" : ""} />)}</em>
+                    )}
+                  </span>
+                );
+              })}
             </div>
           )}
           <div className="wl-stats">
@@ -524,31 +720,33 @@ export default function WordLadderPage() {
               <div key={row}>
                 {r === 2 && <button className="wide" onClick={undo} disabled={!rungs.length || solved} aria-label="Undo">↶</button>}
                 {row.split("").map((k) => <button key={k} onClick={() => { playLadderKey(); type(k); }} className={(hintWord && hintWord[sel] === k) || (coachWord && sel === coachAt && coachWord[sel] === k) ? "glow" : ""}>{k}</button>)}
-                {r === 2 && (climb || practice
-                  ? <button className="wide" onClick={() => !solved && finishPuzzle(rungs.length, true)} disabled={solved} aria-label="Skip this ladder">⏭</button>
+                {r === 2 && (climb || sudden || practice
+                  ? <button className="wide" onClick={() => !solved && finishPuzzle(rungs.length, true)} disabled={solved} aria-label={sudden ? "Forfeit round" : "Skip this ladder"}>⏭</button>
                   : <button className="wide" onClick={hint} disabled={solved} aria-label="Hint, costs 3 points">?</button>)}
               </div>
             ))}
           </div>
-          <button className="wl-skip" onClick={() => (practice ? endPractice("skipped") : !solved && finishPuzzle(rungs.length, true))} disabled={solved}>{practice ? "Skip the practice" : "Skip this ladder"}</button>
+          <button className="wl-skip" onClick={() => (practice ? endPractice("skipped") : !solved && finishPuzzle(rungs.length, true))} disabled={solved}>{practice ? "Skip the practice" : sudden ? "Give up (knocks you out)" : "Skip this ladder"}</button>
         </main>
       )}
 
       {phase === "done" && (
         <main className="wl-done">
-          <div className="wl-kicker">{isRoomRound ? "YOUR SCORE" : daily ? "DAILY LADDER" : climb ? (timeUp ? "TIME" : "ROUND ENDED") : "ROUND COMPLETE"}</div>
-          <h1 style={{ fontFamily: DISPLAY }}><CountUp to={total} /> <small>points</small></h1>
-          {total >= best && total > 0 && <div className="wl-new">New best</div>}
+          <div className="wl-kicker">{isRally ? "WORD RALLY" : sudden ? "SUDDEN DEATH" : isRoomRound ? "YOUR SCORE" : daily ? "DAILY LADDER" : climb ? (timeUp ? "TIME" : "ROUND ENDED") : "ROUND COMPLETE"}</div>
+          <h1 style={{ fontFamily: DISPLAY }}><CountUp to={isRally ? (room.view?.players[room.view.you]?.score ?? 0) : total} /> <small>points</small></h1>
+          {!isRally && total >= best && total > 0 && <div className="wl-new">New best</div>}
           {climb && <div className="wl-solved">{results.filter((r) => !r.skipped).length} ladder{results.filter((r) => !r.skipped).length === 1 ? "" : "s"} solved in 3 minutes</div>}
+          {sudden && <div className="wl-solved">{results.filter((r) => !r.skipped).length} of {set.length} ladders survived</div>}
+          {isRally && room.view?.rally && <div className="wl-solved">{room.view.rally.used.length} words chained in the rally</div>}
           {isRoomRound && room.view && (
             <div className="wl-standings">
-              <div className="wl-kicker">ROOM {room.view.code} · {room.view.status === "over" ? "FINAL" : "STILL PLAYING"}</div>
+              <div className="wl-kicker">ROOM {room.view.code} · {activeRoomMeta.label.toUpperCase()} · {room.view.status === "over" ? "FINAL" : "STILL PLAYING"}</div>
               <ol>
                 {[...room.view.players].map((pl, i) => ({ pl, i })).sort((a, b) => (b.pl.score ?? -1) - (a.pl.score ?? -1)).map(({ pl, i }, rank) => (
                   <li key={i} className={`${i === room.view!.you ? "me" : ""}${room.view!.status === "over" && rank === 0 && pl.score != null ? " win" : ""}`}>
                     <span>{pl.score != null ? rank + 1 : "·"}</span>
                     <b>{pl.name}{i === room.view!.you ? " (you)" : ""}</b>
-                    <i>{pl.score != null ? pl.score : pl.away ? "left" : `ladder ${Math.min(ROUND, pl.progress + 1)} of ${ROUND}`}</i>
+                    <i>{pl.score != null ? pl.score : pl.away ? "left" : climb ? `${pl.progress} solved` : `ladder ${Math.min(set.length || ROUND, pl.progress + 1)} of ${set.length || ROUND}`}</i>
                   </li>
                 ))}
               </ol>
@@ -600,7 +798,36 @@ export default function WordLadderPage() {
           </div>
         </div>
       )}
-      {friendsOpen && phase === "start" && <FriendsSheet room={room} gameName="Word Ladder" sharePath="/games/ladder" initialCode={inviteCode} onClose={() => setFriendsOpen(false)} />}
+      {friendsOpen && phase === "start" && (
+        <FriendsSheet
+          room={room}
+          gameName={room.inRoom ? activeRoomMeta.label : "Word Ladder"}
+          sharePath="/games/ladder"
+          initialCode={inviteCode}
+          onClose={() => setFriendsOpen(false)}
+          lobbyNote={activeRoomMeta.desc}
+          modeSlot={
+            <div className="wl-modes" role="radiogroup" aria-label="Multiplayer mode">
+              <div className="wl-modes-grid">
+                {ONLINE_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={onlineMode === m.id}
+                    className={onlineMode === m.id ? "on" : ""}
+                    onClick={() => setOnlineMode(m.id)}
+                  >
+                    <b>{m.label}</b>
+                    <span>{m.tag}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="wl-modes-desc">{modeMeta(onlineMode).desc}</p>
+            </div>
+          }
+        />
+      )}
 
       <style>{`
         .wl-friends { border-color: rgba(109,40,217,0.5) !important; color: var(--brand) !important; }
@@ -608,6 +835,28 @@ export default function WordLadderPage() {
         .wl-room::-webkit-scrollbar { display: none; }
         .wl-room span { flex: 1 1 0; min-width: 76px; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,0.7); border: 1px solid var(--line); }
         .wl-room span.me { border-color: var(--brand); } .wl-room span.away { opacity: 0.45; } .wl-room span.done { background: #ecfdf3; border-color: rgba(22,163,74,0.5); }
+        .wl-room span.turn { background: #f3e8ff; border-color: var(--brand); box-shadow: 0 0 0 2px rgba(109,40,217,0.22); }
+        .wl-rtag { text-decoration: none; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; color: var(--dim); }
+        .wl-room span.turn .wl-rtag { color: var(--brand); }
+        .wl-rally { justify-content: space-between; }
+        .wl-rclock { padding-left: 0; padding-right: 0; }
+        .wl-rbanner { text-align: center; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,0.85); border: 1.5px solid var(--line); font-size: 14px; font-weight: 800; color: var(--dim); }
+        .wl-rbanner.go { background: #6d28d9; border-color: #4c1d95; color: #fff; box-shadow: 0 4px 0 #4c1d95; }
+        .wl-rbanner.out { background: #fff1f2; border-color: #fda4af; color: #be123c; }
+        .wl-rstage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 170px; }
+        .wl-rchain { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; min-height: 26px; }
+        .wl-rchain span { padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,0.75); border: 1px solid var(--line); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: var(--dim); }
+        .wl-rword .wl-tile { width: 68px; height: 68px; font-size: 34px; border-radius: 18px; }
+        .wl-rcount { font-size: 12.5px; font-weight: 700; color: var(--dim); }
+        .wl-keys-off { opacity: 0.5; }
+        .wl-modes { display: flex; flex-direction: column; gap: 8px; }
+        .wl-modes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+        .wl-modes-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 52px; padding: 9px 12px; border-radius: 14px; border: 1.5px solid rgba(76,29,149,0.18); background: #faf7ff; color: #22104f; text-align: left; cursor: pointer; }
+        .wl-modes-grid button b { font-size: 13.5px; font-weight: 800; }
+        .wl-modes-grid button span { font-size: 11px; font-weight: 700; color: rgba(34,16,79,0.58); }
+        .wl-modes-grid button.on { background: #6d28d9; border-color: #4c1d95; color: #fff; box-shadow: 0 3px 0 #4c1d95; }
+        .wl-modes-grid button.on span { color: rgba(255,255,255,0.85); }
+        .wl-modes-desc { margin: 0; font-size: 13px; line-height: 1.4; color: rgba(34,16,79,0.72); }
         .wl-room b { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .wl-room em { display: flex; gap: 3px; } .wl-room em i { flex: 1; height: 5px; border-radius: 3px; background: rgba(76,29,149,0.14); transition: background .3s ease; } .wl-room em i.on { background: var(--go); }
         .wl-standings { display: flex; flex-direction: column; gap: 10px; }

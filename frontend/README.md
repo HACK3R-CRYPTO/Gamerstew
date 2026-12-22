@@ -94,7 +94,10 @@ Challenge AI is MARKOV, the "Instant Arena": free, best-of-5 Rock-Paper-Scissors
 
 ## Friend rooms
 
-Every skill game has a "Play with friends" button (`components/FriendsPlay.tsx`, `components/FriendsSheet.tsx`, `hooks/useFriendRoom.ts`). One player opens a room and shares the code or link; up to four play the same round at once. The phone asks the server for the room about once a second, so there is no socket to drop.
+Every skill game has a "Play with friends" button (`components/FriendsPlay.tsx`, `components/FriendsSheet.tsx`, `hooks/useFriendRoom.ts`). One player opens a room and shares the code or link; up to four play the same round at once. Rooms push updates over a live socket (`lib/roomSocket.ts`) with automatic HTTP polling fallback, and players who leave or disconnect mid-round by mistake can rejoin the same code and reclaim their seat.
+
+- **Word Ladder multiplayer modes:** Hosts can choose from 4 room modes directly inside the friends sheet: **Word Rally** (`ladder-rally`, 10s turn-based shot clock over `POST /api/rooms/:code/turn`), **5-Ladder Race** (`ladder`), **3-Min Climb** (`ladder-climb`), and **Sudden Death** (`ladder-sudden`, 25s per ladder). Joining players automatically load into the host's chosen mode.
+- **Street Strike live spectating:** In online Street Strike rooms (`app/bowling/Game.tsx`), players who finish early automatically switch to watching active opponents bowl live on the 3D lane, with a player switcher and standings toggle.
 
 The browser talks to `app/api/rooms/[...path]/route.ts`, which talks to the backend with the internal secret. That route also decides which wallet a seat plays as: it checks the Privy sign-in against the claimed wallet (`lib/server/roomWallet.ts`) and ignores any wallet sent in the request body. A signed-in player's round in a server-checked game is recorded on-chain, and the standings show the transaction.
 

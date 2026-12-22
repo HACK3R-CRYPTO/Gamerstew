@@ -16,7 +16,7 @@ import { useFriends } from "@/hooks/useFriends";
 
 const DISPLAY = '"Melon Pop", "Fredoka", ui-sans-serif, system-ui, sans-serif';
 
-export default function FriendsPlay({ room, gameName, sharePath, atStart, progressMax, progressWord = "round", dark = false, part = "all", strip = true }: {
+export default function FriendsPlay({ room, gameName, sharePath, atStart, progressMax, progressWord = "round", dark = false, part = "all", strip = true, hideStandings = false, onWatchLive }: {
   room: FriendRoom; gameName: string; sharePath: string;
   /** true while the game is on its start screen */
   atStart: boolean;
@@ -31,6 +31,10 @@ export default function FriendsPlay({ room, gameName, sharePath, atStart, progre
   part?: "all" | "button" | "overlays";
   /** false for a game that already draws every player on its own screen (Street Strike shows each card) */
   strip?: boolean;
+  /** true while a finished player is actively spectating an opponent live on the 3D lane */
+  hideStandings?: boolean;
+  /** optional action to jump from the still-playing standings card into live opponent spectating */
+  onWatchLive?: () => void;
 }) {
   const v = room.view;
   const open = room.sheetOpen, code = room.inviteCode;
@@ -38,7 +42,7 @@ export default function FriendsPlay({ room, gameName, sharePath, atStart, progre
   const me = v && v.you >= 0 ? v.players[v.you] : null;
   const lobby = room.inRoom && v?.status === "waiting";
   const playing = room.inRoom && v?.status === "playing" && me && !me.done;
-  const standings = room.inRoom && v && v.status !== "waiting" && me && (me.done || v.status === "over");
+  const standings = !hideStandings && room.inRoom && v && v.status !== "waiting" && me && (me.done || v.status === "over");
 
   return (
     <>
@@ -84,7 +88,12 @@ export default function FriendsPlay({ room, gameName, sharePath, atStart, progre
             {room.error && <div className="fp-err">{room.error}</div>}
             {v.status === "over"
               ? (room.isHost ? <button className="fp-go" style={{ fontFamily: DISPLAY }} disabled={room.busy} onClick={() => room.rematch()}>Play again</button> : <div className="fp-note">Waiting for the host to start another round…</div>)
-              : <div className="fp-note">Scores appear as each friend finishes.</div>}
+              : (
+                <>
+                  {onWatchLive && <button className="fp-go" style={{ fontFamily: DISPLAY }} onClick={onWatchLive}>👁 Watch live</button>}
+                  <div className="fp-note">Scores appear as each friend finishes.</div>
+                </>
+              )}
             <button className="fp-leave" onClick={() => room.leave()}>Leave room</button>
           </div>
         </div>

@@ -1270,15 +1270,43 @@ export default function Game() {
   const fv = friend.view; const inRoom = friend.inRoom;
   const room: Room | null = useMemo(() => (fv && inRoom ? {
     code: fv.code, status: fv.status, round: fv.round, frames: FRAMES, you: fv.you, watchId: fv.watchId, watching: fv.watching,
-    // a card as it fills in: each roll is sent as it lands. Nothing counts until a player has rolled
-    // this round, so the last round's card never shows on a new one.
-    players: fv.players.map((p) => ({ name: p.name, host: p.host, rolls: (p.progress > 0 || p.done) && Array.isArray(p.live?.rolls) ? (p.live!.rolls as number[]) : [], done: p.done, away: p.away })),
+    // a card as it fills in: each roll + compact throw is sent as it lands so
+    // opponents who finish early can live-spectate the 3D lane.
+    players: fv.players.map((p) => {
+      const hasRolls = (p.progress > 0 || p.done) && Array.isArray(p.live?.rolls);
+      const rawThrows = hasRolls && Array.isArray(p.live?.throws) ? (p.live!.throws as number[][]) : [];
+      const throws = rawThrows
+        .filter((r) => Array.isArray(r) && r.length >= 5)
+        .map((r) => ({
+          tyre: TYRES[Math.max(0, Math.min(TYRES.length - 1, Math.round(r[0])))]?.id ?? TYRES[0].id,
+          x: r[1],
+          angle: r[2] / 100,
+          speed: r[3],
+          spin: r[4],
+        }));
+      return {
+        name: p.name,
+        host: p.host,
+        rolls: hasRolls ? (p.live!.rolls as number[]) : [],
+        throws,
+        done: p.done,
+        away: p.away,
+      };
+    }),
   } : null), [fv, inRoom]);
   const roundRef = useRef(0);
   const netErr = friend.error; const busy = friend.busy;
   /** the server has scored this player's card for the round */
   const meScored = !!room && room.you >= 0 && !!room.players[room.you]?.done;
   const online = mode === "online";
+  // When you finish your 5 frames before your opponent(s) in an online room,
+  // auto-switch your 3D lane into live opponent spectating (with a toggle to check standings).
+  const [showStandings, setShowStandings] = useState(false);
+  const canSpectateOpp = online && !watching && meScored && !!room && room.status === "playing" && room.players.some((p, i) => i !== room.you && !p.done && !p.away);
+  const spectatingOpp = canSpectateOpp && !showStandings;
+  const activeWatch = watching || spectatingOpp;
+  const activeWatchRef = useRef(false); activeWatchRef.current = activeWatch;
+  const activeLane = watching ? lane : spectatingOpp ? room : null;
   const seats = useMemo(() => (mode === "online" && room ? room.players.map((p) => ({ name: p.name, cpu: false })) : seatsFor(mode)), [mode, room]);
   const [allRolls, setAllRolls] = useState<number[][]>([[]]);
   const allRef = useRef<number[][]>([[]]);
@@ -1316,7 +1344,7 @@ export default function Game() {
   const allOver = online ? room?.status === "over" : true;
   const meIx = online ? turn : mode === "cpu" ? 0 : -1;
   const me = seats[turn] ?? seats[0];
-  const canPlay = phase === "aim" && !setup && !handoff && !me.cpu && !watching;
+  const canPlay = phase === "aim" && !setup && !handoff && !me.cpu && !activeWatch;
   const turnLabel = online ? "Your lane" : me.name === "You" ? "Your turn" : `${me.name}'s turn`;
 
   useEffect(() => {
@@ -1377,9 +1405,30 @@ export default function Game() {
     }
 
     setAllRolls(allRef.current);
+    // In live opponent spectating mode, never mutate our own score/progress when
+    // the opponent's replayed tyre lands on the pins.
+    if (activeWatchRef.current && !watchingRef.current) {
+      window.setTimeout(() => {
+        if (st.freshRack) {
+          setStanding(Array(PINS).fill(true));
+          setRackKey((k) => k + 1);
+        } else {
+          setStanding(before.map((up, i) => up && !down[i]));
+        }
+        setPhase("aim");
+      }, cleared ? 2200 : 800);
+      return;
+    }
     setHint(null);
     if (live) {
-      friendRef.current.progress(nextRolls.length, { rolls: nextRolls });
+      const compactThrows = throwLog.current.map((th) => [
+        Math.max(0, TYRES.findIndex((t) => t.id === th.tyre)),
+        Math.round(th.x * 100) / 100,
+        Math.round(th.angle * 10000) / 100,
+        Math.round(th.speed * 100) / 100,
+        Math.round(th.spin * 100) / 100,
+      ]);
+      friendRef.current.progress(nextRolls.length, { rolls: nextRolls, throws: compactThrows });
       if (st.done) void friendRef.current.finish({ throws: throwLog.current.slice() });
     }
     if (allDone) {
@@ -1481,7 +1530,20 @@ export default function Game() {
   // How far this screen has got through the followed player's throws, and which
   // round and seat that count belongs to.
   const played = useRef(0); const shown = useRef({ round: -1, seat: -1 });
-  const followed = lane?.players[follow]; const shots = followed?.throws ?? []; const laneRolls = followed?.rolls ?? [];
+  const followed = activeLane?.players[follow]; const shots = followed?.throws ?? []; const laneRolls = followed?.rolls ?? [];
+  // Auto-pick an active opponent when switching into post-finish live spectating
+  useEffect(() => {
+    if (!spectatingOpp || !room) return;
+    const cur = room.players[follow];
+    if (!cur || follow === room.you || cur.done || cur.away) {
+      const nextOpp = room.players.findIndex((p, i) => i !== room.you && !p.done && !p.away);
+      if (nextOpp >= 0) setFollow(nextOpp);
+    }
+  }, [spectatingOpp, room, follow]);
+  // Reset standings toggle on a new online round
+  useEffect(() => {
+    setShowStandings(false);
+  }, [room?.round]);
   /** Put the card and the rack where they stand after the first `k` rolls, with
    *  no animation: used to join a game part-way, to switch player, and to catch
    *  up when this screen has fallen behind. The rack is found by replaying the
@@ -1506,16 +1568,16 @@ export default function Game() {
     setPhase(score(done, FRAMES).done ? "over" : "aim");
   }, []);
   useEffect(() => {
-    if (!watching || !lane) return;
+    if (!activeWatch || !activeLane) return;
     setSetup(false);
     if (phase !== "aim" && phase !== "over") return; // a roll is playing: let it land first
-    if (lane.status === "waiting") { if (shown.current.round !== -2) { shown.current = { round: -2, seat: follow }; void jumpTo(0, [], []); } return; }
+    if (activeLane.status === "waiting") { if (shown.current.round !== -2) { shown.current = { round: -2, seat: follow }; void jumpTo(0, [], []); } return; }
     // a new round, another player, or this screen is more than a throw behind: go straight to where they are
     const behind = Math.min(shots.length, laneRolls.length) - played.current;
     const stale = shots.length < laneRolls.length; // rolls with no throws to replay
-    if (shown.current.round !== lane.round || shown.current.seat !== follow || behind > 2 || (stale && played.current !== laneRolls.length) || played.current > laneRolls.length) {
-      const first = shown.current.round !== lane.round || shown.current.seat !== follow;
-      shown.current = { round: lane.round, seat: follow };
+    if (shown.current.round !== activeLane.round || shown.current.seat !== follow || behind > 2 || (stale && played.current !== laneRolls.length) || played.current > laneRolls.length) {
+      const first = shown.current.round !== activeLane.round || shown.current.seat !== follow;
+      shown.current = { round: activeLane.round, seat: follow };
       // joining a lane: show the last throw happen, so the watcher has something to see at once
       void jumpTo(stale ? laneRolls.length : Math.max(0, first ? shots.length - 1 : shots.length - 1), laneRolls, shots);
       return;
@@ -1529,7 +1591,7 @@ export default function Game() {
     if (throwLog.current.length > before) played.current += 1;
     else { const t = window.setTimeout(() => setKick((x) => x + 1), 350); return () => window.clearTimeout(t); } // the street is still loading
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watching, lane, follow, phase, tyreIx, kick, jumpTo]);
+  }, [activeWatch, activeLane, follow, phase, tyreIx, kick, jumpTo]);
 
   // ── swipe to roll ──────────────────────────────────────────────────────────
   const trail = useRef<{ x: number; y: number; t: number }[]>([]);
@@ -1875,7 +1937,17 @@ export default function Game() {
         {online && setup && friend.sheetOpen && !friend.inRoom && (
           <FriendsSheet room={friend} gameName="Street Strike" sharePath="/bowling" initialCode={friend.inviteCode} onClose={friend.closeSheet} />
         )}
-        <FriendsPlay room={friend} gameName="Street Strike" sharePath="/bowling" atStart={false} part="overlays" strip={false} progressWord="roll" />
+        <FriendsPlay
+          room={friend}
+          gameName="Street Strike"
+          sharePath="/bowling"
+          atStart={false}
+          part="overlays"
+          strip={false}
+          progressWord="roll"
+          hideStandings={spectatingOpp}
+          onWatchLive={canSpectateOpp ? () => setShowStandings(false) : undefined}
+        />
       </div>
 
       {/* The play screen stays clear: the tyre must be visible and under the thumb.
@@ -1886,6 +1958,34 @@ export default function Game() {
       {canPlay && pickOpen && (
         <div onClick={() => setPickOpen(false)} style={{ position: "absolute", inset: 0, zIndex: 16, display: "flex", alignItems: "flex-end", background: "rgba(10,1,32,0.45)" }}>
           <div style={{ width: "100%", display: "flex", justifyContent: "center", gap: 8, padding: "0 12px calc(14px + env(safe-area-inset-bottom))" }}>{tyreCards}</div>
+        </div>
+      )}
+
+      {/* Live opponent spectating bar when you finished early in an online room */}
+      {spectatingOpp && room && (
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 45, padding: "10px 12px calc(12px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: 8, alignItems: "center", pointerEvents: "none", fontFamily: BODY }}>
+          <div style={{ pointerEvents: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 12px", borderRadius: 999, background: "#dc2626", color: "#fff", fontWeight: 800, fontSize: 12.5, letterSpacing: "0.08em" }}>
+              <i style={{ width: 8, height: 8, borderRadius: "50%", background: "#fff" }} /> LIVE SPECTATE
+            </span>
+          </div>
+          <div style={{ pointerEvents: "auto", width: "100%", maxWidth: 520, padding: 10, borderRadius: 20, background: "rgba(251,248,255,0.97)", boxShadow: "0 18px 40px -18px rgba(0,0,0,0.7)", display: "grid", gap: 8, color: "#22104f" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "rgba(34,16,79,0.78)", textAlign: "center" }}>
+              You finished! Watching <b>{followed?.name ?? "opponent"}</b> bowl live — tap a player to switch.
+            </div>
+            <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+              {room.players.map((p, i) => i === room.you ? null : (
+                <button key={i} onClick={() => setFollow(i)} aria-pressed={follow === i} style={{ flex: "1 0 auto", minWidth: 100, minHeight: 50, padding: "6px 12px", borderRadius: 14, border: "none", cursor: "pointer", textAlign: "left", background: follow === i ? "#22104f" : "#f1ecfb", color: follow === i ? "#fff" : "#22104f", opacity: p.away && !p.done ? 0.6 : 1 }}>
+                  <b style={{ display: "block", fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 130 }}>{p.name}</b>
+                  <span style={{ fontFamily: DISPLAY, fontSize: 19, lineHeight: 1 }}>{score(p.rolls, FRAMES).total}</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.75 }}> {p.done ? "done" : `frame ${Math.min(FRAMES, score(p.rolls, FRAMES).frame + 1)}`}</span>
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setShowStandings(true)} style={{ width: "100%", minHeight: 44, borderRadius: 14, border: "2px solid rgba(109,40,217,0.3)", background: "#fff", color: "#6d28d9", fontWeight: 800, fontSize: 14, cursor: "pointer" }}>
+              View standings &amp; chat
+            </button>
+          </div>
         </div>
       )}
 

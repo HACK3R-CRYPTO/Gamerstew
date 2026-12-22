@@ -141,8 +141,10 @@ Perks are bought on-chain via the `PerkShop` contract (`0xe451Ab21587e6Fd5405224
 
 `src/modules/rooms` · private rooms for up to four players in any skill game (`/api/rooms/*`, internal-secret). One generic service; each game supplies `deal(seed)` and `score(seed, proof)`. Rooms live in memory and are mirrored to the `friend_rooms` table, so they survive a restart.
 
-- **Verified games** (ladder, simon, rhythm): the server scores the run itself.
-- **Unverified games** (stack, nepa3d): the score is not the server's own, so these rooms can never carry an entry. Street Strike has its own older rooms (`/api/strike/rooms`), where the phones do the physics.
+- **Verified games** (`ladder`, `ladder-climb`, `ladder-sudden`, `ladder-rally`, `simon`, `rhythm`): the server scores the run itself (or runs the turn-based game loop).
+- **Word Rally (`ladder-rally`)**: turn-based 10-second shot clock on one shared 4-letter word (`POST /api/rooms/:code/turn`). Rejects out-of-turn moves, invalid words, and repeats; automatically eliminates timed-out players and crowns the last survivor.
+- **Mid-round seat rejoin**: players who leave or disconnect by mistake during a live round can rejoin with the same room code and reclaim their seat and progress (in both `/api/rooms` and `/api/strike/rooms`), while new strangers remain blocked once a round starts.
+- **Unverified games** (stack, nepa3d): the score is not the server's own, so these rooms can never carry an entry. Street Strike has its own older rooms (`/api/strike/rooms`), where the phones do the physics and stream live throws for opponent spectating.
 - **On-chain** (`ROOM_ONCHAIN`, on by default): a signed-in seat's round in a verified game is recorded gasless like a solo run and saved the same way (`core.recordRoomRun`). The site, not the browser, says which wallet a seat is.
 - **G$ entry** (`ROOM_STAKES`, off unless `true`): no escrow. Each player signs an EIP-2612 G$ permit made out to the server wallet for exactly the entry. When the round ends, each loser's permit is used once to move their entry straight to the winner, less `ROOM_STAKE_FEE_BPS`. Ties and zero rounds move nothing. Payments go through the same signer queue as scores and are retried, never taken twice. A loser who empties their wallet first does not pay; it is recorded against them.
 
