@@ -38,6 +38,8 @@ export type MagicAuthValue = {
   consumeOAuthNext: () => string | null;
   /** Ensures Magic's wagmi connector is registered and connected before on-chain writes. */
   ensureWagmiConnected: () => Promise<boolean>;
+  /** Opens Magic's isolated secure modal so the user can reveal/copy their EVM private key. */
+  exportWallet: () => Promise<void>;
 };
 
 const MagicAuthContext = createContext<MagicAuthValue>({
@@ -57,6 +59,7 @@ const MagicAuthContext = createContext<MagicAuthValue>({
   getAccessToken: async () => null,
   consumeOAuthNext: () => null,
   ensureWagmiConnected: async () => false,
+  exportWallet: async () => {},
 });
 
 function hasMagicOAuthParams(): boolean {
@@ -291,6 +294,12 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const exportWallet = useCallback(async () => {
+    const magic = getMagic();
+    if (!magic || !authenticated) return;
+    await magic.user.revealEVMPrivateKey();
+  }, [authenticated]);
+
   const value = useMemo<MagicAuthValue>(
     () => ({
       ready,
@@ -305,6 +314,7 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
       getAccessToken,
       consumeOAuthNext,
       ensureWagmiConnected: attachWagmi,
+      exportWallet,
     }),
     [
       ready,
@@ -319,6 +329,7 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
       getAccessToken,
       consumeOAuthNext,
       attachWagmi,
+      exportWallet,
     ],
   );
 
