@@ -19,6 +19,7 @@ import { track } from "@/lib/track";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { parseNewsUrl } from "@/components/WhatsNewModal";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { inboxList, inboxUnread, inboxMarkRead, inboxDelete, type InboxItem, type InboxKind } from "@/app/actions/game";
@@ -122,13 +123,14 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
   // the page the player is already on is not offered: it would do nothing.
   const [wide, setWide] = useState<string | number | null>(null);
   const here = typeof window !== "undefined" ? window.location.pathname : "";
-  const goes = (it: InboxItem) => !!it.url && it.url.split("?")[0] !== here;
+  const goes = (it: InboxItem) => { const h = parseNewsUrl(it.url).href; return !!h && h.split("?")[0] !== here; };
   const openItem = (it: InboxItem) => {
     markRead(it);
     if ((it.body?.length ?? 0) > 90 && wide !== it.id) { setWide(it.id); return; }
-    if (!it.url || !goes(it)) return;
+    const href = parseNewsUrl(it.url).href;
+    if (!href || !goes(it)) return;
     onClose();
-    if (it.url.startsWith("/")) router.push(it.url); else window.open(it.url, "_blank", "noopener,noreferrer");
+    if (href.startsWith("/")) router.push(href); else window.open(href, "_blank", "noopener,noreferrer");
   };
   const loadMore = async () => {
     if (!address || loadingMore.current || !items.length) return;

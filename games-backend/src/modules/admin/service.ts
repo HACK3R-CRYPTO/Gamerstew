@@ -167,7 +167,9 @@ export function createAdmin(deps: AdminDeps) {
       if (!deps.announce) return fail(503, 'unavailable');
       const raw = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
       const title = raw(body.title), text = raw(body.body), pushTitle = raw(body.pushTitle), pushBody = raw(body.pushBody);
-      const url = raw(body.url) || '/dashboard';
+      const kind: 'whats_new' | 'announcement' = body.kind === 'announcement' ? 'announcement' : 'whats_new';
+      const cta = raw(body.cta);
+      const baseUrl = (raw(body.url) || '/dashboard').split('#')[0] || '/dashboard';
       // `pushOnly`: the news is already in the bell and only the push is wanted (or wanted again)
       const pushOnly = body.pushOnly === true;
       if (body.live !== true) return fail(400, 'confirm_live');
@@ -175,18 +177,20 @@ export function createAdmin(deps: AdminDeps) {
       if (!pushOnly && (!title || !text)) return fail(400, 'title_and_text_needed');
       if (title.length > 80) return fail(400, 'title_too_long');
       if (text.length > 400) return fail(400, 'text_too_long');
+      if (cta.length > 28) return fail(400, 'cta_too_long');
       if (!!pushTitle !== !!pushBody) return fail(400, 'push_needs_both');
       if (pushTitle.length > 60 || pushBody.length > 160) return fail(400, 'push_too_long');
-      if (!/^\/[a-z0-9/_?=&#.-]*$/i.test(url) || url.startsWith('//') || url.startsWith('/admin')) return fail(400, 'bad_link'); // a page of the app, never the dashboard, never another site
+      if (!/^\/[a-z0-9/_?=&.%+-]*$/i.test(baseUrl) || baseUrl.startsWith('//') || baseUrl.startsWith('/admin')) return fail(400, 'bad_link'); // a page of the app, never the dashboard, never another site
+      const bellUrl = cta ? `${baseUrl}#cta=${encodeURIComponent(cta)}` : baseUrl;
       const key = (raw(body.key) || `news-${new Date(now()).toISOString().slice(0, 10)}-${pushOnly ? 'push-' + pushTitle : title}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 100);
       if (!pushOnly) {
-        const posted = await deps.announce.bell({ title, body: text, url, kind: 'whats_new', dedupeKey: key });
+        const posted = await deps.announce.bell({ title, body: text, url: bellUrl, kind, dedupeKey: key });
         if (!posted.ok) return fail(503, 'could_not_post');
         if (!posted.created) return fail(409, 'already_sent');
       }
       let pushed: PushResult | null = null;
-      if (pushTitle) pushed = await deps.announce.push({ title: pushTitle, body: pushBody, url, tag: key }).catch((e) => { deps.logger?.warn('announce: the push could not be sent:', String((e as Error)?.message ?? e)); return { sent: 0, skipped: 0, failed: 0, crashed: true, why: String((e as Error)?.message ?? e).slice(0, 140) }; });
-      await store.log(me.email, pushOnly ? 'push_sent' : 'announcement_sent', { title: pushOnly ? null : title, url, key, push: pushTitle || null, pushed: pushed?.sent ?? null, devices: pushed?.devices ?? null, expired: pushed?.expired ?? null, failed: pushed?.failed ?? null, why: pushed?.why ?? null });
+      if (pushTitle) pushed = await deps.announce.push({ title: pushTitle, body: pushBody, url: baseUrl, tag: key }).catch((e) => { deps.logger?.warn('announce: the push could not be sent:', String((e as Error)?.message ?? e)); return { sent: 0, skipped: 0, failed: 0, crashed: true, why: String((e as Error)?.message ?? e).slice(0, 140) }; });
+      await store.log(me.email, pushOnly ? 'push_sent' : 'announcement_sent', { title: pushOnly ? null : title, kind, cta: cta || null, url: baseUrl, key, push: pushTitle || null, pushed: pushed?.sent ?? null, devices: pushed?.devices ?? null, expired: pushed?.expired ?? null, failed: pushed?.failed ?? null, why: pushed?.why ?? null });
       // the whole story of the push, so "0" is never a mystery: how many phones, and what became of each
       return ok({ ok: true, pushed: pushed?.sent ?? null, push: pushed });
     },

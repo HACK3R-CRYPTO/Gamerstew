@@ -26,6 +26,17 @@ const SEEN = "gamearena:whatsnew:seen";   // id of the newest message this devic
 const KNOWN = "gamearena:whatsnew:known"; // set on a device's first visit: from then on, news is news
 const DISPLAY = '"Melon Pop", "Fredoka", system-ui, sans-serif';
 
+/** Extract an optional custom button label encoded as `#cta=...` from a notification URL. */
+export function parseNewsUrl(raw: string | null | undefined): { href: string | null; cta: string | null } {
+  if (!raw) return { href: null, cta: null };
+  const idx = raw.indexOf("#cta=");
+  if (idx < 0) return { href: raw, cta: null };
+  const href = raw.slice(0, idx) || null;
+  let cta: string | null = null;
+  try { cta = decodeURIComponent(raw.slice(idx + 5)).trim() || null; } catch { cta = null; }
+  return { href, cta };
+}
+
 /** A message body as points: one sentence to a line, so it can be read at a glance. */
 export function points(body: string): string[] {
   return body.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
@@ -74,9 +85,11 @@ export default function WhatsNewModal({ level = 5 }: { /** the player's level, s
 
   if (!open || !news) return null;
   const lines = points(news.body);
+  const { href, cta } = parseNewsUrl(news.url);
   const close = (how: "later" | "x" | "outside") => { track("whatsnew_closed", { id: news.id, how }); setOpen(false); };
-  const go = () => { track("whatsnew_open", { id: news.id, url: news.url }); setOpen(false); if (news.url) router.push(news.url); };
+  const go = () => { track("whatsnew_open", { id: news.id, url: href }); setOpen(false); if (href) router.push(href); };
   const stage = level > 0 ? petForLevel(Math.max(5, level)) : PET_STAGES[1]; // an egg has no face to deliver news with
+  const badge = news.kind === "announcement" ? "ANNOUNCEMENT" : "NEW FROM GAMEARENA";
 
   return (
     <div className="wn" role="dialog" aria-modal="true" aria-labelledby="wn-title" onClick={() => close("outside")}>
@@ -91,13 +104,13 @@ export default function WhatsNewModal({ level = 5 }: { /** the player's level, s
           </div>
         </div>
         <div className="wn-body">
-          <div className="wn-kick"><b>NEW FROM GAMEARENA</b><span>{when(news.sentAt)}</span></div>
+          <div className="wn-kick"><b>{badge}</b><span>{when(news.sentAt)}</span></div>
           <h2 id="wn-title" style={{ fontFamily: DISPLAY }}>{news.title}</h2>
           {lines.length > 1
             ? <ul>{lines.map((l, i) => <li key={i} style={{ animationDelay: `${0.25 + i * 0.07}s` }}><i aria-hidden>✓</i><span>{l}</span></li>)}</ul>
             : lines.length === 1 ? <p>{lines[0]}</p> : null}
-          <button className="wn-go" style={{ fontFamily: DISPLAY }} onClick={go}>{news.url ? "Show me" : "Got it"}</button>
-          {news.url && <button className="wn-later" onClick={() => close("later")}>Later</button>}
+          <button className="wn-go" style={{ fontFamily: DISPLAY }} onClick={go}>{cta || (href ? "Show me" : "Got it")}</button>
+          {href && <button className="wn-later" onClick={() => close("later")}>Later</button>}
           <div className="wn-note">This stays in your notifications, under the bell.</div>
         </div>
       </div>
