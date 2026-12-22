@@ -37,6 +37,14 @@ const SPOTS: [number, number][] = [
 const SLOTS = 3; // how many are live at once
 const GRAB_R2 = 1.9 * 1.9;
 
+const _emojiTexCache = new Map<string, THREE.CanvasTexture | null>();
+function getEmojiTex(emoji: string): THREE.CanvasTexture | null {
+  if (_emojiTexCache.has(emoji)) return _emojiTexCache.get(emoji) ?? null;
+  const t = emojiTex(emoji);
+  _emojiTexCache.set(emoji, t);
+  return t;
+}
+
 function emojiTex(emoji: string): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const s = 128;
@@ -72,7 +80,7 @@ export default function Pickups() {
 
   const texes = useMemo(() => {
     const m: Partial<Record<Kind, THREE.CanvasTexture | null>> = {};
-    (Object.keys(META) as Kind[]).forEach((k) => { m[k] = emojiTex(META[k].emoji); });
+    (Object.keys(META) as Kind[]).forEach((k) => { m[k] = getEmojiTex(META[k].emoji); });
     return m;
   }, []);
   const col = useMemo(() => new THREE.Color(), []);
@@ -153,7 +161,7 @@ export default function Pickups() {
       // Render: bob + spin the icon, pulse the glow, colour everything by kind.
       g.visible = true;
       g.position.set(s.x, 1.1 + Math.sin(t * 3 + i) * 0.12, s.z);
-      col.copy(new THREE.Color(META[s.kind].color));
+      col.set(META[s.kind].color);
       const im = iconMeshes.current[i];
       if (im) im.rotation.y += dt * 1.6;
       if (texes[s.kind] && iconMats.current[i]) iconMats.current[i]!.map = texes[s.kind]!;

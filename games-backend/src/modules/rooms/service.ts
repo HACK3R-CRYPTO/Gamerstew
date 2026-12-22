@@ -15,6 +15,26 @@
 // strike/store.ts for what several servers would need.
 
 import { randomBytes } from 'crypto';
+import { isWord as isLadderWord } from '../ladder/rules';
+
+const RALLY_TURN_MS = 10_000;
+const RALLY_STARTS = ['cold', 'warm', 'line', 'hand', 'cake', 'play', 'game', 'time', 'gold', 'love', 'home', 'star', 'band', 'ring', 'fire', 'wind'];
+const oneLetterDiff = (a: string, b: string): boolean => {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++;
+  return d === 1;
+};
+
+export interface RallyState {
+  word: string;
+  used: string[];
+  turn: number;
+  turnDeadline: number;
+  eliminated: number[];
+  moves: number;
+  lastBy: number;
+}
 
 export const MAX_PLAYERS = 4;
 export const MAX_ROOMS = 2000;
@@ -59,7 +79,7 @@ export function cleanLive(raw: unknown): LiveState | undefined {
   return keys ? out : undefined;
 }
 export interface Player { live?: LiveState; name: string; token: string; seen: number; left: boolean; score: number | null; done: boolean; progress: number; /** the signed-in wallet this seat plays as (the site checked it at the door). Not the same thing as `wallet`, which is a signed stake. */ account?: string; /** this round's trip to the chain */ chain?: ChainNote; /** the wallet staking for this seat, and its signed permit */ wallet?: string; permit?: Permit }
-export interface Room { code: string; game: string; status: 'waiting' | 'playing' | 'over'; round: number; seed: string; startedAt: number; touched: number; players: Player[]; stake?: Stake; /** a second, public name for the room. It lets anyone WATCH and can never be used to join. */ watch?: string; chat?: ChatLine[] }
+export interface Room { code: string; game: string; status: 'waiting' | 'playing' | 'over'; round: number; seed: string; startedAt: number; touched: number; players: Player[]; stake?: Stake; /** a second, public name for the room. It lets anyone WATCH and can never be used to join. */ watch?: string; chat?: ChatLine[]; /** live turn-based state for Word Rally (ladder-rally) */ rally?: RallyState }
 /** One line of room chat. `seat` is who said it. */
 export interface ChatLine { id: number; seat: number; name: string; text: string; at: number }
 export const CHAT_KEEP = 40;
@@ -136,6 +156,8 @@ export interface RoomView {
   players: { name: string; host: boolean; score: number | null; done: boolean; progress: number; away: boolean; /** their screen right now, as numbers, for a spectator's page to draw */ live?: LiveState; /** the signed-in player in this seat (a public address), so the others can add them as a friend. Sent to players in the room only. */ wallet?: string; /** this round on the chain, for a signed-in seat in a server-checked game */ chain?: ChainNote }[];
   /** the round's deal. Only sent to players in the room, and only once it has started. */
   deal?: unknown;
+  /** live turn-based Word Rally state (only present on ladder-rally rooms while playing/over) */
+  rally?: { word: string; used: string[]; turn: number; leftMs: number; eliminated: number[]; moves: number; lastBy: number };
   /** true when this room can be played for G$ (the server allows it and the game's scores are the server's own) */
   stakes: boolean;
   /** what a phone needs to sign a permit: who to make it out to, the entries on offer, the fee */
@@ -180,9 +202,68 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
   /** A round is over when everyone still here has finished, or it has run too
    *  long. Worked out fresh each time, so a phone that went quiet never holds
    *  the others, and one that comes back can still finish. */
+  function nextAliveRallySeat(room: Room, after: number, t: number): number {
+    const r = room.rally;
+    if (!r) return -1;
+    const n = room.players.length;
+    for (let step = 1; step <= n; step++) {
+      const idx = (after + step) % n;
+      if (!r.eliminated.includes(idx) && !gone(room, idx, t)) return idx;
+    }
+    return -1;
+  }
+
+  /** Advance Word Rally timeouts lazily whenever the room is read or a turn arrives. */
+  function tickRally(room: Room, t: number) {
+    if (room.game !== 'ladder-rally' || room.status !== 'playing' || !room.rally) return;
+    const r = room.rally;
+    // Eliminate any player who left/disconnected or whose 10s shot clock expired
+    for (let i = 0; i < room.players.length; i++) {
+      if (!r.eliminated.includes(i) && gone(room, i, t)) {
+        r.eliminated.push(i);
+        const p = room.players[i]!;
+        p.score = r.eliminated.length * 10 + p.progress;
+        p.done = true;
+      }
+    }
+    while (r.turn >= 0 && (r.eliminated.includes(r.turn) || t >= r.turnDeadline)) {
+      const out = r.turn;
+      if (!r.eliminated.includes(out)) {
+        r.eliminated.push(out);
+        const p = room.players[out]!;
+        p.score = r.eliminated.length * 10 + p.progress;
+        p.done = true;
+      }
+      const alive = room.players.map((_, i) => i).filter((i) => !r.eliminated.includes(i));
+      if (alive.length <= 1) {
+        if (alive.length === 1) {
+          const w = room.players[alive[0]!]!;
+          w.score = 100 + r.moves * 10 + w.progress;
+          w.done = true;
+        }
+        r.turn = -1;
+        return;
+      }
+      r.turn = nextAliveRallySeat(room, out, t);
+      r.turnDeadline = t + RALLY_TURN_MS;
+    }
+    const alive = room.players.map((_, i) => i).filter((i) => !r.eliminated.includes(i));
+    if (alive.length <= 1) {
+      if (alive.length === 1) {
+        const w = room.players[alive[0]!]!;
+        if (!w.done) { w.score = 100 + r.moves * 10 + w.progress; w.done = true; }
+      }
+      r.turn = -1;
+    }
+  }
+
   function statusOf(room: Room): Room['status'] {
     if (room.status !== 'playing') return room.status;
     const t = now();
+    if (room.game === 'ladder-rally' && room.rally) {
+      tickRally(room, t);
+      return room.players.every((p, i) => p.done || gone(room, i, t)) ? 'over' : 'playing';
+    }
     if (t - room.startedAt > ROUND_MAX_MS) return 'over';
     return room.players.every((p, i) => p.done || gone(room, i, t)) ? 'over' : 'playing';
   }
@@ -211,6 +292,17 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
       players: room.players.map((p, i) => ({ name: p.name, host: i === host, score: p.score, done: p.done, progress: p.progress, away: gone(room, i, t), ...(p.live ? { live: p.live } : {}), ...(seat >= 0 && p.account ? { wallet: p.account } : {}), ...(p.chain ? { chain: { ...p.chain } } : {}) })),
     };
     if (seat >= 0 && status !== 'waiting') v.deal = games[room.game]!.deal(room.seed);
+    if (room.rally && status !== 'waiting') {
+      v.rally = {
+        word: room.rally.word,
+        used: room.rally.used.slice(-24),
+        turn: room.rally.turn,
+        leftMs: room.rally.turn >= 0 ? Math.max(0, room.rally.turnDeadline - t) : 0,
+        eliminated: room.rally.eliminated.slice(),
+        moves: room.rally.moves,
+        lastBy: room.rally.lastBy,
+      };
+    }
     if (v.stakes && opts.stakes) v.stakeTerms = { spender: opts.stakes.spender, entries: opts.stakes.entries, feeBps: opts.stakes.feeBps };
     const st = room.stake;
     // signatures never leave the server: a phone only learns WHO has signed
@@ -265,24 +357,37 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
     join(code: unknown, name: unknown, account?: unknown): Seat | Fail {
       const room = find(code);
       if (!room) return fail('no_room', 404);
-      if (room.status !== 'waiting') return fail('started', 409);
-      if (room.stake && room.stake.state === 'ready') room.stake.state = 'collecting'; // a newcomer has not signed yet
       const t = now(); const base = cleanName(name);
       const acct = cleanAccount(account);
-      // Reconnect/reclaim: if this non-host account went away (disconnected/refreshed), reclaim that seat
+
+      // Rejoin / reclaim seat: if a player accidentally left (p.left) or
+      // disconnected (gone), let them reclaim their existing seat even after
+      // the round has started — preserving their score, progress, and permit.
+      // Signed-in players match by wallet across any seat (including host);
+      // guests match by exact name only on unauthenticated seats.
+      let reclaimIdx = -1;
       if (acct) {
-        const awayIdx = room.players.findIndex((p, i) => i > 0 && !p.left && (p.account === acct || p.wallet === acct) && gone(room, i, t));
-        if (awayIdx > 0) {
-          const p = room.players[awayIdx]!;
-          p.name = base; // update name (e.g. from "Player" to real username)
-          p.seen = t;
-          p.left = false;
-          p.account = acct;
-          p.token = hex(16);
-          room.touched = t;
-          return { code: room.code, token: p.token, seat: awayIdx, game: room.game };
-        }
+        reclaimIdx = room.players.findIndex(
+          (p, i) => (p.account === acct || p.wallet === acct) && (p.left || gone(room, i, t)),
+        );
+      } else {
+        reclaimIdx = room.players.findIndex(
+          (p, i) => !p.account && !p.wallet && p.name.toLowerCase() === base.toLowerCase() && (p.left || gone(room, i, t)),
+        );
       }
+      if (reclaimIdx >= 0) {
+        const p = room.players[reclaimIdx]!;
+        if (room.status === 'waiting') p.name = base; // refresh name in lobby (e.g. "Player" -> username)
+        p.seen = t;
+        p.left = false;
+        if (acct && !p.account) p.account = acct;
+        p.token = hex(16);
+        room.touched = t;
+        return { code: room.code, token: p.token, seat: reclaimIdx, game: room.game };
+      }
+
+      if (room.status !== 'waiting') return fail('started', 409);
+      if (room.stake && room.stake.state === 'ready') room.stake.state = 'collecting'; // a newcomer has not signed yet
       // If room is full, prune any non-host seats that have gone away (seen > 30s ago)
       if (room.players.filter((p) => !p.left).length >= MAX_PLAYERS) {
         const ghostIdx = room.players.findIndex((p, i) => i > 0 && !p.left && gone(room, i, t));
@@ -335,6 +440,50 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
       const t = now();
       room.status = 'playing'; room.round += 1; room.seed = hex(16); room.startedAt = t;
       for (const p of room.players) { p.score = null; p.done = false; p.progress = 0; p.seen = t; delete p.live; }
+      if (room.game === 'ladder-rally') {
+        const startWord = RALLY_STARTS[(parseInt(room.seed.slice(0, 8), 16) || 0) % RALLY_STARTS.length]!;
+        const firstSeat = room.players.findIndex((p) => !p.left);
+        room.rally = {
+          word: startWord,
+          used: [startWord],
+          turn: firstSeat >= 0 ? firstSeat : 0,
+          turnDeadline: t + RALLY_TURN_MS,
+          eliminated: [],
+          moves: 0,
+          lastBy: -1,
+        };
+      } else {
+        delete room.rally;
+      }
+      touch(room, seat);
+      return view(room, seat);
+    },
+
+    /** Submit a 1-letter word change on your turn in Word Rally (ladder-rally). */
+    turn(code: unknown, token: unknown, wordRaw: unknown): RoomView | Fail {
+      const room = find(code);
+      if (!room) return fail('no_room', 404);
+      if (room.game !== 'ladder-rally' || !room.rally) return fail('bad_game', 400);
+      const seat = seatOf(room, token);
+      if (seat < 0) return fail('not_in_room', 403);
+      const t = now();
+      tickRally(room, t);
+      if (statusOf(room) !== 'playing') return fail('not_playing', 409);
+      const r = room.rally;
+      if (r.turn !== seat) return fail('not_playing', 409, 'Wait for your turn');
+      const w = String(wordRaw ?? '').trim().toLowerCase();
+      if (w.length !== r.word.length || !/^[a-z]+$/.test(w)) return fail('bad_run', 422, 'Enter a 4-letter word');
+      if (!oneLetterDiff(r.word, w)) return fail('bad_run', 422, 'Change exactly one letter');
+      if (!isLadderWord(w)) return fail('bad_run', 422, `"${w.toUpperCase()}" is not a word`);
+      if (r.used.includes(w)) return fail('bad_run', 422, `"${w.toUpperCase()}" was already used`);
+      r.word = w;
+      r.used.push(w);
+      r.moves += 1;
+      r.lastBy = seat;
+      const me = room.players[seat]!;
+      me.progress += 1;
+      r.turn = nextAliveRallySeat(room, seat, t);
+      r.turnDeadline = t + RALLY_TURN_MS;
       touch(room, seat);
       return view(room, seat);
     },
@@ -427,6 +576,7 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
       if (statusOf(room) !== 'over') return fail('not_over', 409);
       if (!settled(room.stake)) return fail('stake_pending', 409); // the last round's payments are still being made
       delete room.stake;
+      delete room.rally;
       // the people who left are gone for good; everyone else goes back to the lobby
       room.players = room.players.filter((p) => !p.left);
       room.status = 'waiting';
@@ -506,6 +656,7 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
       if (seat < 0 || seat !== hostSeat(room)) return fail('not_host', 403);
       if (room.status !== 'waiting') return fail('started', 409);
       delete room.stake;
+      delete room.rally;
       for (const p of room.players) { delete p.wallet; delete p.permit; }
       touch(room, seat);
       return view(room, seat);

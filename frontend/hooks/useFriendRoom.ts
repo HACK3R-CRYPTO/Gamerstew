@@ -30,8 +30,19 @@ export type PayState = "paid" | "unpaid" | "expired";
 /** A room played for G$. Nobody's money is held: each loser's entry goes straight to the winner when the round ends. */
 export interface RoomStake { entryWei: string; feeBps: number; state: StakeState; signed: boolean[]; winnerSeat: number; pays: (PayState | null)[]; txs: (string | null)[] }
 export interface ChatLine { id: number; seat: number; name: string; text: string; at: number }
+export interface RallyState {
+  word: string;
+  used: string[];
+  turn: number;
+  leftMs: number;
+  eliminated: number[];
+  moves: number;
+  lastBy: number;
+}
 export interface RoomView {
   code: string; game: string; status: "waiting" | "playing" | "over"; round: number; verified: boolean; you: number; elapsed: number; players: RoomPlayer[]; deal?: unknown;
+  /** live turn-based Word Rally state, when game === "ladder-rally" */
+  rally?: RallyState;
   /** people looking on */
   watching?: number;
   /** the room's public watch name: a link built from it lets people look on, never join */
@@ -67,6 +78,11 @@ const WORDS: Record<string, string> = {
   not_allowed: "This wallet cannot play for G$ right now.",
   bad_permit: "That signature could not be accepted. Try again.",
   locked: "The room changed. Try again.",
+  not_your_turn: "Wait for your turn.",
+  bad_word: "Change 1 letter to a real 4-letter word.",
+  used_word: "That word was already used.",
+  eliminated: "You are out of this round.",
+  not_playing: "This round is not active.",
 };
 export const explainRoom = (code: string) => WORDS[code] ?? "Something went wrong. Try again.";
 
@@ -80,7 +96,7 @@ async function call<T>(path: string, body?: unknown, extra?: Record<string, stri
   return data as T;
 }
 
-export function useFriendRoom(game: string) {
+export function useFriendRoom(game: string, createGame?: string) {
   const SESS_KEY = `ga_room_sess_${game}`;
   const [session, setSession] = useState<Session | null>(null);
   const [view, setView] = useState<RoomView | null>(null);
@@ -190,15 +206,28 @@ export function useFriendRoom(game: string) {
     return guard(async () => { const v = await call<RoomView>(`${s.code}/${path}`, { token: s.token, ...extra }); setView(v); return v; });
   }, [guard]);
 
+  const refresh = useCallback(async (): Promise<RoomView | null> => {
+    const s = sess.current;
+    if (!s) return null;
+    try {
+      const v = await call<RoomView>(`${s.code}?token=${s.token}`);
+      setView(v);
+      if (v.you < 0) { updateSession(null); setView(null); return null; }
+      return v;
+    } catch { return null; }
+  }, [updateSession]);
+
   return {
     session, view, error, busy, live: lineUp,
     sheetOpen, inviteCode, openSheet: () => setSheetOpen(true), closeSheet: () => setSheetOpen(false),
     inRoom: !!session,
     isHost: !!view && view.you >= 0 && !!view.players[view.you]?.host,
-    create: (name: string) => guard(async () => { const s = await call<Session>("rooms", { game, name }, await who()); updateSession(s); return s; }),
+    create: (name: string) => guard(async () => { const s = await call<Session>("rooms", { game: createGame ?? game, name }, await who()); updateSession(s); return s; }),
     join: (code: string, name: string) => guard(async () => { const s = await call<Session>(`${code.trim().toUpperCase()}/join`, { name }, await who()); updateSession(s); return s; }),
     start: () => act("start"),
     rematch: () => act("rematch"),
+    turn: (word: string) => act("turn", { word }),
+    refresh,
     // progress is a courtesy to the others: never let it surface an error
     // `live` is the player's screen as a few numbers, so people watching see the game itself (never text)
     progress: (n: number, live?: LiveState) => { const s = sess.current; if (!s) return; if (line.current?.progress(n, live)) return; void call(`${s.code}/progress`, { token: s.token, progress: n, ...(live ? { live } : {}) }).catch(() => {}); },

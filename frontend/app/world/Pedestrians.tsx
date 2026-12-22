@@ -33,9 +33,8 @@ import { SIDEWALK_OBSTACLES } from "./obstacles";
 // Desktop characters are built from 6 to 8 separate skinned parts each (body,
 // boots, vest, hair...), so ten of them cost about 70 draw calls on their own.
 // Phones use characters that are ONE skinned mesh each: one draw call a person.
-const PED_MODELS = quality().mobile
-  ? ["/world/models/peds/ch06.glb", "/world/models/peds/ch20.glb", "/world/models/peds/ch06.glb"]
-  : ["/world/models/peds/ch17.glb", "/world/models/peds/ch28.glb", "/world/models/peds/ch41.glb"];
+const PED_MODELS_MOBILE = ["/world/models/peds/ch06.glb", "/world/models/peds/ch20.glb", "/world/models/peds/ch06.glb"];
+const PED_MODELS_DESKTOP = ["/world/models/peds/ch17.glb", "/world/models/peds/ch28.glb", "/world/models/peds/ch41.glb"];
 const WALK_URL = "/world/models/anim/walk.glb";
 const IDLE_URL = "/world/models/anim/idle.glb";
 const SCALE = 1.0; // Mixamo characters are ~1.8 m, origin at the feet
@@ -98,7 +97,8 @@ interface Ped {
 }
 
 export default function Pedestrians() {
-  const chars = useGLTF(PED_MODELS);
+  const pedModels = useMemo(() => (quality().mobile ? PED_MODELS_MOBILE : PED_MODELS_DESKTOP), []);
+  const chars = useGLTF(pedModels);
   const walkG = useGLTF(WALK_URL);
   const idleG = useGLTF(IDLE_URL);
 
@@ -172,10 +172,14 @@ export default function Pedestrians() {
     };
   }, [peds]);
 
-  useFrame((_, rawDt) => {
+  useFrame(({ camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
+    const camZ = camera.position.z;
     for (const p of peds) {
-      p.mixer.update(dt);
+      // Skip expensive skeletal skinning updates when far down the street.
+      if (Math.abs(p.z - camZ) < 34) {
+        p.mixer.update(dt);
+      }
 
       p.timer -= dt;
       if (p.timer <= 0) {
@@ -246,4 +250,5 @@ export default function Pedestrians() {
   );
 }
 
-PED_MODELS.forEach((u) => useGLTF.preload(u));
+// Preload happens lazily on mount inside useGLTF(pedModels) so module evaluation
+// never probes WebGL or freezes a stale quality() tier during SSR.

@@ -665,14 +665,21 @@ export default function World() {
               href="/dashboard"
               style={{
                 pointerEvents: "auto",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 44,
+                minWidth: 44,
                 color: "#fff",
                 textDecoration: "none",
-                background: "rgba(20,8,40,0.5)",
-                border: "1px solid rgba(255,255,255,0.2)",
+                background: "rgba(20,8,40,0.72)",
+                border: "1px solid rgba(255,255,255,0.22)",
                 borderRadius: 999,
-                padding: "6px 14px",
+                padding: "0 16px",
                 fontSize: 14,
-                backdropFilter: "blur(4px)",
+                fontFamily: HUD_BODY,
+                fontWeight: 700,
+                WebkitTapHighlightColor: "transparent",
               }}
             >
               ← Arena
@@ -682,14 +689,21 @@ export default function World() {
               onClick={leaveRound}
               style={{
                 pointerEvents: "auto",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 44,
+                minWidth: 44,
                 color: "#fff",
-                background: "rgba(20,8,40,0.5)",
-                border: "1px solid rgba(255,255,255,0.2)",
+                background: "rgba(20,8,40,0.72)",
+                border: "1px solid rgba(255,255,255,0.22)",
                 borderRadius: 999,
-                padding: "6px 14px",
+                padding: "0 16px",
                 fontSize: 14,
+                fontFamily: HUD_BODY,
+                fontWeight: 700,
                 cursor: "pointer",
-                backdropFilter: "blur(4px)",
+                WebkitTapHighlightColor: "transparent",
               }}
             >
               ← Modes
@@ -705,15 +719,20 @@ export default function World() {
               aria-label={muted ? "Unmute" : "Mute"}
               style={{
                 pointerEvents: "auto",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 44,
+                minWidth: 44,
                 color: "#fff",
-                fontSize: 15,
+                fontSize: 17,
                 lineHeight: 1,
-                background: "rgba(20,8,40,0.5)",
-                border: "1px solid rgba(255,255,255,0.2)",
+                background: "rgba(20,8,40,0.72)",
+                border: "1px solid rgba(255,255,255,0.22)",
                 borderRadius: 999,
-                padding: "8px 11px",
+                padding: 0,
                 cursor: "pointer",
-                backdropFilter: "blur(4px)",
+                WebkitTapHighlightColor: "transparent",
               }}
             >
               {muted ? "🔇" : "🔊"}
@@ -1173,7 +1192,9 @@ export default function World() {
             when it's an unlit breaker to restore. */}
         {appMode === "restore" && rState === "playing" && rNearIdx != null && (
           <button
-            onClick={() => {
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
               worldControls.actionTap = true;
             }}
             style={{
@@ -1182,19 +1203,33 @@ export default function World() {
               right: "max(18px, env(safe-area-inset-right))",
               bottom: "calc(30px + env(safe-area-inset-bottom))",
               zIndex: 20,
-              padding: "16px 26px",
-              borderRadius: 18,
-              border: "1px solid rgba(255,255,255,0.3)",
-              background: rNearWarn ? "linear-gradient(90deg,#ff6b3a,#e02a1e)" : "linear-gradient(90deg,#3ad64f,#1ea83a)",
-              color: rNearWarn ? "#2a0603" : "#06230c",
+              width: 86,
+              height: 86,
+              borderRadius: "50%",
+              padding: 0,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 2,
+              border: "2.5px solid rgba(255,255,255,0.65)",
+              background: rNearWarn ? "linear-gradient(180deg,#ff6b4a 0%,#dc2626 100%)" : "linear-gradient(180deg,#4ade80 0%,#16a34a 100%)",
+              color: "#ffffff",
+              fontFamily: HUD_DISPLAY,
               fontWeight: 900,
-              fontSize: 18,
+              fontSize: 15,
+              letterSpacing: "0.04em",
+              textShadow: "0 2px 0 rgba(0,0,0,0.45)",
               cursor: "pointer",
-              boxShadow: rNearWarn ? "0 6px 20px rgba(230,50,30,0.55)" : "0 6px 20px rgba(40,200,80,0.5)",
+              touchAction: "none",
+              userSelect: "none",
+              WebkitTapHighlightColor: "transparent",
+              boxShadow: rNearWarn ? "0 6px 0 #991b1b, 0 12px 24px rgba(220,38,38,0.55)" : "0 6px 0 #14532d, 0 12px 24px rgba(22,163,74,0.5)",
               animation: rNearWarn ? "worldComboPulse 0.4s ease-out infinite" : undefined,
             }}
           >
-            {rNearWarn ? "🔥 SAVE" : "⚡ FLIP"}
+            <span style={{ fontSize: 22, lineHeight: 1 }}>{rNearWarn ? "🔥" : "⚡"}</span>
+            <span>{rNearWarn ? "SAVE" : "FLIP"}</span>
           </button>
         )}
 

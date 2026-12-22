@@ -30,12 +30,12 @@ export default function StreetProps() {
     canopyTex.repeat.set(3, 1);
   }, [canopyTex]);
   const lampHeadMat = useRef<THREE.MeshStandardMaterial>(null);
-  const lampLights = useRef<THREE.PointLight[]>([]);
+  const lampLights = useRef<(THREE.PointLight | null)[]>([]);
   const genLight = useRef<THREE.PointLight>(null);
   const phoneLight = useRef<THREE.PointLight>(null);
   const phoneLight2 = useRef<THREE.PointLight>(null);
   const lanternMat = useRef<THREE.MeshStandardMaterial>(null);
-  const lanternLights = useRef<THREE.PointLight[]>([]);
+  const lanternLights = useRef<(THREE.PointLight | null)[]>([]);
 
   // Lamp posts down both kerbs.
   const lamps = useMemo(() => {
@@ -73,9 +73,6 @@ export default function StreetProps() {
     ],
     [],
   );
-
-  lampLights.current = [];
-  lanternLights.current = [];
 
   useFrame(() => {
     const lit = worldControls.lit;
@@ -121,7 +118,7 @@ export default function StreetProps() {
           <pointLight
             key={i}
             ref={(l) => {
-              if (l) lampLights.current.push(l);
+              lampLights.current[i] = l;
             }}
             position={[x - Math.sign(x) * 0.35, LAMP_H - 0.2, z]}
             color="#ffcf87"
@@ -181,7 +178,7 @@ export default function StreetProps() {
           <boxGeometry args={[1.2, 1.0, 0.8]} />
           <meshStandardMaterial color="#d9a441" roughness={0.6} metalness={0.3} />
         </mesh>
-        <pointLight ref={genLight} position={[0, 1.2, 0.6]} color="#ffb347" intensity={0} distance={9} decay={2} />
+        {real && <pointLight ref={genLight} position={[0, 1.2, 0.6]} color="#ffb347" intensity={0} distance={9} decay={2} />}
       </group>
       {/* Faint phone-screen glows — cold blue points that only show in the dark */}
       {real && <pointLight
@@ -214,7 +211,7 @@ export default function StreetProps() {
         <pointLight
           key={i}
           ref={(l) => {
-            if (l) lanternLights.current.push(l);
+            lanternLights.current[i] = l;
           }}
           position={p}
           color="#ffbe6b"

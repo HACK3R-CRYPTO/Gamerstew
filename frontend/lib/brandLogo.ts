@@ -9,3 +9,4 @@ export function isDecemberSeason(date: Date = new Date()): boolean {
 export function getBrandLogoSrc(date: Date = new Date()): string {
   return isDecemberSeason(date) ? "/logo-full-december.png" : "/logo-full.png";
 }
+

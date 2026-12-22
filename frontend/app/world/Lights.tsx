@@ -43,10 +43,24 @@ export default function Lights({ lowPerf }: { lowPerf: boolean }) {
   const c = useRef(new THREE.Color());
   const v = useRef(new THREE.Vector3());
   const fog = useRef<THREE.Fog>(null);
+  const last = useRef({ lit: -1, surge: -1, lowPerf: !lowPerf });
 
   useFrame(() => {
     const lit = worldControls.lit;
     const surge = worldControls.surge;
+
+    // Skip steady-state uniform/color/exposure churn when lighting hasn't changed.
+    if (
+      fog.current &&
+      Math.abs(lit - last.current.lit) < 0.0005 &&
+      Math.abs(surge - last.current.surge) < 0.0005 &&
+      last.current.lowPerf === lowPerf
+    ) {
+      return;
+    }
+    last.current.lit = lit;
+    last.current.surge = surge;
+    last.current.lowPerf = lowPerf;
 
     if (sun.current) {
       sun.current.intensity = lerp(BLACKOUT.sunI, DUSK.sunI, lit) + surge * 0.8;
@@ -101,7 +115,7 @@ export default function Lights({ lowPerf }: { lowPerf: boolean }) {
         ref={sun}
         position={DUSK.sunPos}
         intensity={DUSK.sunI}
-        castShadow
+        castShadow={!lowPerf}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
         shadow-camera-near={1}

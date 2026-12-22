@@ -28,13 +28,11 @@ export interface Quality {
 }
 
 const TABLE: Record<Tier, Omit<Quality, "tier" | "mobile">> = {
-  high: { dpr: 2, minDpr: 1.25, peds: 10, propLights: true, fps: 60, climb: true },
-  // A phone screen has two to three device pixels per CSS pixel. Drawing at 1
-  // was the "not sharp" complaint: every edge three times too coarse. Phones now
-  // start at 2 and the frame governor (Scene.tsx) lowers that a step at a time
-  // only if this phone cannot hold its frame rate.
-  mid: { dpr: 2, minDpr: 1.25, peds: 6, propLights: false, fps: 60, climb: true },
-  low: { dpr: 1.5, minDpr: 1, peds: 3, propLights: false, fps: 30, climb: true },
+  high: { dpr: 1.75, minDpr: 1.25, peds: 8, propLights: true, fps: 60, climb: true },
+  // Capping mobile at 1.5 DPR cuts fragment shader load by ~44% vs 2.0 while
+  // staying crisp on 6" phone screens; budget/in-app webviews run at 1.0 DPR.
+  mid: { dpr: 1.5, minDpr: 1, peds: 4, propLights: false, fps: 60, climb: true },
+  low: { dpr: 1, minDpr: 0.85, peds: 2, propLights: false, fps: 30, climb: true },
 };
 
 // ─── What graphics chip is this? ─────────────────────────────────────────────

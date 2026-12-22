@@ -83,8 +83,22 @@ const BAR_Y: Record<string, number> = {
 // That is two or three draw calls a device, where the old in-code props were
 // five to twelve.
 const MODEL = (id: string) => `/world/models/charge-${id}.glb`;
-const BODY_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05 });
-const SHADOWS = quality().tier === "high"; // small props casting shadows is a cost phones do not need
+// Shared module-level texture caches (StrictMode-safe and zero duplicate GPU textures).
+const _labelTexCache = new Map<string, THREE.CanvasTexture | null>();
+function getLabelTexture(icon: string, value: string, color: string): THREE.CanvasTexture | null {
+  const key = `${icon}|${value}|${color}`;
+  if (_labelTexCache.has(key)) return _labelTexCache.get(key) ?? null;
+  const t = makeLabelTexture(icon, value, color);
+  _labelTexCache.set(key, t);
+  return t;
+}
+let _signTexCache: THREE.CanvasTexture | null | undefined;
+function getSignTexture(): THREE.CanvasTexture | null {
+  if (_signTexCache === undefined) _signTexCache = makeSignTexture();
+  return _signTexCache;
+}
+
+const BODY_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05 }); // small props casting shadows is a cost phones do not need
 /** How high a small device sits on its stool (model metres). */
 const STAND_H: Record<string, number> = { phone: 0.28, lamp: 0.22, powerbank: 0.28 };
 
@@ -107,7 +121,7 @@ function Body({ id, glowMat, bladeRef }: { id: string; glowMat: THREE.MeshStanda
   const p = useParts(id);
   return (
     <group>
-      {p.body && <mesh geometry={p.body.geometry} position={p.body.position} material={BODY_MAT} castShadow={SHADOWS} />}
+      {p.body && <mesh geometry={p.body.geometry} position={p.body.position} material={BODY_MAT} castShadow={quality().tier === "high"} />}
       {p.glow && <mesh geometry={p.glow.geometry} position={p.glow.position} material={glowMat} />}
       {p.blades && (
         <group ref={bladeRef} position={p.blades.position}>
@@ -152,13 +166,14 @@ function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
   const placed = useRef(false);
 
   const glowMat = useMemo(() => new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 0.4, roughness: 0.4 }), [def.color]);
-  const labelTex = useMemo(() => makeLabelTexture(def.icon, naira(def.value), def.color), [def]);
+  const labelTex = useMemo(() => getLabelTexture(def.icon, naira(def.value), def.color), [def]);
   const labelMat = useMemo(() => new THREE.MeshBasicMaterial({ map: labelTex, transparent: true, depthWrite: false, toneMapped: false, fog: false }), [labelTex]);
   const fillMat = useMemo(() => new THREE.MeshBasicMaterial({ color: GA.gold, toneMapped: false, fog: false }), []);
   const backMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#0a0120", transparent: true, opacity: 0.8, toneMapped: false, fog: false }), []);
   const ringMat = useMemo(() => new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }), [def.color]);
   const gold = useMemo(() => new THREE.Color(GA.gold), []);
   const green = useMemo(() => new THREE.Color(GA.green), []);
+  const baseCol = useMemo(() => new THREE.Color(def.color), [def.color]);
   const top = (BAR_Y[def.id] ?? 1) * DEVICE_SCALE;
 
   useFrame((state, rawDt) => {
@@ -231,7 +246,7 @@ function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
       // a neighbour's rush job burns gold and brighter, and shows even while your hands are full
       const rushed = rush.idx === idx;
       beam.current.visible = d.where === "home" && (hands.idx < 0 || rushed);
-      beamMat.color.set(rushed ? GA.gold : def.color);
+      beamMat.color.copy(rushed ? gold : baseCol);
       beamMat.opacity = rushed ? 0.5 + Math.sin(t * 7) * 0.2 : 0.2 + Math.sin(t * 2.4 + idx) * 0.08;
       beam.current.scale.setScalar(rushed ? 1.5 : 1);
     }
@@ -304,19 +319,19 @@ function Station() {
   const lamps = useRef<(THREE.Mesh | null)[]>([]);
   const halo = useRef<THREE.Mesh>(null);
   const pillar = useRef<THREE.Mesh>(null);
-  const M = useMemo(
-    () => ({
+  const M = useMemo(() => {
+    const signTex = getSignTexture();
+    return {
       post: new THREE.MeshStandardMaterial({ color: "#3b2f57", roughness: 0.8 }),
       board: new THREE.MeshStandardMaterial({ color: GA.ink, roughness: 0.7 }),
-      sign: new THREE.MeshBasicMaterial({ map: makeSignTexture(), toneMapped: false, fog: false }),
+      sign: new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false, fog: false }),
       bulbs: new THREE.MeshBasicMaterial({ color: GA.gold, toneMapped: false }),
-      paint: new THREE.MeshBasicMaterial({ map: makeSignTexture(), transparent: true, opacity: 0.92, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+      paint: new THREE.MeshBasicMaterial({ map: signTex, transparent: true, opacity: 0.92, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
       pillar: new THREE.MeshBasicMaterial({ color: GA.gold, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false }),
       halo: new THREE.MeshBasicMaterial({ color: GA.gold, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false }),
       lamps: SLOT_X.map(() => new THREE.MeshStandardMaterial({ color: "#222", emissive: "#000", emissiveIntensity: 1, roughness: 0.4 })),
-    }),
-    [],
-  );
+    };
+  }, []);
   const off = useMemo(() => new THREE.Color("#3a3848"), []);
   const amber = useMemo(() => new THREE.Color(GA.gold), []);
   const green = useMemo(() => new THREE.Color(GA.green), []);
@@ -326,7 +341,10 @@ function Station() {
     const powered = worldControls.lit > 0.5;
     let wants = hands.idx >= 0;
     for (let s = 0; s < SOCKET_COUNT; s++) {
-      const d = live.find((x) => x.where === "socket" && x.socket === s);
+      let d: (typeof live)[number] | undefined;
+      for (let j = 0; j < live.length; j++) {
+        if (live[j].where === "socket" && live[j].socket === s) { d = live[j]; break; }
+      }
       const m = M.lamps[s];
       if (!d) {
         m.emissive.copy(off);
@@ -357,7 +375,7 @@ function Station() {
     <group position={[STATION[0] + 0.55, 0.16, STATION[1]]} userData={{ noBatch: true }}>
       <group scale={TABLE_SCALE}>
       {/* the table, the extension box, its cable: one mesh, from Blender */}
-      {table.body && <mesh geometry={table.body.geometry} position={table.body.position} material={BODY_MAT} castShadow={SHADOWS} receiveShadow />}
+      {table.body && <mesh geometry={table.body.geometry} position={table.body.position} material={BODY_MAT} castShadow={quality().tier === "high"} receiveShadow />}
       {/* a status light beside each socket */}
       {SLOT_X.map((z, s) => (
         <mesh key={s} ref={(el) => { lamps.current[s] = el; }} position={[0.3, 0.585, z + 0.2]} material={M.lamps[s]}>

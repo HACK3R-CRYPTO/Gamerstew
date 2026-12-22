@@ -7,13 +7,13 @@ What each document is, and whether it describes the code as it is today.
 | Document | What it covers |
 |---|---|
 | [score-path.md](score-path.md) | How a run becomes an on-chain score, a board row and XP; what each game's check is; what reads the subgraph and what no longer does |
-| [friend-rooms.md](friend-rooms.md) | Rooms in every skill game, on-chain room rounds, G$ entry by permit |
+| [friend-rooms.md](friend-rooms.md) | Rooms in every skill game, mid-round seat rejoin, Street Strike live opponent spectating, on-chain room rounds, G$ entry by permit |
 | [friends-and-watching.md](friends-and-watching.md) | The friends list, inviting a friend into a room, watching a room live, and the guest limit on every game |
 | [world-on-phones.md](world-on-phones.md) | UP NEPA 3D on phones: why it was not sharp, the camera and stick, and the small-screen fixes |
 | [business-model.md](business-model.md) | PROPOSED: the Daily Pot. Players buy plays, the day's spend is the day's prize, the house keeps a share. Decisions waiting on the owner |
 | [sign-in-costs.md](sign-in-costs.md) | PLAN: new email sign-ups move from Privy to Magic, own wallets sign in directly, old Privy players stay. Not started |
 | [pets-art.md](pets-art.md) | The five slime pets: rebuilt as 3D jelly in Blender, and how to render them again |
-| [word-ladder.md](word-ladder.md) | Word Ladder: the timed round with no ceiling on the score, the daily, friend rooms, and how the server checks a round |
+| [word-ladder.md](word-ladder.md) | Word Ladder: the timed round with no ceiling on the score, the daily, 4 multiplayer room modes (Word Rally, 5-Ladder Race, 3-Min Climb, Sudden Death), and how the server checks a round |
 | [how-to-play.md](how-to-play.md) | The "How to play" sheet on every game and the practice ladder in Word Ladder, with the research behind them |
 | [notifications.md](notifications.md) | The inbox, push, rank alerts, and what is not built |
 | [cash-out.md](cash-out.md) | G$ to naira in a bank account through GoodCash: the four screens, the fees, how to turn it on |

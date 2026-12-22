@@ -355,3 +355,83 @@ test('host can kick a player from the waiting room', () => {
   assert.equal(kickedView.you, -1);
 });
 
+test('a player who leaves by mistake during a live round can rejoin their seat, while strangers stay blocked', async () => {
+  const w = world();
+  const A = '0x' + 'a'.repeat(40);
+  const B = '0x' + 'b'.repeat(40);
+  const host = ok<Seat>(w.svc.create('toy', 'Ada', A));
+  const guest = ok<Seat>(w.svc.join(host.code, 'Bo', B));
+  ok<RoomView>(w.svc.start(host.code, host.token));
+  ok<RoomView>(w.svc.progress(host.code, guest.token, 2));
+
+  // Bo leaves by mistake mid-round
+  w.svc.leave(host.code, guest.token);
+  assert.equal(ok<RoomView>(w.svc.get(host.code, host.token)).players[1]!.away, true);
+
+  // Stranger trying to join a started round is still blocked
+  const stranger = w.svc.join(host.code, 'Sneak', '0x' + 'c'.repeat(40));
+  assert.ok(isFail(stranger) && stranger.error === 'started');
+
+  // Bo rejoins by wallet -> reclaims seat 1 with progress intact and can finish
+  const back = ok<Seat>(w.svc.join(host.code, 'Bo', B));
+  assert.equal(back.seat, 1);
+  assert.notEqual(back.token, guest.token);
+  const v = ok<RoomView>(w.svc.get(host.code, back.token));
+  assert.equal(v.status, 'playing');
+  assert.equal(v.players[1]!.away, false);
+  assert.equal(v.players[1]!.progress, 2);
+  const finished = ok<RoomView>(await w.svc.finish(host.code, back.token, '42'));
+  assert.equal(finished.players[1]!.score, 42);
+});
+
+test('Word Rally (ladder-rally): turn-based 1-letter rally, rejects repeats/non-words, timeout crowns survivor', () => {
+  const clock = { t: 5_000_000 }; let n = 0;
+  const svc = createRoomService(ROOM_GAMES, { now: () => clock.t, randomHex: (b) => (++n).toString(16).padStart(b * 2, '0') });
+  const a = ok<Seat>(svc.create('ladder-rally', 'Ada'));
+  const b = ok<Seat>(svc.join(a.code, 'Bo'));
+  const v0 = ok<RoomView>(svc.start(a.code, a.token));
+  assert.ok(v0.rally && v0.rally.turn === 0 && v0.rally.word.length === 4);
+  // Pick a valid 1-letter neighbor of the starting word (find any valid 1-letter swap)
+  const start = v0.rally!.word;
+  // Wrong player cannot move out of turn
+  assert.ok(isFail(svc.turn(a.code, b.token, 'zzzz')));
+  // Invalid non-word rejected
+  assert.ok(isFail(svc.turn(a.code, a.token, start.slice(0, 3) + 'z')));
+  // Find a valid neighbor word for seat 0
+  let move1 = '';
+  for (let pos = 0; pos < 4 && !move1; pos++) {
+    for (let ch = 97; ch <= 122 && !move1; ch++) {
+      const cand = start.slice(0, pos) + String.fromCharCode(ch) + start.slice(pos + 1);
+      if (cand !== start && !isFail(svc.turn(a.code, a.token, cand))) { move1 = cand; }
+    }
+  }
+  assert.ok(move1.length === 4, 'seat 0 played a valid 1-letter move');
+  const v1 = ok<RoomView>(svc.get(a.code, b.token));
+  assert.equal(v1.rally!.turn, 1);
+  assert.equal(v1.rally!.word, move1);
+  // Repeating the starting word is rejected
+  assert.ok(isFail(svc.turn(a.code, b.token, start)));
+  // Seat 1 lets the 10-second shot clock expire -> seat 0 wins!
+  clock.t += 10_500;
+  const over = ok<RoomView>(svc.get(a.code, a.token));
+  assert.equal(over.status, 'over');
+  assert.equal(over.players[0]!.done, true);
+  assert.equal(over.players[1]!.done, true);
+  assert.ok((over.players[0]!.score ?? 0) > (over.players[1]!.score ?? 0));
+});
+
+test('3-Minute Climb Race (ladder-climb) and Sudden Death (ladder-sudden) deal shared decks', () => {
+  const clock = { t: 6_000_000 }; let n = 0;
+  const svc = createRoomService(ROOM_GAMES, { now: () => clock.t, randomHex: (b) => (++n).toString(16).padStart(b * 2, '0') });
+  const c1 = ok<Seat>(svc.create('ladder-climb', 'Ada'));
+  ok<Seat>(svc.join(c1.code, 'Bo'));
+  const vc = ok<RoomView>(svc.start(c1.code, c1.token));
+  assert.equal((vc.deal as { ladders: unknown[] }).ladders.length, 60);
+
+  const s1 = ok<Seat>(svc.create('ladder-sudden', 'Ada'));
+  ok<Seat>(svc.join(s1.code, 'Bo'));
+  const vs = ok<RoomView>(svc.start(s1.code, s1.token));
+  assert.equal((vs.deal as { ladders: unknown[]; perMs: number }).ladders.length, 10);
+  assert.equal((vs.deal as { perMs: number }).perMs, 25_000);
+});
+

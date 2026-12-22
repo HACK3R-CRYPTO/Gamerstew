@@ -15,6 +15,47 @@ const ladderRules: GameRules = {
   },
 };
 
+/** Word Ladder — 3-Minute Climb Race: everyone gets the exact same 60-ladder deck
+ *  and 3 minutes on the clock; whoever solves the most ladders wins. */
+const ladderClimbRules: GameRules = {
+  verified: true,
+  deal: (seed) => ({ ladders: ladder.deal(seed, ladder.CLIMB_DEALT), climbMs: ladder.CLIMB_MS }),
+  maxProgress: ladder.CLIMB_DEALT,
+  async score(seed, proof, elapsedMs) {
+    const v = ladder.verify(ladder.deal(seed, ladder.CLIMB_DEALT), (proof as { ladderRuns?: unknown } | null)?.ladderRuns, elapsedMs, { climb: true });
+    return v.ok ? { ok: true, score: v.total } : { ok: false, error: v.error };
+  },
+};
+
+/** Word Ladder — Sudden Death: 10 shared escalating ladders, 25s shot clock per ladder.
+ *  Miss or time out on any ladder and you're knocked out; deepest & fastest survivor wins. */
+const SUDDEN_COUNT = 10;
+const SUDDEN_PER_MS = 25_000;
+const ladderSuddenRules: GameRules = {
+  verified: true,
+  deal: (seed) => ({ ladders: ladder.deal(seed, SUDDEN_COUNT), perMs: SUDDEN_PER_MS }),
+  maxProgress: SUDDEN_COUNT,
+  async score(seed, proof, elapsedMs) {
+    const v = ladder.verify(ladder.deal(seed, SUDDEN_COUNT), (proof as { ladderRuns?: unknown } | null)?.ladderRuns, elapsedMs, { climb: true });
+    if (!v.ok) return { ok: false, error: v.error };
+    // Solved ladders carry heavy weight (100 pts each) + speed/par tiebreak from verify()
+    const solvedCount = v.ladders.filter((l) => l.solved).length;
+    return { ok: true, score: solvedCount * 100 + v.total };
+  },
+};
+
+/** Word Ladder — Word Rally (1v1–4p Turn-Based 10s Shot Clock):
+ *  Players share ONE live 4-letter word and take turns changing 1 letter to a valid
+ *  unused word before the 10-second clock expires. Managed live via room.rally + /turn. */
+const ladderRallyRules: GameRules = {
+  verified: true,
+  deal: () => ({ turnMs: 10_000 }),
+  maxProgress: 50,
+  async score() {
+    return { ok: false, error: 'Word Rally is scored live by turns' };
+  },
+};
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 // The older games' scoring lives in lib/ as plain JavaScript.
 const simonLib = require('../../../lib/simonScoring') as { verifySimonRun(input: { sessionToken: string; tapLog: unknown[]; elapsedMs: number }): { score: number; rounds: number } };
@@ -113,4 +154,14 @@ const strikeRules: GameRules = {
   },
 };
 
-export const ROOM_GAMES: Record<string, GameRules> = { ladder: ladderRules, simon: simonRules, stack: stackRules, rhythm: rhythmRules, nepa3d: nepa3dRules, strike: strikeRules };
+export const ROOM_GAMES: Record<string, GameRules> = {
+  ladder: ladderRules,
+  'ladder-climb': ladderClimbRules,
+  'ladder-sudden': ladderSuddenRules,
+  'ladder-rally': ladderRallyRules,
+  simon: simonRules,
+  stack: stackRules,
+  rhythm: rhythmRules,
+  nepa3d: nepa3dRules,
+  strike: strikeRules,
+};

@@ -13,7 +13,7 @@
 //     phone. On a wide screen the chat stands open beside the room instead.
 // Sources are in docs/friend-rooms.md.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useAccount, useReadContract } from "wagmi";
 import { useRoomPermit } from "@/hooks/useRoomPermit";
 import { gd, winnerGain, type RoomView, type RoomPlayer } from "@/hooks/useFriendRoom";
@@ -27,7 +27,7 @@ import { friendLabel, useFriends } from "@/hooks/useFriends";
 const NAME_KEY = "gamearena:roomName";
 const DISPLAY = '"Melon Pop", "Fredoka", ui-sans-serif, system-ui, sans-serif';
 
-export default function FriendsSheet({ room, gameName, sharePath, initialCode, onClose }: { room: FriendRoom; gameName: string; sharePath: string; initialCode?: string; onClose: () => void }) {
+export default function FriendsSheet({ room, gameName, sharePath, initialCode, onClose, modeSlot, lobbyNote }: { room: FriendRoom; gameName: string; sharePath: string; initialCode?: string; onClose: () => void; modeSlot?: ReactNode; lobbyNote?: string }) {
   const [name, setName] = useState("");
   const [code, setCode] = useState(initialCode ?? "");
   const [copied, setCopied] = useState(false);
@@ -89,7 +89,7 @@ export default function FriendsSheet({ room, gameName, sharePath, initialCode, o
 
         {!room.inRoom ? (
           <>
-            <p className="fs-sub">Everyone plays the same round at the same time. Highest score wins.</p>
+            {modeSlot ?? <p className="fs-sub">Everyone plays the same round at the same time. Highest score wins.</p>}
             {username ? (
               <div className="fs-as">Playing as <b>@{username}</b></div>
             ) : nameResolving ? (
@@ -116,6 +116,7 @@ export default function FriendsSheet({ room, gameName, sharePath, initialCode, o
           </>
         ) : (
           <>
+            {lobbyNote && <p className="fs-sub">{lobbyNote}</p>}
             {/* what this round is played for, before anything else */}
             {st && v && (
               <div className="fs-for" role="status">

@@ -624,9 +624,9 @@ export default function Player() {
       <group ref={leanRef}>
         <primitive object={scene} />
       </group>
-      {/* Hero light: a soft warm pool that follows the player so he stays
-          readable in the blackout (and carries a little light as he moves). */}
-      <pointLight position={[0, 1.9, 0.5]} color="#ffe0a8" intensity={6} distance={6.5} decay={2} />
+      {/* Hero light: desktop only (mobile relies on hemisphere/ambient + ground ring
+          so street meshes don't run extra per-fragment point-light shading). */}
+      {quality().propLights && <pointLight position={[0, 1.9, 0.5]} color="#ffe0a8" intensity={6} distance={6.5} decay={2} />}
       {quality().propLights && <pointLight position={[0.3, 1.2, -0.6]} color="#bcd0ff" intensity={2} distance={4} decay={2} />}
       {/* Soft ground ring so the hero is always locatable. Local units (group is
           scaled PLAYER_SCALE 0.33) → ~0.85 m outer radius in world. */}

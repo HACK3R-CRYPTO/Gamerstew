@@ -131,7 +131,7 @@ What changes: you, I, and any player can check the same number and get the same 
 Deliverables:
 1. Public dashboard: DAU, WAU, MAU, new wallets, week-over-week retention, G$ spent, G$ to UBI pool, verified wallet count
 2. A written definition beside each metric, with the exact query it runs
-3. Verified wallet count tracked daily, including lapses, since GoodDollar identity expires and the number falls on its own
+3. Verified wallet count tracked daily, including ``lapses, since GoodDollar identity expires and the number falls on its own
 4. Linked from the GameArena impact page and from my Flow State milestones
 5. Done when: the panel is live, public, and I report from it in every Demo Day
 
@@ -249,7 +249,7 @@ Overlap and attrition between channels is real, which is why 400 + 500 + 200 + 1
 G$ VOLUME, 5,000,000 target, same approach. Entry-fee tournaments carry it: 800 earning players, four tournaments a month, a median entry around 500 G$, over three months is roughly 4,800,000 G$ through escrow. Mall and perk purchases add the rest. The difference from last season is recirculation, because a tournament pays the pool back out to players who stake it again.
 ```
 
-### 6.4 Growth milestones
+### 6.4 Growth milestonesc,
 
 **Milestone 1 — Reach GoodDollar's verified base**
 *Target: 20 December 2026*
@@ -265,7 +265,7 @@ Activations:
 *Target: 10 February 2027*
 ```
 Communities bring their own players and fund their own pools.
-```
+```,
 Activations:
 1. Self-serve league tooling: a community owner opens a verified-only ladder and stakes its G$ pool without me
 2. 10 communities onboarded and running

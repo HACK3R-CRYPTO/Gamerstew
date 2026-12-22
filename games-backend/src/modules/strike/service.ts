@@ -129,13 +129,31 @@ export function createStrikeService(store: RoomStore, now: () => number = Date.n
     async join(code: unknown, name: unknown): Promise<Seat | Fail> {
       const room = await find(code);
       if (!room) return fail('no_room', 404);
+      const t = now();
+      const base = cleanName(name);
+
+      // Rejoin / reclaim seat: if a player accidentally left (p.left) or
+      // disconnected (gone), let them reclaim their existing seat and rolls
+      // even after the round has started.
+      const reclaimIdx = room.players.findIndex(
+        (p, i) => p.name.toLowerCase() === base.toLowerCase() && (p.left || gone(room, i, t)),
+      );
+      if (reclaimIdx >= 0) {
+        const p = room.players[reclaimIdx]!;
+        const token = newToken();
+        p.token = token;
+        p.left = false;
+        p.seen = t;
+        room.touched = t;
+        await store.put(room);
+        return { code: room.code, token, seat: reclaimIdx };
+      }
+
       if (room.status !== 'waiting') return fail('started', 409);
       if (room.players.length >= MAX_PLAYERS) return fail('full', 409);
-      const t = now();
       const token = newToken();
       // two players with one name would be impossible to tell apart on the card
-      const base = cleanName(name);
-      const taken = (x: string) => room.players.some((p) => p.name.toLowerCase() === x.toLowerCase());
+      const taken = (x: string) => room.players.some((p) => !p.left && p.name.toLowerCase() === x.toLowerCase());
       let n = base;
       for (let k = 2; taken(n); k++) n = `${Array.from(base).slice(0, 12).join('').trim()} ${k}`;
       room.players.push({ name: n, token, rolls: [], done: false, seen: t, left: false });

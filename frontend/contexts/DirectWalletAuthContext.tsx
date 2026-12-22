@@ -198,3 +198,4 @@ export function DirectWalletAuthProvider({
 export function useDirectWalletAuth(): DirectWalletAuthValue {
   return useContext(DirectWalletAuthContext);
 }
+
