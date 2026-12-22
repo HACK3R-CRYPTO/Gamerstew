@@ -395,15 +395,19 @@ test('Word Rally (ladder-rally): turn-based 1-letter rally, rejects repeats/non-
   const start = v0.rally!.word;
   // Wrong player cannot move out of turn
   assert.ok(isFail(svc.turn(a.code, b.token, 'zzzz')));
-  // Invalid non-word rejected
-  assert.ok(isFail(svc.turn(a.code, a.token, start.slice(0, 3) + 'z')));
-  // Find a valid neighbor word for seat 0
+  // Invalid non-word is rejected AND deducts 2s from the 10s shot clock
+  const beforePen = ok<RoomView>(svc.get(a.code, a.token)).rally!.leftMs;
+  assert.ok(isFail(svc.turn(a.code, a.token, 'q' + start.slice(1))));
+  const afterPen = ok<RoomView>(svc.get(a.code, a.token)).rally!.leftMs;
+  assert.equal(afterPen, beforePen - 2000);
+  // Find a valid neighbor word for seat 0 (using common letter swaps first so we don't drain the clock)
   let move1 = '';
-  for (let pos = 0; pos < 4 && !move1; pos++) {
-    for (let ch = 97; ch <= 122 && !move1; ch++) {
-      const cand = start.slice(0, pos) + String.fromCharCode(ch) + start.slice(pos + 1);
+  for (const ch of ['a', 'e', 'o', 's', 't', 'r', 'n', 'd', 'l', 'c', 'm', 'p', 'b', 'h', 'w']) {
+    for (let pos = 0; pos < 4 && !move1; pos++) {
+      const cand = start.slice(0, pos) + ch + start.slice(pos + 1);
       if (cand !== start && !isFail(svc.turn(a.code, a.token, cand))) { move1 = cand; }
     }
+    if (move1) break;
   }
   assert.ok(move1.length === 4, 'seat 0 played a valid 1-letter move');
   const v1 = ok<RoomView>(svc.get(a.code, b.token));

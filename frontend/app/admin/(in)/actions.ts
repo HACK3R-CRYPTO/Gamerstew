@@ -25,10 +25,22 @@ export async function disableAdmin(f: FormData) {
   back("/admin/admins", r, "updated");
 }
 
-/** Send a "what is new" message to every player: the bell, the pop-up, and a push if one was written. */
+/** Send a "what is new" or announcement message to every player: the bell, the pop-up, and a push if one was written. */
 export async function sendAnnouncement(f: FormData) {
   const pushOnly = f.get("pushOnly") === "on";
-  const r = await adminPost("admin/announce", { title: s(f, "title"), body: s(f, "body"), pushTitle: s(f, "pushTitle"), pushBody: s(f, "pushBody"), url: s(f, "url") || "/dashboard", live: f.get("live") === "on", pushOnly });
+  const kind = s(f, "kind") === "announcement" ? "announcement" : "whats_new";
+  const rawUrl = s(f, "url") === "__custom__" ? s(f, "customUrl") : s(f, "url");
+  const r = await adminPost("admin/announce", {
+    title: s(f, "title"),
+    body: s(f, "body"),
+    kind,
+    cta: s(f, "cta"),
+    pushTitle: s(f, "pushTitle"),
+    pushBody: s(f, "pushBody"),
+    url: rawUrl || "/dashboard",
+    live: f.get("live") === "on",
+    pushOnly,
+  });
   if (r.ok) {
     // the whole story of the push goes back to the page: phones found, sent, muted, expired, failed
     const p = (r.body.push ?? null) as { sent?: number; skipped?: number; devices?: number; expired?: number; failed?: number; why?: string | null; crashed?: boolean } | null;

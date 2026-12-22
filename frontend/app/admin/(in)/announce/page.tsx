@@ -1,5 +1,6 @@
 import { adminRead } from "@/lib/server/adminApi";
 import { Card, Page, Table, when } from "@/components/admin/ui";
+import { parseNewsUrl } from "@/components/WhatsNewModal";
 import AnnounceForm from "./AnnounceForm";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -8,6 +9,7 @@ const WHY: Record<string, string> = {
   confirm_live: "Tick the box to confirm the release is live before sending.",
   title_and_text_needed: "The message needs a title and a text.",
   title_too_long: "The title is over 80 characters.", text_too_long: "The text is over 400 characters.",
+  cta_too_long: "The button label is over 28 characters.",
   push_needs_both: "A push needs both a title and a text.", push_too_long: "The push is too long: 60 for the title, 160 for the text.",
   bad_link: "The page to open must be a page of the app.", already_sent: "That exact message was already sent today. Nothing went out a second time.",
   could_not_post: "The message could not be saved, so nothing was sent. Try again.", not_allowed: "Only an Admin or a Super Admin can send.",
@@ -33,14 +35,15 @@ export default async function AnnouncePage({ searchParams }: { searchParams: SP 
   })();
   const canSend = me.data?.role === "admin" || me.data?.role === "super_admin";
   return (
-    <Page title="Announce" sub="Tell every player what is new. One message reaches them three ways: a pop-up the next time they open the home screen, a line in their bell, and a push if you write one.">
+    <Page title="Announce" sub="Tell every player what is new. Pick the kind, customize the action button, preview all three surfaces, and send to the home pop-up, bell inbox, and phone push.">
       {ok && <div role="status" style={{ padding: "12px 14px", borderRadius: 14, background: sp.crashed === "1" ? "#fef3c7" : "#dcfce7", color: sp.crashed === "1" ? "#92400e" : "#166534", fontWeight: 700, fontSize: 14, lineHeight: 1.45 }}>{pushOnly ? "Push sent. " : "Sent. It is in every player's bell now, and pops up when they open the home screen. "}{pushStory ?? (pushOnly ? "" : "No push was written, so none was sent.")}</div>}
       {err && <div role="alert" style={{ padding: "12px 14px", borderRadius: 14, background: "#fee2e2", color: "#991b1b", fontWeight: 700, fontSize: 14 }}>{WHY[err] ?? "That did not go through. Nothing was sent."}</div>}
       <AnnounceForm canSend={canSend} devices={devices} />
       <Card title="Sent before" note="The last messages sent to everyone, newest first. Players can delete one from their own bell; that does not remove it here.">
         <Table rows={sent.data ?? []} empty="Nothing has been sent yet." cols={[
           { head: "Sent", cell: (x) => when(x.sent_at) }, { head: "Kind", cell: (x) => KIND[x.category] ?? x.category },
-          { head: "Title", cell: (x) => <b>{x.title}</b> }, { head: "Text", cell: (x) => <span style={{ display: "block", maxWidth: 520, whiteSpace: "normal", lineHeight: 1.4 }}>{x.body ?? ""}</span> }, { head: "Opens", cell: (x) => x.url ?? "" },
+          { head: "Title", cell: (x) => <b>{x.title}</b> }, { head: "Text", cell: (x) => <span style={{ display: "block", maxWidth: 520, whiteSpace: "normal", lineHeight: 1.4 }}>{x.body ?? ""}</span> },
+          { head: "Button", cell: (x) => { const p = parseNewsUrl(x.url); return <span>{p.cta ? <b>{p.cta}</b> : "Show me"}{p.href ? <span style={{ color: "#6b5b95", marginLeft: 6, fontSize: 12 }}>{p.href}</span> : null}</span>; } },
         ]} />
       </Card>
     </Page>
