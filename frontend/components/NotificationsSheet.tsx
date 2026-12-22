@@ -19,7 +19,7 @@ import { track } from "@/lib/track";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { parseNewsUrl } from "@/components/WhatsNewModal";
+import { parseNewsUrl } from "@/lib/newsUrl";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { inboxList, inboxUnread, inboxMarkRead, inboxDelete, type InboxItem, type InboxKind } from "@/app/actions/game";

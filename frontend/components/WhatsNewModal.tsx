@@ -20,22 +20,12 @@ import { useRouter } from "next/navigation";
 import Pet from "@/components/Pet";
 import { PET_STAGES, petForLevel } from "@/lib/pets";
 import { track } from "@/lib/track";
+import { parseNewsUrl } from "@/lib/newsUrl";
 
 interface News { id: number; kind: string; title: string; body: string; url: string | null; sentAt: number }
 const SEEN = "gamearena:whatsnew:seen";   // id of the newest message this device has shown or skipped
 const KNOWN = "gamearena:whatsnew:known"; // set on a device's first visit: from then on, news is news
 const DISPLAY = '"Melon Pop", "Fredoka", system-ui, sans-serif';
-
-/** Extract an optional custom button label encoded as `#cta=...` from a notification URL. */
-export function parseNewsUrl(raw: string | null | undefined): { href: string | null; cta: string | null } {
-  if (!raw) return { href: null, cta: null };
-  const idx = raw.indexOf("#cta=");
-  if (idx < 0) return { href: raw, cta: null };
-  const href = raw.slice(0, idx) || null;
-  let cta: string | null = null;
-  try { cta = decodeURIComponent(raw.slice(idx + 5)).trim() || null; } catch { cta = null; }
-  return { href, cta };
-}
 
 /** A message body as points: one sentence to a line, so it can be read at a glance. */
 export function points(body: string): string[] {
