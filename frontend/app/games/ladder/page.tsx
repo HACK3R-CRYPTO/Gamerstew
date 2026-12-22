@@ -147,6 +147,7 @@ export default function WordLadderPage() {
   const [suddenLeft, setSuddenLeft] = useState(SUDDEN_MS);
   const [rallyLeft, setRallyLeft] = useState(RALLY_MS);
   const [rallyPen, setRallyPen] = useState(0);
+  const [watchSeat, setWatchSeat] = useState<number | null>(null);
   const rallySyncRef = useRef<{ at: number; leftMs: number; moves: number; word: string; turn: number }>({ at: 0, leftMs: RALLY_MS, moves: -1, word: "", turn: -1 });
   const roomRound = useRef(0);
   const activeRoomMeta = modeMeta(room.view?.game ?? onlineMode);
@@ -767,6 +768,47 @@ export default function WordLadderPage() {
                 ))}
               </ol>
               {room.error && <div className="wl-save error"><b>{room.error}</b></div>}
+              {!isRally && room.view.status === "playing" && (() => {
+                const activeOpps = room.view.players
+                  .map((pl, i) => ({ pl, i }))
+                  .filter(({ pl, i }) => i !== room.view!.you && !pl.done && !pl.away);
+                if (!activeOpps.length) return null;
+                const picked = activeOpps.find((x) => x.i === watchSeat) ?? activeOpps[0]!;
+                const live = picked.pl.live;
+                const curIx = typeof live?.ix === "number" ? live.ix : picked.pl.progress;
+                const curPts = typeof live?.pts === "number" ? live.pts : 0;
+                const curRows = Array.isArray(live?.rows) ? (live.rows as number[][]) : [];
+                const curPz = set[curIx];
+                return (
+                  <div className="wl-watch" aria-label={`Watching ${picked.pl.name} live`}>
+                    <div className="wl-watch-top">
+                      <span><i className="wl-watch-dot" /> WATCHING {picked.pl.name.toUpperCase()}</span>
+                      <b>{curPts} pts</b>
+                    </div>
+                    {activeOpps.length > 1 && (
+                      <div className="wl-watch-tabs">
+                        {activeOpps.map(({ pl, i }) => (
+                          <button key={i} type="button" className={i === picked.i ? "on" : ""} onClick={() => setWatchSeat(i)}>
+                            {pl.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="wl-watch-pz">
+                      <span>{climb ? `Ladder ${curIx + 1}` : `Ladder ${Math.min(set.length || ROUND, curIx + 1)} of ${set.length || ROUND}`}</span>
+                      {curPz && <b>{curPz[0].toUpperCase()} → {curPz[1].toUpperCase()}</b>}
+                    </div>
+                    <div className="wl-watch-grid">
+                      {(curRows.length ? curRows : curPz ? [curPz[0].split("").map((c, k) => (c === curPz[1][k] ? 1 : 0))] : []).slice(-6).map((row, rIdx) => (
+                        <div key={rIdx} className="wl-watch-row">
+                          {row.map((hit, cIdx) => <i key={cIdx} className={hit ? "hit" : ""} />)}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="wl-watch-sub">{curRows.length > 1 ? `${curRows.length - 1} step${curRows.length - 1 === 1 ? "" : "s"} in · green = right letter` : "Thinking on their first move…"}</div>
+                  </div>
+                );
+              })()}
               {room.view.status === "over"
                 ? (room.isHost ? <button className="wl-primary" style={{ fontFamily: DISPLAY }} onClick={() => room.rematch()} disabled={room.busy}>Play again</button> : <div className="wl-rankline">Waiting for the host to start another round…</div>)
                 : <div className="wl-rankline">Scores appear as each friend finishes.</div>}
@@ -875,6 +917,21 @@ export default function WordLadderPage() {
         .wl-modes-grid button.on { background: #6d28d9; border-color: #4c1d95; color: #fff; box-shadow: 0 3px 0 #4c1d95; }
         .wl-modes-grid button.on span { color: rgba(255,255,255,0.85); }
         .wl-modes-desc { margin: 0; font-size: 13px; line-height: 1.4; color: rgba(34,16,79,0.72); }
+        .wl-watch { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 20px; background: #fff; border: 1.5px solid rgba(109,40,217,0.28); box-shadow: 0 12px 26px -18px rgba(76,29,149,0.55); }
+        .wl-watch-top { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; color: var(--brand); }
+        .wl-watch-top span { display: inline-flex; align-items: center; gap: 6px; }
+        .wl-watch-top b { font-size: 13px; letter-spacing: 0; color: #22104f; }
+        .wl-watch-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,0.22); }
+        .wl-watch-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+        .wl-watch-tabs button { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: #faf7ff; color: #22104f; font-size: 12px; font-weight: 800; }
+        .wl-watch-tabs button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+        .wl-watch-pz { display: flex; justify-content: space-between; align-items: center; padding: 7px 11px; border-radius: 12px; background: #f6f1ff; font-size: 12.5px; font-weight: 700; color: var(--dim); }
+        .wl-watch-pz b { color: #22104f; letter-spacing: 0.06em; }
+        .wl-watch-grid { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; }
+        .wl-watch-row { display: flex; gap: 6px; }
+        .wl-watch-row i { width: 32px; height: 32px; border-radius: 9px; background: #f3effc; box-shadow: 0 2px 0 rgba(76,29,149,0.16); }
+        .wl-watch-row i.hit { background: linear-gradient(180deg, #22c55e, #16a34a); box-shadow: 0 2px 0 #166534; }
+        .wl-watch-sub { font-size: 12px; font-weight: 600; color: var(--dim); text-align: center; }
         .wl-room b { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .wl-room em { display: flex; gap: 3px; } .wl-room em i { flex: 1; height: 5px; border-radius: 3px; background: rgba(76,29,149,0.14); transition: background .3s ease; } .wl-room em i.on { background: var(--go); }
         .wl-standings { display: flex; flex-direction: column; gap: 10px; }
