@@ -1,6 +1,6 @@
 import { adminRead } from "@/lib/server/adminApi";
 import { Card, Page, Table, when } from "@/components/admin/ui";
-import { parseNewsUrl } from "@/components/WhatsNewModal";
+import { parseNewsUrl } from "@/lib/newsUrl";
 import AnnounceForm from "./AnnounceForm";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
