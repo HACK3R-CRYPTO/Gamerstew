@@ -124,6 +124,12 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
     }
     privyLogin();
   };
+  useEffect(() => {
+    const onOpenSignIn = () => handleSignInClick();
+    window.addEventListener("ga:open-signin", onOpenSignIn);
+    return () => window.removeEventListener("ga:open-signin", onOpenSignIn);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authenticated, address]);
   // a stand-in player for LOOKING at the signed-in header while developing (window.__headerAs); never in the real build
   const as0 = useSyncExternalStore(noSubscribe, readHeaderAs, () => null);
   const showGasDot = gasStatus === "warn" || gasStatus === "block" || !!as0?.low;

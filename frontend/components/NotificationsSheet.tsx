@@ -153,7 +153,7 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
         </header>
 
         {!address ? (
-          <div className="nb-empty"><b>Sign in to see your notifications</b><span>Rewards, rank changes and news from GameArena land here.</span><button className="nb-cta" onClick={() => { onClose(); router.push("/home?signin=1"); }}>Sign in</button></div>
+          <div className="nb-empty"><b>Sign in to see your notifications</b><span>Rewards, rank changes and news from GameArena land here.</span><button className="nb-cta" onClick={() => { onClose(); window.dispatchEvent(new Event("ga:open-signin")); }}>Sign in</button></div>
         ) : (
           <>
             {/* The bell only helps a player who opens the app. This is the place they are already

@@ -55,7 +55,16 @@ export default function PotCard() {
         {short2 && <div className="pot-note">{pot.players} of the {pot.minPlayers} verified players needed today. If it falls short, the pot rolls into tomorrow.</div>}
       </div>
       <div className="pot-side">
-        <button onClick={() => router.push(address ? g.href : "/home?signin=1")} style={{ fontFamily: DISPLAY }}>{address ? `Play ${g.name}` : "Sign in to enter"}</button>
+        <button
+          type="button"
+          onClick={() => {
+            if (address) router.push(g.href);
+            else window.dispatchEvent(new Event("ga:open-signin"));
+          }}
+          style={{ fontFamily: DISPLAY }}
+        >
+          {address ? `Play ${g.name}` : "Sign in to enter"}
+        </button>
         {pot.top.length > 0 && (
           <ol>
             {pot.top.slice(0, 3).map((t) => <li key={t.wallet}><i>{t.rank}</i><span>{t.name || short(t.wallet)}</span><b>{t.score.toLocaleString()}</b></li>)}
