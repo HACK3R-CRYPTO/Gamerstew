@@ -266,3 +266,26 @@ test('players in a lane can talk; strangers cannot, and the talk is kept short a
   const watched = ok(await svc.get(a.code, undefined, 'someone')) as RoomView;
   assert.strictEqual(watched.you, -1); assert.strictEqual(watched.chat.length, 30); assert.strictEqual(watched.chat.at(-1)!.text, 'line 49');
 });
+
+test('a player who leaves a bowling lane by mistake mid-game can rejoin and keep their rolls', async () => {
+  const svc = createStrikeService(new MemoryRoomStore());
+  const a = ok(await svc.create('Ada')) as Seat;
+  const b = ok(await svc.join(a.code, 'Bola')) as Seat;
+  ok(await svc.start(a.code, a.token));
+  ok(await svc.roll(a.code, b.token, [8, 2]));
+
+  // Bola accidentally leaves mid-game
+  await svc.leave(a.code, b.token);
+  assert.strictEqual((ok(await svc.get(a.code, a.token)) as RoomView).players[1]!.away, true);
+
+  // A brand-new stranger still cannot join a started game
+  assert.strictEqual(err(await svc.join(a.code, 'Stranger')), 'started');
+
+  // Bola rejoins and reclaims seat 1 with existing rolls intact
+  const back = ok(await svc.join(a.code, 'Bola')) as Seat;
+  assert.strictEqual(back.seat, 1);
+  const v = ok(await svc.get(a.code, back.token)) as RoomView;
+  assert.strictEqual(v.status, 'playing');
+  assert.strictEqual(v.players[1]!.away, false);
+  assert.deepStrictEqual(v.players[1]!.rolls, [8, 2]);
+});

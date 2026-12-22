@@ -471,7 +471,7 @@ export default function RhythmGamePage() {
     // Resume silently suspended contexts (common on Android Chrome after
     // background/foreground transitions or memory pressure events).
     if (audioCtxRef.current?.state === "suspended") {
-      audioCtxRef.current.resume().catch(() => {});
+      audioCtxRef.current.resume().catch(() => { });
     }
     return audioCtxRef.current;
   }, []);
@@ -775,6 +775,14 @@ export default function RhythmGamePage() {
   const [warm, setWarm] = useState(0);
   useEffect(() => { const w = warmStartFor(recentAverage("rhythm")); warmRef.current = w; setWarm(w); }, []);
   const [combo, setCombo] = useState(0);
+  const comboRef = useRef(0);
+  comboRef.current = combo;
+  useEffect(() => {
+    return () => {
+      audioCtxRef.current?.close().catch(() => { });
+      audioCtxRef.current = null;
+    };
+  }, []);
   const [maxCombo, setMaxCombo] = useState(0);
   const [hits, setHits] = useState({ perfect: 0, good: 0, miss: 0 });
   const [timeLeft, setTimeLeft] = useState(TRACK_DURATION);
@@ -906,7 +914,7 @@ export default function RhythmGamePage() {
   // encore tiles into misses and re-trigger the prompt instantly).
   const savePausedAtRef = useRef(0);
   type SubmitResult = {
-  txHash?: string | null; // the transaction that recorded the score
+    txHash?: string | null; // the transaction that recorded the score
     rank?: number;
     xpEarned?: number;
     xp?: number;
@@ -1194,7 +1202,7 @@ export default function RhythmGamePage() {
       if (!token) return;
       const vs = await getVatarSession();
       if (!vs) return;
-      await signVatarScore(vs, "rhythm", scoreToSave, token, taps, runSongRef.current).catch(() => {}); // the song matters: the server replays the taps against it
+      await signVatarScore(vs, "rhythm", scoreToSave, token, taps, runSongRef.current).catch(() => { }); // the song matters: the server replays the taps against it
     })();
   }, [phase, inVatar, score]);
 
@@ -1367,76 +1375,76 @@ export default function RhythmGamePage() {
           // prompt, no CELO. Just take the tx hash it submitted.
           txHash = sig.txHash;
         } else {
-        setSigningOnChain(true);
-        try {
-          txHash = await writeContractAsync({
-            dataSuffix: ATTRIBUTION_SUFFIX,
-            address: CONTRACT_ADDRESSES.GAME_PASS as `0x${string}`,
-            abi: GAME_PASS_ABI,
-            functionName: "recordScoreWithBackendSig",
-            // Server-authoritative score — must match the value the backend
-            // signed inside the EIP-712 voucher, or the contract reverts.
-            args: [sig.gameType, BigInt(officialScore), BigInt(sig.nonce), sig.signature as `0x${string}`],
-            ...(isEmbeddedWallet ? { gas: 300000n } : {}),
-            // MiniPay users have no CELO — pay the network fee in USDC via
-            // Celo's fee-currency adapter. Non-MiniPay callers get {} here
-            // so the tx uses CELO like any normal Celo wallet.
-            ...(await detectFeeSpread(isMiniPay, address as `0x${string}` | undefined)),
-          });
-        } catch (err: unknown) {
-          // Classify wallet errors so we can show something useful.
-          const e = err as {
-            name?: string; code?: number;
-            message?: string; shortMessage?: string; details?: string;
-            cause?: { name?: string; code?: string; message?: string };
-          };
-          const name = e?.name ?? "";
-          const code = e?.code ?? 0;
-          const causeName = e?.cause?.name ?? "";
-          const causeCode = e?.cause?.code ?? "";
-          const msg = (e?.message ?? e?.shortMessage ?? e?.details ?? e?.cause?.message ?? "").toLowerCase();
-          const isRejected =
-            name === "UserRejectedRequestError" || code === 4001 || code === -32003 ||
-            causeName === "UserRejectedRequestError" ||
-            causeCode === "policy_violation" ||
-            msg.includes("user rejected") ||
-            msg.includes("rejected the request") ||
-            msg.includes("user denied");
-          // Broad gas/funds detection. Catches the obvious cases AND the
-          // JSON-RPC fallbacks Privy embedded wallets surface as generic
-          // codes (-32000, -32603) when a no-CELO wallet tries to write.
-          // Anything that's neither a rejection nor a clear gas case still
-          // gets the gas-help card downstream (>90% accurate for new
-          // accounts, harmless false positive for the rest).
-          const matchedGasPattern =
-            name === "InsufficientFundsError" || name === "EstimateGasExecutionError" ||
-            code === -32000 || code === -32010 || code === -32603 ||
-            causeCode === "insufficient_funds" ||
-            msg.includes("insufficient funds") || msg.includes("insufficient balance") ||
-            msg.includes("gas limit") || msg.includes("exceeds gas") ||
-            msg.includes("gas required") || msg.includes("intrinsic gas") ||
-            msg.includes("cannot estimate") || msg.includes("estimate gas");
-          // Forno mask · Celo's RPC returns a generic revert when the real
-          // cause is insufficient funds (per the celo-insufficient-funds-
-          // trap reference). Privy embedded wallets surface generic errors
-          // for the same shape. If the keyword match missed BUT the player's
-          // gas bucket says they're below the warn floor, reclassify as gas
-          // so the post-fail surface shows the help card instead of a
-          // dead-end "try again."
-          const lowBalanceLikelyGas =
-            !isRejected && !matchedGasPattern &&
-            (gasStatus === "warn" || gasStatus === "block");
-          const isGasOrFunds = matchedGasPattern || lowBalanceLikelyGas;
-          // Three buckets, three messages. The render layer keys off the
-          // text to choose the correct UI variant — rejection (red banner),
-          // gas (orange help card), other (red with retry hint).
-          if (isRejected) setTxError("Transaction rejected. Tap PLAY AGAIN to try again.");
-          else if (isGasOrFunds) setTxError("Score didn't save — needs a top up.");
-          else setTxError("Score didn't save. Tap PLAY AGAIN to try again.");
-          return;  // BAIL: don't call submitScore, nothing is saved anywhere
-        } finally {
-          setSigningOnChain(false);
-        }
+          setSigningOnChain(true);
+          try {
+            txHash = await writeContractAsync({
+              dataSuffix: ATTRIBUTION_SUFFIX,
+              address: CONTRACT_ADDRESSES.GAME_PASS as `0x${string}`,
+              abi: GAME_PASS_ABI,
+              functionName: "recordScoreWithBackendSig",
+              // Server-authoritative score — must match the value the backend
+              // signed inside the EIP-712 voucher, or the contract reverts.
+              args: [sig.gameType, BigInt(officialScore), BigInt(sig.nonce), sig.signature as `0x${string}`],
+              ...(isEmbeddedWallet ? { gas: 300000n } : {}),
+              // MiniPay users have no CELO — pay the network fee in USDC via
+              // Celo's fee-currency adapter. Non-MiniPay callers get {} here
+              // so the tx uses CELO like any normal Celo wallet.
+              ...(await detectFeeSpread(isMiniPay, address as `0x${string}` | undefined)),
+            });
+          } catch (err: unknown) {
+            // Classify wallet errors so we can show something useful.
+            const e = err as {
+              name?: string; code?: number;
+              message?: string; shortMessage?: string; details?: string;
+              cause?: { name?: string; code?: string; message?: string };
+            };
+            const name = e?.name ?? "";
+            const code = e?.code ?? 0;
+            const causeName = e?.cause?.name ?? "";
+            const causeCode = e?.cause?.code ?? "";
+            const msg = (e?.message ?? e?.shortMessage ?? e?.details ?? e?.cause?.message ?? "").toLowerCase();
+            const isRejected =
+              name === "UserRejectedRequestError" || code === 4001 || code === -32003 ||
+              causeName === "UserRejectedRequestError" ||
+              causeCode === "policy_violation" ||
+              msg.includes("user rejected") ||
+              msg.includes("rejected the request") ||
+              msg.includes("user denied");
+            // Broad gas/funds detection. Catches the obvious cases AND the
+            // JSON-RPC fallbacks Privy embedded wallets surface as generic
+            // codes (-32000, -32603) when a no-CELO wallet tries to write.
+            // Anything that's neither a rejection nor a clear gas case still
+            // gets the gas-help card downstream (>90% accurate for new
+            // accounts, harmless false positive for the rest).
+            const matchedGasPattern =
+              name === "InsufficientFundsError" || name === "EstimateGasExecutionError" ||
+              code === -32000 || code === -32010 || code === -32603 ||
+              causeCode === "insufficient_funds" ||
+              msg.includes("insufficient funds") || msg.includes("insufficient balance") ||
+              msg.includes("gas limit") || msg.includes("exceeds gas") ||
+              msg.includes("gas required") || msg.includes("intrinsic gas") ||
+              msg.includes("cannot estimate") || msg.includes("estimate gas");
+            // Forno mask · Celo's RPC returns a generic revert when the real
+            // cause is insufficient funds (per the celo-insufficient-funds-
+            // trap reference). Privy embedded wallets surface generic errors
+            // for the same shape. If the keyword match missed BUT the player's
+            // gas bucket says they're below the warn floor, reclassify as gas
+            // so the post-fail surface shows the help card instead of a
+            // dead-end "try again."
+            const lowBalanceLikelyGas =
+              !isRejected && !matchedGasPattern &&
+              (gasStatus === "warn" || gasStatus === "block");
+            const isGasOrFunds = matchedGasPattern || lowBalanceLikelyGas;
+            // Three buckets, three messages. The render layer keys off the
+            // text to choose the correct UI variant — rejection (red banner),
+            // gas (orange help card), other (red with retry hint).
+            if (isRejected) setTxError("Transaction rejected. Tap PLAY AGAIN to try again.");
+            else if (isGasOrFunds) setTxError("Score didn't save — needs a top up.");
+            else setTxError("Score didn't save. Tap PLAY AGAIN to try again.");
+            return;  // BAIL: don't call submitScore, nothing is saved anywhere
+          } finally {
+            setSigningOnChain(false);
+          }
         } // end legacy (player-pays) on-chain path
 
         // ── STEP 3: save off-chain (Supabase + XP + achievements + rank) ──
@@ -1658,7 +1666,7 @@ export default function RhythmGamePage() {
       if (next === 50 || next === 100 || next === 250) {
         juice.fireCallout({
           text: next === 250 ? "MYTHIC" : next === 100 ? "LEGENDARY" : "GOD MODE",
-          sub:  `${next} COMBO`,
+          sub: `${next} COMBO`,
           color: "#fbbf24",
         }, next);
       }
@@ -2067,7 +2075,7 @@ export default function RhythmGamePage() {
         setFeverActive(false);
         perfectStreakRef.current = 0;
         setPerfectStreak(0);
-        if (combo > 0) {
+        if (comboRef.current > 0) {
           setPhase("encore");
           setEncoreLoop(1);
           setComboToast("ENCORE!");
@@ -2083,7 +2091,7 @@ export default function RhythmGamePage() {
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [phase, combo, getAudioCtx, scheduleBass, scheduleHihat, scheduleLead, playTone, resolveHold]);
+  }, [phase, getAudioCtx, scheduleBass, scheduleHihat, scheduleLead, playTone, resolveHold]);
 
   // ─── Save perk: restore encore lives (casual) or end the run ────────────────
   const resumeAfterSave = useCallback(() => {
@@ -2371,7 +2379,7 @@ export default function RhythmGamePage() {
           onChallenge={() => {
             const url = `${window.location.origin}/games/rhythm?beat=${score}&song=${runSongRef.current}&mode=${runModeRef.current}&by=${encodeURIComponent("A friend")}`;
             const text = `I scored ${score.toLocaleString()} on ${songById(runSongRef.current).name} in Rhythm Rush. Beat it if you can 🔥`;
-            if (navigator.share) navigator.share({ title: "Rhythm Rush", text, url }).catch(() => {});
+            if (navigator.share) navigator.share({ title: "Rhythm Rush", text, url }).catch(() => { });
             else window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank");
           }}
           topSpeed={HEAT_SPEED[topHeatRef.current]}
@@ -2717,15 +2725,18 @@ function PlayingView({
         <button onClick={onQuit} aria-label="Quit run"
           style={{
             flexShrink: 0,
-            borderRadius: "10px",
+            minHeight: "44px",
+            minWidth: "44px",
+            borderRadius: "12px",
             background: "linear-gradient(180deg, #3a0a0a 0%, #2a0606 100%)",
             border: "1.5px solid rgba(255,80,80,0.45)",
             color: "#fca5a5",
-            fontSize: "10px", fontWeight: 900, letterSpacing: "0.14em",
+            fontSize: "11px", fontWeight: 900, letterSpacing: "0.12em",
             cursor: "pointer", fontFamily: "inherit",
-            padding: "8px 12px",
-            boxShadow: "0 0 14px rgba(239,68,68,0.3), 0 4px 10px rgba(0,0,0,0.4)",
-            display: "flex", alignItems: "center", gap: "6px",
+            padding: "0 14px",
+            boxShadow: "0 4px 10px rgba(0,0,0,0.4)",
+            display: "flex", alignItems: "center", justifyContent: "center", gap: "6px",
+            WebkitTapHighlightColor: "transparent",
           }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
             <path d="M18 6L6 18M6 6l12 12" />
@@ -2811,7 +2822,7 @@ function PlayingView({
             }}>{paceDelta >= 0 ? `+${paceDelta}` : paceDelta} vs best</div>
           )}
         </div>
-<div style={{ position: "relative" }}>
+        <div style={{ position: "relative" }}>
           <StatGem label="COMBO" value={combo > 0 ? `${combo}x` : "—"} color={combo >= 15 ? "#fbbf24" : combo >= 5 ? "#e879f9" : "#a78bfa"} wall="#1a0550" emphasize={combo >= 5} />
           {/* how fast the tiles are falling right now: earned by the combo, lost on a miss */}
           <div style={{
@@ -2853,69 +2864,69 @@ function PlayingView({
           exactly as before, and hits are judged by time, not by position), so it
           costs the phone almost nothing. The far end fades into the night. */}
       <div style={{ flex: 1, position: "relative", overflow: "hidden", perspective: "780px", perspectiveOrigin: "50% 100%" }}>
-      <div style={{
-        position: "absolute", left: 0, right: 0, bottom: 0, height: "185%",
-        transform: "rotateX(46deg)", transformOrigin: "50% 100%",
-        WebkitMaskImage: "linear-gradient(to top, #000 0%, #000 62%, transparent 96%)",
-        maskImage: "linear-gradient(to top, #000 0%, #000 62%, transparent 96%)",
-        display: "grid", gridTemplateColumns: "repeat(4, 1fr)",
-        gap: "6px",
-        padding: "0 10px 10px",
-      }}>
-        {LANES.map((theme, i) => (
-          <Lane
-            key={i}
-            theme={theme}
-            laneIdx={i}
-            flashing={flashLane === i}
-            feedback={feedback && feedback.lane === i ? feedback : null}
-          />
-        ))}
+        <div style={{
+          position: "absolute", left: 0, right: 0, bottom: 0, height: "185%",
+          transform: "rotateX(46deg)", transformOrigin: "50% 100%",
+          WebkitMaskImage: "linear-gradient(to top, #000 0%, #000 62%, transparent 96%)",
+          maskImage: "linear-gradient(to top, #000 0%, #000 62%, transparent 96%)",
+          display: "grid", gridTemplateColumns: "repeat(4, 1fr)",
+          gap: "6px",
+          padding: "0 10px 10px",
+        }}>
+          {LANES.map((theme, i) => (
+            <Lane
+              key={i}
+              theme={theme}
+              laneIdx={i}
+              flashing={flashLane === i}
+              feedback={feedback && feedback.lane === i ? feedback : null}
+            />
+          ))}
 
-        {/* Falling tiles — rendered on a single <canvas>, drawn
+          {/* Falling tiles — rendered on a single <canvas>, drawn
             imperatively from the parent's RAF loop via
             canvasHandleRef.current.draw(visible, now). React never
             reconciles the tiles. See components/rhythm/NoteCanvas.tsx
             for the full rationale (short version: DOM tiles melted
             phones once more than a few were on-screen; canvas stays
             smooth on mid-range Android + iPhone 13). */}
-        <NoteCanvas
-          ref={canvasHandleRef}
-          lanes={LANES}
-          neon={neonTrail}
-        />
+          <NoteCanvas
+            ref={canvasHandleRef}
+            lanes={LANES}
+            neon={neonTrail}
+          />
 
-        {/* Particle bursts */}
-        {bursts.map(b => {
-          const age = (performance.now() - b.born) / 600;
-          return (
-            <div key={b.id} style={{
-              position: "absolute",
-              left: `${b.x}%`, top: `${b.y}%`,
-              width: "80px", height: "80px",
-              transform: "translate(-50%, -50%)",
-              pointerEvents: "none",
-              opacity: 1 - age,
-            }}>
-              {[...Array(8)].map((_, i) => {
-                const angle = (i / 8) * Math.PI * 2;
-                const dist = age * 40;
-                const x = Math.cos(angle) * dist;
-                const y = Math.sin(angle) * dist;
-                return (
-                  <span key={i} style={{
-                    position: "absolute", top: "50%", left: "50%",
-                    width: "6px", height: "6px", borderRadius: "50%",
-                    background: b.color,
-                    boxShadow: `0 0 8px ${b.color}`,
-                    transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`,
-                  }} />
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
+          {/* Particle bursts */}
+          {bursts.map(b => {
+            const age = (performance.now() - b.born) / 600;
+            return (
+              <div key={b.id} style={{
+                position: "absolute",
+                left: `${b.x}%`, top: `${b.y}%`,
+                width: "80px", height: "80px",
+                transform: "translate(-50%, -50%)",
+                pointerEvents: "none",
+                opacity: 1 - age,
+              }}>
+                {[...Array(8)].map((_, i) => {
+                  const angle = (i / 8) * Math.PI * 2;
+                  const dist = age * 40;
+                  const x = Math.cos(angle) * dist;
+                  const y = Math.sin(angle) * dist;
+                  return (
+                    <span key={i} style={{
+                      position: "absolute", top: "50%", left: "50%",
+                      width: "6px", height: "6px", borderRadius: "50%",
+                      background: b.color,
+                      boxShadow: `0 0 8px ${b.color}`,
+                      transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`,
+                    }} />
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* ═══ TAP ZONES (4 juicy buttons at bottom) ═══
@@ -3261,8 +3272,8 @@ function FinishedView({
       status={practice
         ? <FreePlayNote mode={practice} />
         : guest ? <GuestScorePrompt nextPath="/games/rhythm" />
-        : needsMint ? <MintScorePrompt score={score} />
-        : <RunSaveStatus submitting={submitting} signingOnChain={signingOnChain} result={submitResult} error={submitError} txError={txError} score={score} />}
+          : needsMint ? <MintScorePrompt score={score} />
+            : <RunSaveStatus submitting={submitting} signingOnChain={signingOnChain} result={submitResult} error={submitError} txError={txError} score={score} />}
       after={<><NextUp />{!saving && <ArenaCrossPromo />}</>}
     />
   );

@@ -18,6 +18,22 @@ const ON = new THREE.Color("#ffcf6a"); // warm restored glow
 const WARN = new THREE.Color("#ffae3a"); // amber "this one is going"
 const CRIT = new THREE.Color("#ff3b2f"); // red critical "save it NOW"
 const SPARK = new THREE.Color("#a9d6ff"); // electric-blue shock spark
+const DARK_BG = new THREE.Color("#0a0a12"); // pre-allocated dark badge background
+
+// Shared transformer cabinet material array keyed by texture (avoids duplicating per breaker).
+const _cabinetMatsCache = new WeakMap<THREE.Texture, THREE.MeshStandardMaterial[]>();
+function getCabinetMats(transTex: THREE.Texture) {
+  let cached = _cabinetMatsCache.get(transTex);
+  if (!cached) {
+    transTex.colorSpace = THREE.SRGBColorSpace;
+    transTex.anisotropy = 8;
+    const skin = new THREE.MeshStandardMaterial({ map: transTex, roughness: 0.72, metalness: 0.3 });
+    const dark = new THREE.MeshStandardMaterial({ color: "#363c33", roughness: 0.8, metalness: 0.3 });
+    cached = [skin, skin, dark, dark, skin, dark];
+    _cabinetMatsCache.set(transTex, cached);
+  }
+  return cached;
+}
 
 function PointMesh({ idx }: { idx: number }) {
   const indicatorMat = useRef<THREE.MeshStandardMaterial>(null);
@@ -34,14 +50,7 @@ function PointMesh({ idx }: { idx: number }) {
   const tmp = useMemo(() => new THREE.Color(), []);
 
   const transTex = useTexture("/world/textures/transformer.jpg");
-  const cabinetMats = useMemo(() => {
-    transTex.colorSpace = THREE.SRGBColorSpace;
-    transTex.anisotropy = 8;
-    const skin = new THREE.MeshStandardMaterial({ map: transTex, roughness: 0.72, metalness: 0.3 });
-    const dark = new THREE.MeshStandardMaterial({ color: "#363c33", roughness: 0.8, metalness: 0.3 });
-    // box faces: +x, -x, +y(top), -y(bottom), +z(front → street), -z(back)
-    return [skin, skin, dark, dark, skin, dark];
-  }, [transTex]);
+  const cabinetMats = useMemo(() => getCabinetMats(transTex), [transTex]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
@@ -240,7 +249,6 @@ function TimingMeter() {
   const needle = useRef<THREE.Mesh>(null);
   const needleMat = useRef<THREE.MeshBasicMaterial>(null);
   const bgMat = useRef<THREE.MeshBasicMaterial>(null);
-  const green = useMemo(() => new THREE.Color("#4bed6a"), []);
   const red = useMemo(() => new THREE.Color("#ff5a5a"), []);
   const white = useMemo(() => new THREE.Color("#ffffff"), []);
   const gold = useMemo(() => new THREE.Color("#ffd27a"), []);
@@ -268,7 +276,7 @@ function TimingMeter() {
       // flash gold on a hit, red on a miss
       const c = timing.result > 0 ? gold : timing.miss > 0 ? red : null;
       if (c) bgMat.current.color.lerp(c, 0.5);
-      else bgMat.current.color.lerp(new THREE.Color("#0a0a12"), 0.2);
+      else bgMat.current.color.lerp(DARK_BG, 0.2);
     }
   });
 

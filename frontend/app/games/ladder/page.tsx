@@ -176,7 +176,21 @@ export default function WordLadderPage() {
   // ── game feel: a buzz in the hand, and a recording for the end of a round ──
   const { hapticsOn } = useAudioSettings();
   const buzz = useCallback((pattern: number | number[]) => { if (hapticsOn) try { navigator.vibrate?.(pattern); } catch { /* no haptics */ } }, [hapticsOn]);
-  const crowd = (file: "crowd-cheer" | "crowd-clap") => { const v = sfxLevel(); if (v <= 0) return; try { const a = new Audio(`/bowling/audio/${file}.mp3`); a.volume = Math.min(1, v * 1.6); void a.play().catch(() => {}); } catch { /* no audio */ } };
+  const crowdCache = useRef<Record<string, HTMLAudioElement>>({});
+  const crowd = (file: "crowd-cheer" | "crowd-clap") => {
+    const v = sfxLevel();
+    if (v <= 0) return;
+    try {
+      let a = crowdCache.current[file];
+      if (!a) {
+        a = new Audio(`/bowling/audio/${file}.mp3`);
+        crowdCache.current[file] = a;
+      }
+      a.currentTime = 0;
+      a.volume = Math.min(1, v * 1.6);
+      void a.play().catch(() => {});
+    } catch { /* no audio */ }
+  };
   const [flash, setFlash] = useState(0); // a wrong word flashes the row red
 
   const openPuzzle = useCallback((list: [string, string, number][], i: number) => {
@@ -607,7 +621,7 @@ export default function WordLadderPage() {
         .wl button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
         .wl-top { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; padding: calc(10px + env(safe-area-inset-top)) 14px 4px; text-align: center; }
         .wl-top b { font-size: 20px; font-weight: 400; }
-        .wl-quit { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; background: rgba(34,16,79,0.5); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+        .wl-quit { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; background: rgba(20,8,48,0.68); }
         .wl-practice { width: 100%; max-width: 460px; margin: 0 auto; padding: 2px 16px 6px; text-align: center; font-size: 13px; font-weight: 600; color: rgba(34,16,79,0.72); }
         .wl-practice b { margin-right: 8px; padding: 3px 9px; border-radius: 999px; background: #fde68a; color: #3b0764; font-size: 11px; letter-spacing: 0.1em; }
         .wl-msg.coach { justify-self: center; align-self: center; min-height: 0; margin: 2px auto; padding: 9px 16px; border-radius: 999px; background: #fde68a; color: #3b0764; font-size: 15.5px; box-shadow: 0 3px 0 rgba(180,83,9,0.35); }
@@ -632,7 +646,7 @@ export default function WordLadderPage() {
         .wl-quit-score { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-radius: 16px; background: #f4eeff; } .wl-quit-score span { font-size: 13px; font-weight: 700; color: rgba(34,16,79,0.7); } .wl-quit-score strong { font-family: "Melon Pop", sans-serif; font-weight: 400; font-size: 30px; }
         .wl-quit button { min-height: 52px; border-radius: 16px; font-weight: 800; font-size: 16px; cursor: pointer; } .wl-quit .keep { border: none; background: linear-gradient(180deg,#7c3aed,#6d28d9); box-shadow: 0 5px 0 #4c1d95; color: #fff; } .wl-quit .end { border: 2px solid rgba(109,40,217,0.3); background: #fff; color: #6d28d9; }
         @media (min-width: 620px) { .wl-quit { align-items: center; } .wl-quit > div { border-radius: 26px; } }
-        .wl-back { width: 40px; height: 40px; border-radius: 14px; border: 1px solid var(--line); background: #fff; font-size: 18px; }
+        .wl-back { width: 44px; height: 44px; border-radius: 14px; border: 1px solid var(--line); background: #fff; font-size: 18px; }
         .wl-meta { justify-self: end; min-width: 40px; font-family: 'Melon Pop', 'Fredoka', sans-serif; font-size: 20px; color: var(--brand); font-variant-numeric: tabular-nums; }
         .wl-pips { display: flex; justify-content: center; gap: 6px; padding: 2px 0 6px; }
         .wl-pips i { width: 34px; height: 6px; border-radius: 99px; background: rgba(76,29,149,0.14); transition: background .3s ease, transform .3s ease; }
@@ -727,7 +741,7 @@ export default function WordLadderPage() {
         .wl-keys button.wide { max-width: 54px; flex-grow: 1.5; background: #ede4ff; color: var(--brand); font-size: 20px; }
         .wl-keys button:disabled { opacity: 0.4; cursor: default; }
         .wl-keys button.glow { background: var(--brand); color: #fff; animation: wlNudge .7s ease-in-out infinite; }
-        .wl-skip { align-self: center; margin-top: 2px; padding: 6px 12px calc(env(safe-area-inset-bottom, 0px) + 6px); border: none; background: none; font-size: 12.5px; font-weight: 700; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
+        .wl-skip { align-self: center; min-height: 44px; margin-top: 2px; padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 10px); border: none; background: none; font-size: 13px; font-weight: 700; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
         .wl-skip:disabled { opacity: 0.3; }
 
         .wl-done { text-align: center; justify-content: center; gap: 12px; }
@@ -744,7 +758,7 @@ export default function WordLadderPage() {
         .wl-done li i.g { color: #15803d; } .wl-done li i.y { color: #b45309; }
         .wl-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-        @media (max-height: 700px) { .wl-tile { width: 48px; height: 48px; font-size: 23px; } .wl-row.start .wl-tile, .wl-row.rung .wl-tile, .wl-row.ghost .wl-tile { width: 36px; height: 36px; font-size: 16px; border-radius: 10px; } .wl-row.target .wl-tile { width: 40px; height: 40px; font-size: 18px; } .wl-keys button { height: 42px; } .wl-rails { gap: 6px; padding: 6px 24px; } .wl-stats span { padding: 4px; } .wl-hero { padding: 14px 16px; } }
+        @media (max-height: 700px) { .wl-tile { width: 48px; height: 48px; font-size: 23px; } .wl-row.start .wl-tile, .wl-row.rung .wl-tile, .wl-row.ghost .wl-tile { width: 36px; height: 36px; font-size: 16px; border-radius: 10px; } .wl-row.target .wl-tile { width: 40px; height: 40px; font-size: 18px; } .wl-keys button { height: 44px; } .wl-rails { gap: 6px; padding: 6px 24px; } .wl-stats span { padding: 4px; } .wl-hero { padding: 14px 16px; } }
         @media (min-width: 900px) { .wl main { max-width: 520px; } .wl-keys button { max-width: 46px; } }
         @media (prefers-reduced-motion: reduce) { .wl * { animation: none !important; transition: none !important; } }
       `}</style>

@@ -265,24 +265,37 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
     join(code: unknown, name: unknown, account?: unknown): Seat | Fail {
       const room = find(code);
       if (!room) return fail('no_room', 404);
-      if (room.status !== 'waiting') return fail('started', 409);
-      if (room.stake && room.stake.state === 'ready') room.stake.state = 'collecting'; // a newcomer has not signed yet
       const t = now(); const base = cleanName(name);
       const acct = cleanAccount(account);
-      // Reconnect/reclaim: if this non-host account went away (disconnected/refreshed), reclaim that seat
+
+      // Rejoin / reclaim seat: if a player accidentally left (p.left) or
+      // disconnected (gone), let them reclaim their existing seat even after
+      // the round has started — preserving their score, progress, and permit.
+      // Signed-in players match by wallet across any seat (including host);
+      // guests match by exact name only on unauthenticated seats.
+      let reclaimIdx = -1;
       if (acct) {
-        const awayIdx = room.players.findIndex((p, i) => i > 0 && !p.left && (p.account === acct || p.wallet === acct) && gone(room, i, t));
-        if (awayIdx > 0) {
-          const p = room.players[awayIdx]!;
-          p.name = base; // update name (e.g. from "Player" to real username)
-          p.seen = t;
-          p.left = false;
-          p.account = acct;
-          p.token = hex(16);
-          room.touched = t;
-          return { code: room.code, token: p.token, seat: awayIdx, game: room.game };
-        }
+        reclaimIdx = room.players.findIndex(
+          (p, i) => (p.account === acct || p.wallet === acct) && (p.left || gone(room, i, t)),
+        );
+      } else {
+        reclaimIdx = room.players.findIndex(
+          (p, i) => !p.account && !p.wallet && p.name.toLowerCase() === base.toLowerCase() && (p.left || gone(room, i, t)),
+        );
       }
+      if (reclaimIdx >= 0) {
+        const p = room.players[reclaimIdx]!;
+        if (room.status === 'waiting') p.name = base; // refresh name in lobby (e.g. "Player" -> username)
+        p.seen = t;
+        p.left = false;
+        if (acct && !p.account) p.account = acct;
+        p.token = hex(16);
+        room.touched = t;
+        return { code: room.code, token: p.token, seat: reclaimIdx, game: room.game };
+      }
+
+      if (room.status !== 'waiting') return fail('started', 409);
+      if (room.stake && room.stake.state === 'ready') room.stake.state = 'collecting'; // a newcomer has not signed yet
       // If room is full, prune any non-host seats that have gone away (seen > 30s ago)
       if (room.players.filter((p) => !p.left).length >= MAX_PLAYERS) {
         const ghostIdx = room.players.findIndex((p, i) => i > 0 && !p.left && gone(room, i, t));

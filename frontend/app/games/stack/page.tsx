@@ -276,7 +276,16 @@ export default function StackTowerPage() {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (Ctx) audioCtxRef.current = new Ctx();
     }
+    if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
+      audioCtxRef.current.resume().catch(() => {});
+    }
     return audioCtxRef.current;
+  }, []);
+  useEffect(() => {
+    return () => {
+      audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+    };
   }, []);
   const blip = useCallback((freq: number, dur = 0.08, gain = 0.15, type: OscillatorType = "triangle") => {
     const ctx = getAudioCtx();
@@ -299,7 +308,8 @@ export default function StackTowerPage() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const mobile = window.matchMedia?.("(pointer: coarse)").matches;
+      const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2);
       const rect = canvas.getBoundingClientRect();
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
@@ -971,16 +981,21 @@ export default function StackTowerPage() {
         if (m.dir === 1 && m.x + m.w > w + 4) m.dir = -1;
         if (m.dir === -1 && m.x < -4) m.dir = 1;
       }
-      // Camera ease
-      camYRef.current += (camTargetRef.current - camYRef.current) * CAM_FOLLOW;
-      // Shards
-      for (const s of shardsRef.current) {
-        s.vy += SHARD_GRAVITY;
-        s.x += s.vx; s.y += s.vy; s.rot += s.vr;
+      const step = dt * 60;
+      // Camera ease (frame-rate-independent across 30Hz/60Hz/120Hz displays)
+      camYRef.current += (camTargetRef.current - camYRef.current) * (1 - Math.pow(1 - CAM_FOLLOW, step));
+      // Shards (frame-rate-independent + skip allocation when empty)
+      if (shardsRef.current.length > 0) {
+        for (const s of shardsRef.current) {
+          s.vy += SHARD_GRAVITY * step;
+          s.x += s.vx * step; s.y += s.vy * step; s.rot += s.vr * step;
+        }
+        shardsRef.current = shardsRef.current.filter(s => s.y < h + camYRef.current + 200);
       }
-      shardsRef.current = shardsRef.current.filter(s => s.y < h + camYRef.current + 200);
-      // Sparkles
-      sparklesRef.current = sparklesRef.current.filter(s => wall - s.born < s.life);
+      // Sparkles (skip allocation when empty)
+      if (sparklesRef.current.length > 0) {
+        sparklesRef.current = sparklesRef.current.filter(s => wall - s.born < s.life);
+      }
 
       draw(ctx, wall);
       rafRef.current = requestAnimationFrame(tick);
@@ -1074,11 +1089,8 @@ export default function StackTowerPage() {
       ctx.strokeStyle = passed ? "rgba(74,222,128,0.9)" : "rgba(251,191,36,0.9)";
       ctx.lineWidth = 2;
       ctx.setLineDash([10, 7]);
-      ctx.shadowColor = passed ? "#4ade80" : "#fbbf24";
-      ctx.shadowBlur = 10;
       ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(w, ly); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.shadowBlur = 0;
       ctx.font = '900 11px ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif';
       ctx.fillStyle = passed ? "#86efac" : "#fde68a";
       ctx.textBaseline = "bottom";

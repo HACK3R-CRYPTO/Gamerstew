@@ -127,7 +127,7 @@ const GAMES = [
       // Rainbow hue spectrum (cyan → pink) kept on purpose against the
       // warm amber bg: the cool blocks pop hard off the orange backdrop,
       // which makes the tower the visual hero of the card.
-      <svg viewBox="0 0 100 100" width="100%" height="100%" style={{ filter: "drop-shadow(0 6px 16px rgba(0,0,0,0.7))" }}>
+      <svg viewBox="0 0 100 100" width="100%" height="100%">
         {[
           { y: 76, x: 22, w: 56, hue: 195 },
           { y: 60, x: 26, w: 50, hue: 215 },
@@ -172,7 +172,7 @@ const GAMES = [
     title: "Word Ladder",
     subtitle: "Change one letter · reach the word",
     art: (
-      <svg viewBox="0 0 100 100" width="100%" height="100%" style={{ filter: "drop-shadow(0 6px 16px rgba(0,0,0,0.7))" }}>
+      <svg viewBox="0 0 100 100" width="100%" height="100%">
         {/* glow halo */}
         <circle cx="50" cy="34" r="26" fill="rgba(251,191,36,0.22)" />
         {/* bulb */}
@@ -242,10 +242,11 @@ function GuestBanner({ onConnect, needsSetup }: { onConnect: () => void; needsSe
         </span>
       </div>
       <button onClick={onConnect} style={{
-        flexShrink: 0, padding: "6px 12px", borderRadius: 999, cursor: "pointer",
+        flexShrink: 0, minHeight: 44, padding: "0 16px", borderRadius: 999, cursor: "pointer",
         background: needsSetup ? "#b45309" : T.accent, border: "none",
-        color: needsSetup ? "#231005" : "#fff", fontFamily: T.body, fontSize: 10.5, fontWeight: 800, letterSpacing: "0.06em",
-        boxShadow: needsSetup ? "0 4px 12px -3px rgba(251,191,36,0.7)" : `0 4px 12px -3px ${T.accent}aa`,
+        color: "#fff", fontFamily: T.body, fontSize: 11, fontWeight: 800, letterSpacing: "0.06em",
+        boxShadow: needsSetup ? "0 4px 12px -3px rgba(180,83,9,0.55)" : `0 4px 12px -3px ${T.accent}aa`,
+        WebkitTapHighlightColor: "transparent",
       }}>{needsSetup ? "FINISH SETUP" : "SIGN IN"}</button>
     </div>
   );
@@ -261,17 +262,18 @@ function Card3D({ game, hero, wide, onClick }: { game: typeof GAMES_3D[number]; 
       aria-label={`Play ${game.title}`}
       style={{
         position: "relative", display: "flex", flexDirection: "column", justifyContent: "flex-end",
-        width: "100%", aspectRatio: wide ? "16 / 10" : hero ? "4 / 4.5" : "4 / 3.9",
+        width: "100%", aspectRatio: wide ? "16 / 10" : hero ? "4 / 3.7" : "4 / 3.35",
         padding: 0, border: "none", borderRadius: 24, overflow: "hidden", textAlign: "left", cursor: "pointer",
         color: "#fff", background: "#0b0c12", isolation: "isolate",
-        boxShadow: `0 28px 56px -30px rgba(0,0,0,0.95), 0 30px 70px -45px ${game.accent}`,
+        WebkitTapHighlightColor: "transparent", touchAction: "manipulation",
+        boxShadow: `0 24px 48px -28px rgba(0,0,0,0.95), 0 26px 60px -42px ${game.accent}`,
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={game.cover} alt="" loading={hero ? "eager" : "lazy"} decoding="async" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: wide ? "100%" : "64%", objectFit: "cover", objectPosition: game.focus, zIndex: 0 }} />
       <span style={{ position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none", background: wide ? "linear-gradient(rgba(5,6,10,0.4) 0%, rgba(5,6,10,0) 22%, rgba(5,6,10,0) 40%, rgba(5,6,10,0.85) 70%, rgba(5,6,10,0.97) 100%)" : "linear-gradient(rgba(5,6,10,0.35) 0%, rgba(5,6,10,0) 16%, rgba(5,6,10,0) 40%, rgba(11,12,18,0.9) 60%, #0b0c12 66%)" }} />
-      <span style={{ position: "absolute", inset: 0, zIndex: 4, pointerEvents: "none", borderRadius: 24, boxShadow: "inset 0 0 0 1px rgba(76,29,149,0.1), inset 0 1px rgba(76,29,149,0.14)" }} />
-      <span style={{ position: "absolute", top: 14, left: 14, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 7, height: 26, padding: "0 11px", borderRadius: 999, fontFamily: T.body, fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", color: game.badge === "NEW" ? "#ffd56b" : "rgba(255,255,255,0.92)", background: "rgba(10,11,16,0.5)", border: `1px solid ${game.badge === "NEW" ? "rgba(255,213,107,0.45)" : "rgba(76,29,149,0.16)"}`, backdropFilter: "blur(14px) saturate(1.4)", WebkitBackdropFilter: "blur(14px) saturate(1.4)" }}>
+      <span style={{ position: "absolute", inset: 0, zIndex: 4, pointerEvents: "none", borderRadius: 24, boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.22)" }} />
+      <span style={{ position: "absolute", top: 14, left: 14, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 7, height: 26, padding: "0 11px", borderRadius: 999, fontFamily: T.body, fontSize: 10.5, fontWeight: 700, letterSpacing: "0.14em", color: game.badge === "NEW" ? "#ffd56b" : "rgba(255,255,255,0.92)", background: "rgba(10,11,16,0.78)", border: `1px solid ${game.badge === "NEW" ? "rgba(255,213,107,0.45)" : "rgba(76,29,149,0.22)"}` }}>
         <i style={{ width: 6, height: 6, borderRadius: "50%", background: game.accent, boxShadow: `0 0 10px ${game.accent}` }} />
         {game.badge}
       </span>
@@ -280,7 +282,7 @@ function Card3D({ game, hero, wide, onClick }: { game: typeof GAMES_3D[number]; 
         <b style={{ fontFamily: T.display, fontWeight: 700, lineHeight: 1, letterSpacing: "-0.02em", fontSize: hero ? "clamp(32px, 9vw, 46px)" : "clamp(26px, 7vw, 34px)", textShadow: "0 2px 24px rgba(0,0,0,0.55)" }}>{game.title}</b>
         <small style={{ fontFamily: T.body, fontSize: 13.5, fontWeight: 500, lineHeight: 1.42, color: "rgba(255,255,255,0.74)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", maxWidth: 480 }}>{game.blurb}</small>
       </span>
-      <span style={{ position: "relative", zIndex: 3, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, margin: "14px 10px 10px", padding: "7px 7px 7px 14px", borderRadius: 17, background: "rgba(76,29,149,0.08)", border: "1px solid rgba(76,29,149,0.12)", backdropFilter: "blur(20px) saturate(1.5)", WebkitBackdropFilter: "blur(20px) saturate(1.5)" }}>
+      <span style={{ position: "relative", zIndex: 3, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, margin: "14px 10px 10px", padding: "7px 7px 7px 14px", borderRadius: 17, background: "rgba(15,12,32,0.78)", border: "1px solid rgba(255,255,255,0.12)" }}>
         <span style={{ fontFamily: T.body, fontSize: 12.5, fontWeight: 600, color: "rgba(255,255,255,0.82)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Free to play · no download</span>
         <span style={{ flex: "none", display: "flex", alignItems: "center", gap: 3, height: 40, padding: "0 16px 0 20px", borderRadius: 12, background: "#fff", color: "#0a0b10", fontFamily: T.display, fontSize: 15, boxShadow: "0 8px 20px -8px rgba(0,0,0,0.6)" }}>
           Play
@@ -321,9 +323,9 @@ function Card2D({ game, onClick }: { game: typeof GAMES[number]; onClick: () => 
         <img src={g.cover} alt="" loading="lazy" decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: g.focus }} />
         <span style={{ position: "absolute", inset: 0, pointerEvents: "none", background: "linear-gradient(rgba(5,6,10,0.3) 0%, rgba(5,6,10,0) 26%, rgba(5,6,10,0) 62%, #0b0c12 100%)" }} />
       </span>
-      <span style={{ position: "absolute", inset: 0, zIndex: 4, pointerEvents: "none", borderRadius: 20, boxShadow: "inset 0 0 0 1px rgba(76,29,149,0.1), inset 0 1px rgba(76,29,149,0.14)" }} />
+      <span style={{ position: "absolute", inset: 0, zIndex: 4, pointerEvents: "none", borderRadius: 20, boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.22)" }} />
       {g.isNew && (
-        <span style={{ position: "absolute", top: 10, left: 10, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 6, height: 22, padding: "0 9px", borderRadius: 999, fontFamily: T.body, fontSize: 9.5, fontWeight: 700, letterSpacing: "0.14em", color: "#ffd56b", background: "rgba(10,11,16,0.55)", border: "1px solid rgba(255,213,107,0.45)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)" }}>
+        <span style={{ position: "absolute", top: 10, left: 10, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 6, height: 22, padding: "0 9px", borderRadius: 999, fontFamily: T.body, fontSize: 9.5, fontWeight: 700, letterSpacing: "0.14em", color: "#ffd56b", background: "rgba(10,11,16,0.8)", border: "1px solid rgba(255,213,107,0.45)" }}>
           <i style={{ width: 5, height: 5, borderRadius: "50%", background: g.glow, boxShadow: `0 0 8px ${g.glow}` }} />
           NEW
         </span>
@@ -332,7 +334,7 @@ function Card2D({ game, onClick }: { game: typeof GAMES[number]; onClick: () => 
         <b style={{ fontFamily: T.display, fontWeight: 700, fontSize: 17, lineHeight: 1.1, letterSpacing: "-0.01em" }}>{g.title}</b>
         <small style={{ fontFamily: T.body, fontSize: 11.5, fontWeight: 500, lineHeight: 1.35, color: "rgba(255,255,255,0.68)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", minHeight: 31 }}>{g.subtitle}</small>
       </span>
-      <span style={{ position: "relative", zIndex: 3, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "10px 8px 8px", padding: "5px 5px 5px 11px", borderRadius: 13, background: "rgba(76,29,149,0.08)", border: "1px solid rgba(76,29,149,0.12)" }}>
+      <span style={{ position: "relative", zIndex: 3, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "10px 8px 8px", padding: "5px 5px 5px 11px", borderRadius: 13, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)" }}>
         <span style={{ fontFamily: T.body, fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,0.78)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Free</span>
         <span style={{ flex: "none", display: "flex", alignItems: "center", gap: 2, height: 30, padding: "0 10px 0 13px", borderRadius: 9, background: "#fff", color: "#0a0b10", fontFamily: T.display, fontSize: 13 }}>
           Play

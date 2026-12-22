@@ -6,16 +6,13 @@
 // a hard fps cap driven by a manual render loop).
 
 import { quality } from "./quality";
-import { Suspense, useEffect } from "react";
+import { lazy, memo, Suspense, useEffect, useRef } from "react";
 import { useThree, useStore } from "@react-three/fiber";
 import {
   OrbitControls,
   Environment,
   Lightformer,
-  AdaptiveDpr,
-  PerformanceMonitor,
 } from "@react-three/drei";
-import { EffectComposer, Bloom, Vignette, HueSaturation, BrightnessContrast } from "@react-three/postprocessing";
 import Lights from "./Lights";
 import Batch from "./Batch";
 import Street from "./Street";
@@ -24,8 +21,12 @@ import LoopRoads from "./LoopRoads";
 import StreetProps from "./StreetProps";
 import Danfo from "./Danfo";
 import Keke from "./Keke";
-import FreeRoam from "./FreeRoam";
 import Cars from "./Cars";
+
+// Lazy-load FreeRoam (@react-three/rapier WASM) and desktop-only PostFX
+// (@react-three/postprocessing) so mobile gameplay never downloads either.
+const FreeRoam = lazy(() => import("./FreeRoam"));
+const PostFX = lazy(() => import("./PostFX"));
 import Traffic from "./Traffic";
 import DriveableKeke from "./DriveableKeke";
 import Pickups from "./Pickups";
@@ -69,70 +70,52 @@ import { setObstaclesActive } from "./obstacles";
 // too much is not tried again, so the picture never flips back and forth. The first seconds are ignored: loading the street stutters on
 // any phone. So a strong phone stays crisp and a weak one stays smooth, without
 // anyone choosing a setting.
-function FrameGovernor({ fps, running, maxDpr, minDpr, climb }: { fps: number; running: boolean; maxDpr: number; minDpr: number; climb: boolean }) {
+function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDecline }: { fps: number; running: boolean; maxDpr: number; minDpr: number; climb: boolean; isMobile: boolean; onDecline: () => void }) {
   const advance = useThree((s) => s.advance);
   const setDpr = useThree((s) => s.setDpr);
+  const onDeclineRef = useRef(onDecline);
+  onDeclineRef.current = onDecline;
   useEffect(() => {
     if (!running) return;
     let raf = 0;
     let last = 0;
-    // a little under the true interval: screens tick at 16.6 ms, and waiting for a
-    // full 16.67 skipped every other tick and halved a 60 fps target to 30
-    let rate = fps; // the frame target: it starts at the tier's guess and is adjusted like the sharpness
+    let rate = fps;
     let interval = 1000 / rate - 3;
     let ticks = 0, tickMs = 0, lastTick = 0, tried60 = false, windows = 0;
-    // The tier is a first guess from what the phone says about itself, and phones
-    // say little. So the guess is only where it STARTS: a phone that proves quick
-    // is taken up a step at a time to the sharpest worth drawing (2, or the
-    // screen's own limit), and one that proves slow is taken down. This is what
-    // makes an unknown phone come out right.
-    const top = climb ? Math.min(2, window.devicePixelRatio || 1) : Math.min(maxDpr, window.devicePixelRatio || 1); // a level the player chose is the ceiling
+    const maxClimb = isMobile ? 1.5 : 1.75;
+    const top = climb ? Math.min(maxClimb, window.devicePixelRatio || 1) : Math.min(maxDpr, window.devicePixelRatio || 1);
     const cap = Math.min(maxDpr, top); const floor = Math.min(minDpr, cap);
     let dpr = cap; let frames = 0; let since = 0; let slow = 0; let quick = 0; let tooMuch = Infinity; let born = 0;
     setDpr(dpr);
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      // how often the screen itself ticks, drawn or not: at a 30 target every other tick is
-      // skipped, and ticks that still arrive on time say the phone has room for more
       if (lastTick && t - lastTick < 500) { ticks++; tickMs += t - lastTick; }
       lastTick = t;
       if (t - last >= interval) {
         const gap = last ? t - last : 0;
         last = t;
         if (!born) born = t;
-        if (gap > 0 && gap < 500 && t - born > 5000) { // a long gap is a hidden tab or a load, not a slow phone
+        if (gap > 0 && gap < 500 && t - born > 5000) {
           frames++; since += gap;
           if (since >= 2000) {
             const got = (frames * 1000) / since; frames = 0; since = 0;
             const tick = ticks ? tickMs / ticks : 0; ticks = 0; tickMs = 0;
             if (process.env.NODE_ENV !== "production") (window as unknown as { __gov?: unknown }).__gov = { got: Math.round(got), rate, dpr, tick: Math.round(tick) };
-            // After twenty seconds of play it has found its level: keep it for the next visit,
-            // and tell the dashboard once what this device is and how it ran.
             windows++;
             if (windows === 10) { if (climb) rememberSettled(dpr, rate); track("device_profile", { ...deviceFacts(), game: "UP NEPA 3D", settled_dpr: dpr, settled_fps: rate, got_fps: Math.round(got) }); }
             slow = got < rate * 0.72 ? slow + 1 : 0; quick = got > rate * 0.93 ? quick + 1 : 0;
-            if (slow >= 2 && dpr > floor) { tooMuch = dpr; dpr = Math.max(floor, dpr - 0.25); setDpr(dpr); slow = 0; quick = 0; }
-            // As soft as it goes and still short of 60: a steady 30 looks and feels better
-            // than a 60 that stutters. This is the phone that pasted the link into Chrome,
-            // has plenty of memory and cores on paper, and a slow graphics chip.
-            else if (slow >= 2 && rate > 30) { rate = 30; interval = 1000 / rate - 3; slow = 0; quick = 0; tried60 = true; }
-            // six easy seconds: try one step sharper, unless that step already proved too much
+            if (slow >= 2 && dpr > floor) { tooMuch = dpr; dpr = Math.max(floor, dpr - 0.25); setDpr(dpr); onDeclineRef.current(); slow = 0; quick = 0; }
+            else if (slow >= 2 && rate > 30) { rate = 30; interval = 1000 / rate - 3; onDeclineRef.current(); slow = 0; quick = 0; tried60 = true; }
             else if (quick >= 3 && dpr + 0.25 <= top && dpr + 0.25 < tooMuch) { dpr += 0.25; setDpr(dpr); quick = 0; }
-            // already as sharp as is worth drawing, held to 30, and the screen still ticks on
-            // time with every other frame skipped: this phone can do 60. Tried once only.
             else if (climb && quick >= 3 && rate < 60 && !tried60 && tick > 0 && tick < 19) { rate = 60; interval = 1000 / rate - 3; quick = 0; tried60 = true; }
           }
         }
-        // In frameloop="never", R3F derives the per-frame delta as
-        // (timestamp - clock.elapsedTime) and expects SECONDS. The rAF timestamp
-        // is in MILLISECONDS, so pass seconds — otherwise every useFrame (and
-        // Rapier's physics step) gets a ~60x-too-large delta and motion breaks.
         advance(t / 1000);
       }
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [advance, fps, running, maxDpr, minDpr, climb, setDpr]);
+  }, [advance, fps, running, maxDpr, minDpr, climb, isMobile, setDpr]);
   return null;
 }
 
@@ -147,7 +130,7 @@ function DevStoreHook() {
   return null;
 }
 
-export default function Scene({
+const Scene = memo(function Scene({
   isMobile,
   running,
 }: {
@@ -166,18 +149,21 @@ export default function Scene({
     return () => setObstaclesActive(true);
   }, [mode]);
 
+  const q = quality();
+
   return (
     <>
-      <FrameGovernor fps={quality().fps} running={running} maxDpr={quality().dpr} minDpr={quality().minDpr} climb={quality().climb} />
+      <FrameGovernor
+        fps={q.fps}
+        running={running}
+        maxDpr={q.dpr}
+        minDpr={q.minDpr}
+        climb={q.climb}
+        isMobile={isMobile}
+        onDecline={() => setLowPerf(true)}
+      />
       {process.env.NODE_ENV !== "production" && <DevStoreHook />}
       {process.env.NODE_ENV !== "production" && <PerfProbe />}
-
-      {/* Degrade-only perf governor. */}
-      <AdaptiveDpr pixelated={false} />
-      <PerformanceMonitor
-        onDecline={() => setLowPerf(true)}
-        flipflops={3}
-      />
 
       {/* Per-mode brains + interactive objects (no geometry in the directors). */}
       {mode === "intro" && <IntroDirector />}
@@ -207,13 +193,16 @@ export default function Scene({
       )}
 
       {/* Warm reactive light rig. */}
-      <Lights lowPerf={lowPerf} />
+      <Lights lowPerf={lowPerf || isMobile} />
 
-      {/* Subtle, network-free environment for soft specular (computed once). */}
-      <Environment resolution={64} frames={1} background={false}>
-        <Lightformer intensity={1.2} color="#ffd9a0" position={[0, 8, 4]} scale={[12, 12, 1]} />
-        <Lightformer intensity={0.5} color="#ff9e5e" position={[-8, 4, -6]} scale={[8, 8, 1]} />
-      </Environment>
+      {/* Subtle environment specular — desktop only (saves expensive per-pixel
+          PMREM IBL sampling across every standard material on mobile GPUs). */}
+      {!isMobile && !lowPerf && (
+        <Environment resolution={64} frames={1} background={false}>
+          <Lightformer intensity={1.2} color="#ffd9a0" position={[0, 8, 4]} scale={[12, 12, 1]} />
+          <Lightformer intensity={0.5} color="#ff9e5e" position={[-8, 4, -6]} scale={[8, 8, 1]} />
+        </Environment>
+      )}
 
       <Street isMobile={isMobile} />
       {/* Phase 1 map: a side street branching off at the junction (free-roam only). */}
@@ -225,12 +214,12 @@ export default function Scene({
       <Billboard position={[-7.5, 8, -70]} rotation={0.5} />
       <Trees />
       <Batch><GasStation position={[-12.5, 0, -40]} /></Batch>
-      <Batch><StreetClutter /></Batch>
+      {!(q.tier === "low" && mode !== "menu") && <Batch><StreetClutter /></Batch>}
       <StreetProps />
       <Batch><Signboards /></Batch>
       <Generators />
       <Batch><PolesAndWires /></Batch>
-      <LaundryLines />
+      {!(q.tier === "low" && mode !== "menu") && <LaundryLines />}
       {/* Parked roadside vehicles — free-roam ONLY. Both game modes now carry the
           MOVING traffic (Traffic.tsx) in the lanes instead, so parked cars don't
           clutter the road or block the dodge. */}
@@ -275,17 +264,14 @@ export default function Scene({
         target={[0, 1.1, 0]}
       />
 
-      {/* Premium post stack — desktop only (gated off on mobile to protect fps).
-          Threshold bloom so ONLY the glowing bits bloom (device/transformer
-          glows, the restore flare), a warm grade + a vignette to compose the frame. */}
+      {/* Premium post stack — desktop only, lazy-loaded so mobile never downloads it. */}
       {!isMobile && (
-        <EffectComposer multisampling={0} enableNormalPass={false}>
-          <Bloom luminanceThreshold={0.82} luminanceSmoothing={0.15} intensity={0.55} mipmapBlur />
-          <HueSaturation saturation={0.12} />
-          <BrightnessContrast brightness={0.01} contrast={0.12} />
-          <Vignette offset={0.3} darkness={0.5} />
-        </EffectComposer>
+        <Suspense fallback={null}>
+          <PostFX />
+        </Suspense>
       )}
     </>
   );
-}
+});
+
+export default Scene;

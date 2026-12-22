@@ -21,7 +21,8 @@ export default function AutoSharpness({ game }: { game: string }) {
   const st = useRef({ dpr: 0, top: 2, floor: 1, climb: true, frames: 0, ms: 0, slow: 0, quick: 0, tooMuch: Infinity, age: 0, windows: 0 });
   useEffect(() => {
     const q = quality(); const s = st.current; const screen = window.devicePixelRatio || 1;
-    s.climb = q.climb; s.top = q.climb ? Math.min(2, screen) : Math.min(q.dpr, screen);
+    const maxClimb = q.mobile ? 1.5 : 1.75;
+    s.climb = q.climb; s.top = q.climb ? Math.min(maxClimb, screen) : Math.min(q.dpr, screen);
     s.dpr = Math.min(q.dpr, s.top); s.floor = Math.min(q.minDpr, s.dpr);
     setDpr(s.dpr);
   }, [setDpr]);

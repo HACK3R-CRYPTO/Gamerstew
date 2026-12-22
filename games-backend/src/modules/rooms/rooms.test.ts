@@ -355,3 +355,32 @@ test('host can kick a player from the waiting room', () => {
   assert.equal(kickedView.you, -1);
 });
 
+test('a player who leaves by mistake during a live round can rejoin their seat, while strangers stay blocked', async () => {
+  const w = world();
+  const A = '0x' + 'a'.repeat(40);
+  const B = '0x' + 'b'.repeat(40);
+  const host = ok<Seat>(w.svc.create('toy', 'Ada', A));
+  const guest = ok<Seat>(w.svc.join(host.code, 'Bo', B));
+  ok<RoomView>(w.svc.start(host.code, host.token));
+  ok<RoomView>(w.svc.progress(host.code, guest.token, 2));
+
+  // Bo leaves by mistake mid-round
+  w.svc.leave(host.code, guest.token);
+  assert.equal(ok<RoomView>(w.svc.get(host.code, host.token)).players[1]!.away, true);
+
+  // Stranger trying to join a started round is still blocked
+  const stranger = w.svc.join(host.code, 'Sneak', '0x' + 'c'.repeat(40));
+  assert.ok(isFail(stranger) && stranger.error === 'started');
+
+  // Bo rejoins by wallet -> reclaims seat 1 with progress intact and can finish
+  const back = ok<Seat>(w.svc.join(host.code, 'Bo', B));
+  assert.equal(back.seat, 1);
+  assert.notEqual(back.token, guest.token);
+  const v = ok<RoomView>(w.svc.get(host.code, back.token));
+  assert.equal(v.status, 'playing');
+  assert.equal(v.players[1]!.away, false);
+  assert.equal(v.players[1]!.progress, 2);
+  const finished = ok<RoomView>(await w.svc.finish(host.code, back.token, '42'));
+  assert.equal(finished.players[1]!.score, 42);
+});
+
