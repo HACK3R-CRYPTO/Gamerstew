@@ -14,6 +14,7 @@ import { getAddress } from "viem";
 import {
   extractMagicAddress,
   getMagic,
+  getRememberedProvider,
   MAGIC_ENABLED,
   setRememberedProvider,
 } from "@/lib/magic";
@@ -193,8 +194,15 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
           } finally {
             if (!cancelled) setCompletingOAuth(false);
           }
-        } else if (await magic.user.isLoggedIn()) {
-          if (!cancelled) await syncFromMagic();
+        } else if (getRememberedProvider() === "magic") {
+          // Only probe the Magic iframe for returning Magic users, and cap it
+          // at 3.5s so blocked 3rd-party cookies or slow networks never freeze
+          // `useAuth().ready = false` across the app.
+          const loggedIn = await Promise.race<boolean>([
+            magic.user.isLoggedIn().catch(() => false),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3500)),
+          ]);
+          if (loggedIn && !cancelled) await syncFromMagic();
         }
       } catch {
         // Magic iframe unreachable or blocked — treat as signed out.
