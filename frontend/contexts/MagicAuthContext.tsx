@@ -14,6 +14,7 @@ import { getAddress } from "viem";
 import {
   extractMagicAddress,
   getMagic,
+  getRememberedProvider,
   MAGIC_ENABLED,
   setRememberedProvider,
 } from "@/lib/magic";
@@ -38,6 +39,8 @@ export type MagicAuthValue = {
   consumeOAuthNext: () => string | null;
   /** Ensures Magic's wagmi connector is registered and connected before on-chain writes. */
   ensureWagmiConnected: () => Promise<boolean>;
+  /** Opens Magic's isolated secure modal so the user can reveal/copy their EVM private key. */
+  exportWallet: () => Promise<void>;
 };
 
 const MagicAuthContext = createContext<MagicAuthValue>({
@@ -57,6 +60,7 @@ const MagicAuthContext = createContext<MagicAuthValue>({
   getAccessToken: async () => null,
   consumeOAuthNext: () => null,
   ensureWagmiConnected: async () => false,
+  exportWallet: async () => {},
 });
 
 function hasMagicOAuthParams(): boolean {
@@ -190,8 +194,15 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
           } finally {
             if (!cancelled) setCompletingOAuth(false);
           }
-        } else if (await magic.user.isLoggedIn()) {
-          if (!cancelled) await syncFromMagic();
+        } else if (getRememberedProvider() === "magic") {
+          // Only probe the Magic iframe for returning Magic users, and cap it
+          // at 3.5s so blocked 3rd-party cookies or slow networks never freeze
+          // `useAuth().ready = false` across the app.
+          const loggedIn = await Promise.race<boolean>([
+            magic.user.isLoggedIn().catch(() => false),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3500)),
+          ]);
+          if (loggedIn && !cancelled) await syncFromMagic();
         }
       } catch {
         // Magic iframe unreachable or blocked — treat as signed out.
@@ -291,6 +302,12 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const exportWallet = useCallback(async () => {
+    const magic = getMagic();
+    if (!magic || !authenticated) return;
+    await magic.user.revealEVMPrivateKey();
+  }, [authenticated]);
+
   const value = useMemo<MagicAuthValue>(
     () => ({
       ready,
@@ -305,6 +322,7 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
       getAccessToken,
       consumeOAuthNext,
       ensureWagmiConnected: attachWagmi,
+      exportWallet,
     }),
     [
       ready,
@@ -319,6 +337,7 @@ export function MagicAuthProvider({ children }: { children: React.ReactNode }) {
       getAccessToken,
       consumeOAuthNext,
       attachWagmi,
+      exportWallet,
     ],
   );
 

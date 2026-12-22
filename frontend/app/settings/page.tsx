@@ -160,16 +160,22 @@ function fmtG(rawWei?: bigint) {
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { authenticated, logout } = useAuth();
-  // Export the embedded wallet's private key via Privy's secure modal (key
-  // loads in an isolated iframe our app can't read). Players use this to
-  // import their verified address into Valora / MetaMask / Rabby so they can
-  // vote for GameArena on Flow State. MiniPay users skip it — they already
-  // hold a standalone wallet.
+  const { authenticated, logout, provider, isEmbeddedWallet, exportMagicWallet } = useAuth();
+  // Export the embedded wallet's private key via the active provider's secure
+  // modal (Magic's revealEVMPrivateKey iframe or Privy's exportWallet iframe —
+  // our app never sees the key). Players use this to import their address into
+  // Valora / MetaMask / Rabby. MiniPay and direct-wallet users already hold
+  // their own standalone wallet keys.
   const { exportWallet } = useExportWallet();
   const onExportKey = async () => {
     if (!address) return;
-    try { await exportWallet({ address }); } catch { /* user closed modal */ }
+    try {
+      if (provider === "magic") {
+        await exportMagicWallet();
+      } else {
+        await exportWallet({ address });
+      }
+    } catch { /* user closed modal */ }
   };
   const { address } = useAccount();
   // Wagmi's disconnect tears down the connector's wallet link so the
@@ -420,10 +426,9 @@ export default function SettingsPage() {
                   </span>
                 </Row>
               )}
-              {/* Export key · only for embedded-wallet (Privy) players.
-                  MiniPay users already have a standalone wallet so they
-                  never need this. Opens Privy's secure export modal. */}
-              {!isMiniPay && (
+              {/* Export key · for embedded-wallet players (Magic or Privy).
+                  MiniPay and direct-wallet users already hold their own keys. */}
+              {!isMiniPay && isEmbeddedWallet && (
                 <Row
                   icon="🔑"
                   label="Export wallet key"

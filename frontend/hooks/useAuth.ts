@@ -116,6 +116,7 @@ export function useAuth() {
     login: privy.login,
     logout,
     getAccessToken,
+    exportMagicWallet: magic.exportWallet,
     /** The wallet is one the sign-in provider holds the key to (email/Google
      *  via Privy or Magic), as opposed to MetaMask/Rabby or MiniPay. */
     isEmbeddedWallet,

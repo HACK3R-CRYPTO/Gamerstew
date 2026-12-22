@@ -725,14 +725,27 @@ export default function HomePage() {
   // here, and had to find and press Sign in a second time.
   const autoSignInRef = useRef(false);
   useEffect(() => {
-    if (autoSignInRef.current || !ready) return;
+    if (autoSignInRef.current) return;
+    if (typeof window === "undefined") return;
     if (new URLSearchParams(window.location.search).get("signin") !== "1") return;
+    // Open Magic's email sheet immediately without blocking on SDK ready;
+    // only wait for `ready` when falling back directly to Privy or checking an existing session.
+    if (!authenticated && MAGIC_ENABLED) {
+      autoSignInRef.current = true;
+      window.history.replaceState(null, "", window.location.pathname);
+      setShowSignIn(true);
+      return;
+    }
+    if (!ready) return;
     autoSignInRef.current = true;
     window.history.replaceState(null, "", window.location.pathname);
     if (!authenticated) {
-      if (MAGIC_ENABLED) setShowSignIn(true);
-      else login();
-    } else if (walletAddress) setShowOnboarding(true);
+      login();
+    } else if (walletAddress) {
+      setShowOnboarding(true);
+    } else {
+      connectWallet();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, authenticated, walletAddress]);
 

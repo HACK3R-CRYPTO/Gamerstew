@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMagicAuth } from "@/contexts/MagicAuthContext";
 import { type AuthProviderKind } from "@/lib/magic";
 
@@ -18,17 +19,22 @@ export interface SignInSheetProps {
 }
 
 async function lookupProvider(email: string): Promise<AuthProviderKind> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
   try {
     const res = await fetch("/api/auth/which", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email }),
+      signal: controller.signal,
     });
     if (!res.ok) return "privy";
     const data = (await res.json()) as { provider?: string };
     return data.provider === "magic" ? "magic" : "privy";
   } catch {
     return "privy";
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -52,7 +58,7 @@ export default function SignInSheet({
     }
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,7 +99,7 @@ export default function SignInSheet({
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -273,6 +279,7 @@ export default function SignInSheet({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

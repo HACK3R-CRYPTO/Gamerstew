@@ -7,7 +7,10 @@ import { FestiveHeaderLights, SantaCapBadge } from "@/components/DecemberDecor";
 import { petForLevel, restingMood } from "@/lib/pets";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLogin } from "@privy-io/react-auth";
 import { useAuth } from "@/hooks/useAuth";
+import SignInSheet from "@/components/SignInSheet";
+import { MAGIC_ENABLED } from "@/lib/magic";
 import { useAccount, useBalance, useReadContract } from "wagmi";
 import { celo } from "viem/chains";
 import { formatEther } from "viem";
@@ -103,6 +106,24 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
   // open the sheet first. Tap behavior is unchanged (still opens
   // AccountSheet) so the rich top-up flow stays in one place.
   const { status: gasStatus } = useGasStatus();
+  const [signInOpen, setSignInOpen] = useState(false);
+  const { login: privyLogin } = useLogin({
+    onComplete: () => {
+      router.push("/home?ob=1");
+    },
+  });
+  const handleSignInClick = () => {
+    playClick();
+    if (authenticated && address) {
+      router.push("/home?ob=1");
+      return;
+    }
+    if (MAGIC_ENABLED) {
+      setSignInOpen(true);
+      return;
+    }
+    privyLogin();
+  };
   // a stand-in player for LOOKING at the signed-in header while developing (window.__headerAs); never in the real build
   const as0 = useSyncExternalStore(noSubscribe, readHeaderAs, () => null);
   const showGasDot = gasStatus === "warn" || gasStatus === "block" || !!as0?.low;
@@ -483,7 +504,7 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
         ) : embedded ? (
           <span style={{ width: 38, height: 38, flexShrink: 0 }} />
         ) : (
-          <button onClick={() => router.push("/home?signin=1")} style={{
+          <button type="button" onClick={handleSignInClick} style={{
             display: "flex", alignItems: "center", gap: 6,
             padding: "9px 16px", borderRadius: 999, cursor: "pointer", flexShrink: 0,
             background: `linear-gradient(180deg, ${T.accent}, ${T.accent}cc)`,
@@ -507,6 +528,12 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
           copy-address) + quick nav to profile / settings. Address-gated
           internally so guest taps no-op. */}
       <AccountSheet open={accountSheetOpen} onClose={() => setAccountSheetOpen(false)} />
+      <SignInSheet
+        open={signInOpen}
+        onClose={() => setSignInOpen(false)}
+        onPrivyLogin={() => privyLogin()}
+        onMagicSuccess={() => router.push("/home?ob=1")}
+      />
       <FestiveHeaderLights />
     </header>
   );
