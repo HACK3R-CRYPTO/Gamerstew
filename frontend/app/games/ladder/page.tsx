@@ -47,7 +47,7 @@ const SUDDEN_MS = 25_000;
 const RALLY_MS = 10_000;
 type OnlineMode = "ladder-rally" | "ladder" | "ladder-climb" | "ladder-sudden";
 const ONLINE_MODES: { id: OnlineMode; label: string; tag: string; desc: string }[] = [
-  { id: "ladder-rally", label: "Word Rally", tag: "10s turns", desc: "Share 1 word. Change 1 letter before the 10s shot clock hits zero. No repeats. Last player standing wins." },
+  { id: "ladder-rally", label: "Word Rally", tag: "10s turns", desc: "Share 1 word. Change 1 letter on a 10s shot clock. Wrong word: -2s. Last player standing wins." },
   { id: "ladder", label: "5-Ladder Race", tag: "Classic", desc: "Everyone gets the same 5 ladders. Highest score wins." },
   { id: "ladder-climb", label: "3-Min Climb", tag: "Endless", desc: "Same endless ladder deck, 3 minutes on the clock. Highest score before the buzzer wins." },
   { id: "ladder-sudden", label: "Sudden Death", tag: "25s / round", desc: "25 seconds per ladder. Miss or time out and you are knocked out. Deepest survivor wins." },
@@ -146,6 +146,7 @@ export default function WordLadderPage() {
   const [sudden, setSudden] = useState(false);
   const [suddenLeft, setSuddenLeft] = useState(SUDDEN_MS);
   const [rallyLeft, setRallyLeft] = useState(RALLY_MS);
+  const [rallyPen, setRallyPen] = useState(0);
   const rallySyncRef = useRef<{ at: number; leftMs: number; moves: number; word: string; turn: number }>({ at: 0, leftMs: RALLY_MS, moves: -1, word: "", turn: -1 });
   const roomRound = useRef(0);
   const activeRoomMeta = modeMeta(room.view?.game ?? onlineMode);
@@ -440,8 +441,23 @@ export default function WordLadderPage() {
     if (r.turn !== v.you) { say("Wait for your turn"); return; }
     if (r.word[sel] === letter) return;
     const next = r.word.slice(0, sel) + letter + r.word.slice(sel + 1);
-    if (!WORDS.has(next)) { setShake((n) => n + 1); setFlash((n) => n + 1); playLadderWrong(); buzz(45); say(`${next.toUpperCase()} is not a word`); return; }
-    if (r.used.includes(next)) { setShake((n) => n + 1); setFlash((n) => n + 1); playLadderWrong(); buzz(45); say(`${next.toUpperCase()} was already used`); return; }
+    const notWord = !WORDS.has(next);
+    const alreadyUsed = !notWord && r.used.includes(next);
+    if (notWord || alreadyUsed) {
+      setShake((n) => n + 1);
+      setFlash((n) => n + 1);
+      setRallyPen((n) => n + 1);
+      playLadderWrong();
+      buzz(45);
+      say(notWord ? `${next.toUpperCase()} is not a word (-2s)` : `${next.toUpperCase()} was already used (-2s)`);
+      // Deduct 2s locally right away and notify server so penalty is enforced authoritatively
+      const elapsed = Date.now() - rallySyncRef.current.at;
+      const nextRem = Math.max(0, rallySyncRef.current.leftMs - elapsed - 2000);
+      rallySyncRef.current = { ...rallySyncRef.current, at: Date.now(), leftMs: nextRem };
+      setRallyLeft(nextRem);
+      void room.turn(next).finally(() => { if (nextRem <= 0) void room.refresh(); });
+      return;
+    }
     setMsg(null); setFlash(0);
     void room.turn(next);
   }, [room, sel, buzz]);
@@ -612,7 +628,7 @@ export default function WordLadderPage() {
             </div>
 
             <div className={`wl-clock wl-rclock${rallyLeft <= 3_000 ? " low" : ""}`} role="timer" aria-label={`${(rallyLeft / 1000).toFixed(1)} seconds left`}>
-              <span>Shot clock</span>
+              <span>Shot clock{rallyPen > 0 && <em key={rallyPen} className="wl-rpen">-2s</em>}</span>
               <i><u style={{ width: `${pct}%` }} /></i>
               <strong style={{ fontFamily: DISPLAY }}>{(rallyLeft / 1000).toFixed(1)}s</strong>
             </div>
@@ -840,6 +856,8 @@ export default function WordLadderPage() {
         .wl-room span.turn .wl-rtag { color: var(--brand); }
         .wl-rally { justify-content: space-between; }
         .wl-rclock { padding-left: 0; padding-right: 0; }
+        .wl-rpen { margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #be123c; color: #fff; font-style: normal; font-size: 11px; font-weight: 900; animation: wlPen 1.1s ease-out forwards; }
+        @keyframes wlPen { 0% { opacity: 1; transform: scale(1.15); } 75% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: translateY(-4px); } }
         .wl-rbanner { text-align: center; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,0.85); border: 1.5px solid var(--line); font-size: 14px; font-weight: 800; color: var(--dim); }
         .wl-rbanner.go { background: #6d28d9; border-color: #4c1d95; color: #fff; box-shadow: 0 4px 0 #4c1d95; }
         .wl-rbanner.out { background: #fff1f2; border-color: #fda4af; color: #be123c; }

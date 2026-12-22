@@ -474,8 +474,18 @@ export function createRoomService(games: Record<string, GameRules>, opts: { now?
       const w = String(wordRaw ?? '').trim().toLowerCase();
       if (w.length !== r.word.length || !/^[a-z]+$/.test(w)) return fail('bad_run', 422, 'Enter a 4-letter word');
       if (!oneLetterDiff(r.word, w)) return fail('bad_run', 422, 'Change exactly one letter');
-      if (!isLadderWord(w)) return fail('bad_run', 422, `"${w.toUpperCase()}" is not a word`);
-      if (r.used.includes(w)) return fail('bad_run', 422, `"${w.toUpperCase()}" was already used`);
+      if (!isLadderWord(w)) {
+        r.turnDeadline = Math.max(t, r.turnDeadline - 2000);
+        tickRally(room, t);
+        touch(room, seat);
+        return fail('bad_run', 422, `"${w.toUpperCase()}" is not a word (-2s)`);
+      }
+      if (r.used.includes(w)) {
+        r.turnDeadline = Math.max(t, r.turnDeadline - 2000);
+        tickRally(room, t);
+        touch(room, seat);
+        return fail('bad_run', 422, `"${w.toUpperCase()}" was already used (-2s)`);
+      }
       r.word = w;
       r.used.push(w);
       r.moves += 1;
