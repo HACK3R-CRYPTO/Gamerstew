@@ -54,6 +54,17 @@ export interface WorldControls {
   shake: number;
   /** when the player last turned the view by hand (ms), so the camera does not fight their thumb */
   lookedAt: number;
+  /** true while the player is actively dragging OrbitControls or LookPad */
+  orbiting: boolean;
+  /** true on mobile gameplay when the dedicated spherical LookPad rig owns the camera */
+  mobileRig: boolean;
+  /** current & target spherical camera angles (radians) for the mobile rig */
+  camYaw: number;
+  camPitch: number;
+  camTargetYaw: number;
+  camTargetPitch: number;
+  /** one-shot request to smoothly recenter camera behind the player */
+  camRecenter: boolean;
   /** Guidance: the active mode writes the world-space position of your NEXT
    *  target (nearest unlit breaker / chargeable device) here, and GuideArrow
    *  points at it. guide.active is false when there's nothing to point at. */
@@ -127,6 +138,13 @@ export const worldControls: WorldControls = {
   actionUp: false,
   shake: 0,
   lookedAt: 0,
+  orbiting: false,
+  mobileRig: false,
+  camYaw: 0,
+  camPitch: 0.42,
+  camTargetYaw: 0,
+  camTargetPitch: 0.42,
+  camRecenter: false,
   guide: { x: 0, z: 0, active: false },
   speedMul: 1,
   playerYaw: 0,
@@ -160,6 +178,15 @@ export function resetWorldControls() {
   worldControls.actionHeld = false;
   worldControls.actionUp = false;
   worldControls.shake = 0;
+  worldControls.lookedAt = 0;
+  worldControls.orbiting = false;
+  worldControls.camYaw = 0;
+  worldControls.camPitch = 0.44;
+  worldControls.camTargetYaw = 0;
+  worldControls.camTargetPitch = 0.44;
+  worldControls.camRecenter = false;
+  worldControls.playerYaw = 0;
+  worldControls.playerSpeed = 0;
   worldControls.guide.active = false;
   worldControls.speedMul = 1;
   worldControls.gesture = false;
@@ -191,10 +218,12 @@ export type CameraMode = "follow" | "manual";
 let camMode: CameraMode | null = null;
 export function cameraMode(): CameraMode {
   if (camMode) return camMode;
-  try { camMode = window.localStorage.getItem("ga_camera") === "manual" ? "manual" : "follow"; } catch { camMode = "follow"; }
+  // Default to "manual" so the camera ALWAYS respects the angle the player rotated to
+  // and never snaps back or fights their thumb. Players can opt into "follow" in Settings/HUD.
+  try { camMode = window.localStorage.getItem("ga_camera") === "follow" ? "follow" : "manual"; } catch { camMode = "manual"; }
   return camMode;
 }
 export function setCameraMode(m: CameraMode) {
   camMode = m;
-  try { if (m === "follow") window.localStorage.removeItem("ga_camera"); else window.localStorage.setItem("ga_camera", m); } catch { /* lasts for this visit only */ }
+  try { if (m === "manual") window.localStorage.removeItem("ga_camera"); else window.localStorage.setItem("ga_camera", m); } catch { /* lasts for this visit only */ }
 }

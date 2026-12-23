@@ -148,6 +148,7 @@ export default function RideKeke({
     // No hard road clamp — the Rapier walls bound the keke, so it can turn off
     // the main road into the side street at the junction.
     worldControls.playerPos.set(t.x, 0, t.z);
+    worldControls.playerYaw = yaw;
 
     updateVisual(dt);
 

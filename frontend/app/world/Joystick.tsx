@@ -57,6 +57,7 @@ export default function Joystick() {
 
   const onDown = useCallback((e: React.PointerEvent) => {
     if (pointerId.current !== null) return; // one thumb owns the stick
+    e.stopPropagation();
     const rect = zoneRef.current?.getBoundingClientRect();
     if (!rect) return;
     // the pad centres on the thumb, kept far enough from the edges to be drawn whole
@@ -76,19 +77,33 @@ export default function Joystick() {
     setFromDelta(e.clientX - originRef.current.x, e.clientY - originRef.current.y);
   }, [setFromDelta]);
 
-  const onUp = useCallback((e: React.PointerEvent) => {
-    if (pointerId.current !== e.pointerId) return;
+  const resetStick = useCallback(() => {
     pointerId.current = null;
     originRef.current = null;
     setKnob({ x: 0, y: 0 });
     setAt(null);
     worldControls.input.x = 0;
     worldControls.input.z = 0;
+  }, []);
+
+  const onUp = useCallback((e: React.PointerEvent) => {
+    if (pointerId.current !== e.pointerId) return;
+    resetStick();
     // a quick tap that never moved is the game's tap, not a step
     if (e.type === "pointerup" && !press.current.far && performance.now() - press.current.t < 300) worldControls.actionTap = true;
-  }, []);
-  // never leave the character running if the page is hidden mid-drag
-  useEffect(() => () => { worldControls.input.x = 0; worldControls.input.z = 0; }, []);
+  }, [resetStick]);
+  // never leave the character running if the page is hidden or loses focus mid-drag
+  useEffect(() => {
+    const onVis = () => { if (document.hidden) resetStick(); };
+    window.addEventListener("blur", resetStick);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("blur", resetStick);
+      document.removeEventListener("visibilitychange", onVis);
+      worldControls.input.x = 0;
+      worldControls.input.z = 0;
+    };
+  }, [resetStick]);
 
   return (
     <div
@@ -97,6 +112,7 @@ export default function Joystick() {
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
+      onLostPointerCapture={resetStick}
       aria-label="Move"
       style={{
         position: "absolute",
