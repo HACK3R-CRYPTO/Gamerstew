@@ -1,208 +1,295 @@
 "use client";
 
-// ─── /impact · The G$ Economy ─────────────────────────────────────────────
-// A judge/investor-facing view of how GoodDollar (G$) flows through the arena:
-// verified humans in, real G$ spent on perks, a share routed to the GoodDollar UBI pool
-// UBI, and a treasury that funds operations. Framed by demo-day "epochs" (a
-// fortnight each) so momentum reads at a glance.
-//
-// Live figures (players / games / UBI) come from the same subgraph aggregate
-// /home uses, so this page can never drift from the rest of the app. Figures
-// that don't live in the subgraph (perk purchases, the Demo Day 1 baseline,
-// the surprise consistency payout) are pinned constants, each traceable to an
-// on-chain event — nothing here is self-reported.
+// ─── /impact · Milestone 1 Public Metrics Panel ──────────────────────────
+// Public, zero-login on-chain metrics dashboard for GoodDollar, Flow State
+// voters, grant reviewers, and players. Powered by GET /api/public-metrics
+// (same SQL RPCs and Celo chain indexers as /admin, strictly aggregate-only,
+// 5-minute cached, zero PII). Every metric carries its written definition and
+// the exact SQL/chain query behind it.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import AppHeader from "@/components/AppHeader";
 import AppBottomNav from "@/components/AppBottomNav";
-import { fetchGlobalStat, type GFlow } from "@/lib/homePreload";
+import { Donut, TimeChart, type Point } from "@/components/admin/charts";
+import { CONTRACT_ADDRESSES } from "@/lib/contracts";
 
-// ─── tokens (mirror the app) ──────────────────────────────────────────────
+// ─── Types ───────────────────────────────────────────────────────────────
+interface SeriesRow {
+  day: string;
+  metric: string;
+  value: number;
+}
+interface RetentionRow {
+  cohort: string;
+  cohortSize: number;
+  weekOffset: number;
+  players: number;
+}
+interface GameRow {
+  game: string;
+  played: number;
+  players: number;
+}
+interface PublicMetrics {
+  updatedAt: string;
+  days: number;
+  from: string;
+  to: string;
+  overview: {
+    historyFrom: string | null;
+    registered: number;
+    playersEver: number;
+    playersScored: number;
+    gamesPlayed: number;
+    dau: number;
+    wau: number;
+    mau: number;
+    markovMatches: number;
+    payoutsG: number;
+    gamepassBlock: number;
+    gamepassSyncedAt: string | null;
+    purchasesBlock: number;
+    purchasesSyncedAt: string | null;
+  };
+  verification: {
+    verified: number;
+    lapsed: number;
+    never: number;
+    blacklisted: number;
+    expiring14d: number;
+    onProbation: number;
+    notCheckedYet: number;
+    verifiedPlayed: number;
+    verifiedNeverPlayed: number;
+    lastChecked: string | null;
+  };
+  money: {
+    period: { purchases: number; buyers: number; spentG: number; keptG: number; ubiG: number; prizesPaidG: number };
+    allTime: { purchases: number; buyers: number; spentG: number; keptG: number; ubiG: number; prizesPaidG: number };
+    readToBlock: number | null;
+    readAt: string | null;
+  };
+  games: GameRow[];
+  retention: RetentionRow[];
+  series: SeriesRow[];
+}
+
+// ─── Constants & Definitions (Milestone 1 Deliverable 2) ──────────────────
+const FLOW_STATE_URL =
+  "https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590";
+const DUNE_URL = "https://dune.com/ogazboiz/gamearena";
+const UBI_POOL_ADDRESS = "0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1";
+const GOODDOLLAR_IDENTITY = "0xC361A6E67822a0EDc17D899227dd9FC50BD62F42";
+
+const RANGES = [
+  { days: 7, label: "7D" },
+  { days: 30, label: "30D" },
+  { days: 90, label: "90D" },
+  { days: 365, label: "1Y" },
+] as const;
+
 const T = {
   bg: "linear-gradient(180deg, #f3eeff 0%, #e6dcff 100%)",
   ink: "#22104f",
-  inkDim: "rgba(34,16,79,0.68)",
-  inkSoft: "rgba(34,16,79,0.66)",
+  inkMuted: "#4c3575", // >= 7:1 on #ffffff
   surface: "#ffffff",
-  hairline: "rgba(76,29,149,0.14)",
-  hairlineHi: "rgba(76,29,149,0.24)",
+  soft: "#f3eeff",
+  line: "#e6dcff",
   accent: "#6d28d9",
-  green: "#047857",
+  green: "#15803d",
   amber: "#b45309",
-  gold: "#b45309",
+  red: "#be123c",
   cyan: "#0e7490",
   display: '"Melon Pop", "Fredoka", system-ui, sans-serif',
   body: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif',
+  mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 };
 
-const KEYFRAMES = `
-@keyframes impact-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
-@keyframes impact-bar  { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes impact-glow { 0%,100% { opacity: 0.45; } 50% { opacity: 0.85; } }
-@keyframes impact-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-.impact-reveal { animation: impact-rise 0.6s cubic-bezier(0.22,1,0.36,1) both; }
-.impact-card { transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
-.impact-card:hover { transform: translateY(-3px); border-color: rgba(76,29,149,0.18); box-shadow: 0 18px 40px -24px rgba(0,0,0,0.9); }
-.impact-barfill { transform-origin: left center; animation: impact-bar 1.1s cubic-bezier(0.22,1,0.36,1) both; }
-@media (prefers-reduced-motion: reduce) {
-  .impact-reveal, .impact-barfill, .impact-glowpulse, .impact-floaty { animation: none !important; }
+interface MetricSpec {
+  id: string;
+  definition: string;
+  formula: string;
+  query: string;
+  verifyUrl: string;
+  verifyLabel: string;
 }
-`;
 
-// ─── pinned baselines · each traceable on-chain ───────────────────────────
-// EPOCH 4 = Demo Day 3 → Demo Day 4. Current epoch momentum runs from the DD3
-// snapshot (frozen from chain at DD3) to live now — and we KEEP the full track
-// (DD1 → DD2 → DD3 → now) on the page so progression across every demo day
-// stays visible for analysis.
-// Demo Day 1 snapshot (Jul 15) — historical track.
-const DD1 = { players: 227, games: 12483, ubi: 385, perkSpendG: 0 };
-// Demo Day 2 snapshot (Jul 28) — historical track.
-const DD2 = { players: 392, games: 14416, ubi: 1217, perkSpendG: 3766 };
-// Demo Day 3 snapshot (Aug 11) — the current-epoch baseline, frozen from the
-// subgraph on the day. Includes Epoch 3's one-time 10,000 G$ habitat unlock
-// (Aug 6) — baked into the baseline so Epoch-4 deltas are purely organic.
-// Chain state at Demo Day 3 (Aug 11, 2026 15:00 UTC · block 74559642).
-const DD3 = { players: 487, games: 20448, ubi: 13029, perkSpendG: 12722, perkPurchases: 1821 };
-// Demo Day 4 snapshot (Aug 25) — historical track.
-const DD4 = { players: 664, games: 51000, ubi: 21385, perkSpendG: null };
-// Demo Day 5 snapshot (Sep 10) — the previous demo day; current epoch baseline.
-const DD5 = { players: 737, games: 57000, ubi: 21385, perkSpendG: null };
-// "Now" fallback — used only if the live subgraph fetch fails, so the page
-// never renders empty. Live values override these on load.
-const NOW_FALLBACK = { players: DD5.players, games: DD5.games, ubi: DD5.ubi };
-// Perk shop fallbacks (live perkShopStat overrides on load).
-const PERKS = { purchases: DD3.perkPurchases, spendG: DD3.perkSpendG };
-// Surprise loyalty payout to the 5 most consistent players (one-off, kept out
-// of the recurring economy so it doesn't distort the flow figures).
-const CONSISTENCY = { players: 5, poolG: 320000 };
-// Community pool · the recurring games-milestone pool. When the community hits
-// the games target it unlocks and pays every verified contributor their share.
-// Last round: 105,000 G$ to 15 verified players, sent on-chain (verified via
-// the disperse tx on Celo). Not placement-based — everyone who played + verified.
-// Verified on-chain. Community Pool: two weeks (Aug 24-Sep 6) paid together,
-// 366,135 G$ to 28 verified players, tx 0x1b1228...1366a (the matching treasury
-// change leg in that tx is excluded). Live value comes from /api/payouts; this
-// is the fallback if the endpoint is unreachable.
-const COMMUNITY_POOL = { paidG: 366135, players: 28 };
-// Private 5-day skill sprint, top 10, paid in USDC. tx 0xdc43be...c3d84.
-const SPRINT = { usdc: 50, players: 10 };
-// GoodDollar-verified humans · fallback only. The live figure comes from
-// /api/verified-stats, which checks isWhitelisted on-chain for every player —
-// the true verified set, not just GamePass minters. This floor matches the
-// last confirmed on-chain count in case the endpoint is unreachable.
-const VERIFIED_FALLBACK = 278;
-
-function fmtG(n: number): string {
-  const trim = (s: string) => s.replace(/\.0+$|(\.\d*?)0+$/, "$1");
-  if (n >= 1e6) return `${trim((n / 1e6).toFixed(2))}M`;
-  if (n >= 1e3) return `${trim((n / 1e3).toFixed(n >= 1e4 ? 0 : 1))}k`;
-  return String(Math.round(n));
+function getSpecs(days: number, from: string, to: string): Record<string, MetricSpec> {
+  return {
+    active: {
+      id: "active",
+      definition: "Unique wallets that played at least one verified session or recorded an on-chain score on Celo mainnet within the window (1d = DAU, 7d = WAU, 30d = MAU).",
+      formula: "COUNT(DISTINCT wallet) FROM (chain_scores UNION game_sessions) IN window",
+      query: `-- Window: ${from} to ${to} (${days}d) · synced from GamePass & verified sessions
+SELECT
+  COUNT(DISTINCT wallet) FILTER (WHERE at >= NOW() - INTERVAL '1 day')   AS dau,
+  COUNT(DISTINCT wallet) FILTER (WHERE at >= NOW() - INTERVAL '7 days')  AS wau,
+  COUNT(DISTINCT wallet) FILTER (WHERE at >= NOW() - INTERVAL '30 days') AS mau
+FROM (
+  SELECT wallet, at FROM chain_scores
+  UNION ALL
+  SELECT wallet, created_at AS at FROM game_sessions WHERE saved_at IS NOT NULL
+) activity;`,
+      verifyUrl: `https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`,
+      verifyLabel: "GamePass on CeloScan",
+    },
+    wallets: {
+      id: "wallets",
+      definition: "Total unique player wallets holding a minted GamePass NFT on Celo mainnet, plus new GamePass mints in the selected window.",
+      formula: "COUNT(DISTINCT wallet) FROM GamePass Mint events",
+      query: `-- Window: ${from} to ${to} (${days}d)
+SELECT
+  COUNT(*) AS registered_total,
+  COUNT(*) FILTER (WHERE minted_at::date BETWEEN '${from}' AND '${to}') AS registered_new
+FROM chain_mints; -- GamePass (${CONTRACT_ADDRESSES.GAME_PASS})`,
+      verifyUrl: `https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`,
+      verifyLabel: "Verify GamePass",
+    },
+    verified: {
+      id: "verified",
+      definition: "Wallets currently passing GoodDollar Identity.isWhitelisted(wallet) on Celo mainnet, plus wallets whose verification window expired (lapsed).",
+      formula: "isWhitelisted(wallet) = true (Active) vs everVerified = true AND isWhitelisted = false (Lapsed)",
+      query: `-- Swept continuously against GoodDollar Identity (${GOODDOLLAR_IDENTITY})
+SELECT
+  COUNT(*) FILTER (WHERE status = 'verified') AS verified_now,
+  COUNT(*) FILTER (WHERE status = 'lapsed')   AS lapsed,
+  COUNT(*) FILTER (WHERE expires_at <= NOW() + INTERVAL '14 days') AS expiring_14d
+FROM wallet_verification_state;`,
+      verifyUrl: `https://celoscan.io/address/${GOODDOLLAR_IDENTITY}`,
+      verifyLabel: "GoodDollar Identity",
+    },
+    games: {
+      id: "games",
+      definition: "Total skill-game rounds verified by the backend and written on-chain via GamePass.recordScore() on Celo mainnet.",
+      formula: "COUNT(*) FROM GamePass ScoreRecorded events (all skill games)",
+      query: `-- Window: ${from} to ${to} (${days}d)
+SELECT
+  SUM(value) AS games_played_all_time,
+  SUM(value) FILTER (WHERE day BETWEEN '${from}' AND '${to}') AS period_games
+FROM daily_metrics WHERE metric = 'games_played';`,
+      verifyUrl: DUNE_URL,
+      verifyLabel: "Open in Dune",
+    },
+    economy: {
+      id: "economy",
+      definition: "Total G$ spent on PerkShop and HabitatRegistry on-chain. Every purchase splits automatically inside the contract: 80% treasury, 20% to GoodDollar UBI Pool.",
+      formula: "SUM(amount_g) from PerkPurchased & HabitatUnlocked events; UBI = 20% contract split",
+      query: `-- Window: ${from} to ${to} (${days}d)
+SELECT
+  SUM(total_g)    AS spent_g,
+  SUM(ubi_g)      AS ubi_pool_g,   -- 20% routed to ${UBI_POOL_ADDRESS}
+  SUM(treasury_g) AS treasury_g    -- 80% operations
+FROM indexed_purchases; -- PerkShop + HabitatRegistry on Celo`,
+      verifyUrl: `https://celoscan.io/address/${UBI_POOL_ADDRESS}`,
+      verifyLabel: "UBI Pool on CeloScan",
+    },
+    retention: {
+      id: "retention",
+      definition: "Percentage of each weekly new-player cohort that recorded at least one on-chain game in week +1, +2, +3 and beyond.",
+      formula: "cohort_active_in_week_k / cohort_size * 100",
+      query: `SELECT cohort_week, cohort_size, week_offset,
+  ROUND(100.0 * active_players / NULLIF(cohort_size, 0), 1) AS retention_pct
+FROM admin_retention(8); -- 8-week on-chain cohort matrix`,
+      verifyUrl: DUNE_URL,
+      verifyLabel: "Open in Dune",
+    },
+  };
 }
-function fmtInt(n: number): string {
+
+const GAME_LABELS: Record<string, { name: string; color: string }> = {
+  rhythm: { name: "Rhythm Rush", color: "#6d28d9" },
+  simon: { name: "Simon Memory", color: "#0e7490" },
+  stack: { name: "Stack Tower", color: "#b45309" },
+  ladder: { name: "Word Ladder", color: "#15803d" },
+  strike: { name: "Street Strike", color: "#db2777" },
+  nepa3d: { name: "UP NEPA 3D", color: "#4338ca" },
+  "challenge-ai": { name: "Challenge AI", color: "#64748b" },
+};
+
+const CONTRACTS = [
+  { name: "GamePass NFT (Scores & Identity)", address: CONTRACT_ADDRESSES.GAME_PASS },
+  { name: "GoodDollar (G$) Token", address: CONTRACT_ADDRESSES.G_TOKEN },
+  { name: "PerkShop (80/20 UBI Split)", address: CONTRACT_ADDRESSES.PERK_SHOP },
+  { name: "HabitatRegistry (80/20 UBI Split)", address: CONTRACT_ADDRESSES.HABITAT_REGISTRY },
+  { name: "GoodDollar UBI Pool Receiver", address: UBI_POOL_ADDRESS },
+  { name: "GoodDollar Identity Contract", address: GOODDOLLAR_IDENTITY },
+];
+
+// ─── Helpers ─────────────────────────────────────────────────────────────
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+const fmtG = (n: number) => {
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(2).replace(/\.00$/, "")}M`;
+  if (abs >= 10_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
   return Math.round(n).toLocaleString("en-US");
+};
+const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const relTime = (iso: string | null) => {
+  if (!iso) return "syncing";
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  if (mins < 2) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `${hrs}h ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+};
+
+function pivotSeries(rows: SeriesRow[], from: string, to: string): Map<string, Point[]> {
+  const days: string[] = [];
+  const start = Date.parse(from + "T00:00:00Z");
+  const end = Date.parse(to + "T00:00:00Z");
+  if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+    for (let t = start; t <= end && days.length <= 400; t += 86_400_000) {
+      days.push(new Date(t).toISOString().slice(0, 10));
+    }
+  }
+  const byMetric = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    let m = byMetric.get(r.metric);
+    if (!m) { m = new Map(); byMetric.set(r.metric, m); }
+    m.set(r.day, r.value);
+  }
+  const out = new Map<string, Point[]>();
+  for (const [metric, map] of byMetric) {
+    out.set(metric, days.map((day) => ({ day, value: map.get(day) ?? 0 })));
+  }
+  return out;
 }
 
-// ─── count-up ───────────────────────────────────────────────────────────
-// Eases a number from its previous value to the target once the target
-// settles. Respects prefers-reduced-motion (snaps instantly). Because the
-// live subgraph value arrives after the fallback, the tween re-runs toward
-// the real figure — the number visibly "finds" its true value.
-function useCountUp(target: number, duration = 1200): number {
-  const [val, setVal] = useState(0);
-  const fromRef = useRef(0);
-  useEffect(() => {
-    if (typeof window === "undefined") { setVal(target); return; }
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setVal(target); fromRef.current = target; return; }
-    const from = fromRef.current;
-    let raf = 0, start = 0;
-    const tick = (ts: number) => {
-      if (!start) start = ts;
-      const p = Math.min(1, (ts - start) / duration);
-      const eased = 1 - Math.pow(1 - p, 3);
-      const next = from + (target - from) * eased;
-      setVal(next);
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else fromRef.current = target;
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, duration]);
-  return val;
-}
-
-// ─── primitives ───────────────────────────────────────────────────────────
-function Card({ children, style, delay = 0 }: { children: React.ReactNode; style?: React.CSSProperties; delay?: number }) {
+// ─── Reusable Source / Definition Tray ───────────────────────────────────
+function SourceTray({ spec, open }: { spec: MetricSpec; open: boolean }) {
+  const [copied, setCopied] = useState(false);
+  if (!open) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(spec.query);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch { /* ignore */ }
+  };
   return (
-    <div className="impact-card impact-reveal" style={{
-      background: T.surface, border: `1px solid ${T.hairline}`, borderRadius: 18,
-      padding: 18, animationDelay: `${delay}ms`, ...style,
-    }}>{children}</div>
-  );
-}
-
-function Eyebrow({ children, tint }: { children: React.ReactNode; tint?: string }) {
-  return <div style={{ fontFamily: T.body, fontSize: 11, color: tint ?? T.inkSoft, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase" }}>{children}</div>;
-}
-
-function KPI({ label, value, unit, tint, sub, delay }: { label: string; value: string; unit?: string; tint: string; sub: string; delay: number }) {
-  return (
-    <Card delay={delay} style={{ display: "flex", flexDirection: "column", gap: 8, position: "relative", overflow: "hidden" }}>
-      <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 3, background: `linear-gradient(90deg, ${tint}, ${tint}00)` }} />
-      <div className="impact-glowpulse" style={{ position: "absolute", top: -40, right: -30, width: 120, height: 120, borderRadius: "50%", background: tint, filter: "blur(48px)", opacity: 0.18, animation: "impact-glow 5s ease-in-out infinite", pointerEvents: "none" }} />
-      <span style={{ fontFamily: T.body, fontSize: 10, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase" }}>{label}</span>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-        <span style={{ fontFamily: T.display, fontSize: 32, color: T.ink, lineHeight: 1, letterSpacing: "0.01em", fontVariantNumeric: "tabular-nums" }}>{value}</span>
-        {unit && <span style={{ fontFamily: T.display, fontSize: 15, color: tint }}>{unit}</span>}
+    <div className="im-tray" role="region" aria-label="Metric definition and query">
+      <p className="im-tray-def"><b>Definition:</b> {spec.definition}</p>
+      <p className="im-tray-form"><b>Formula:</b> <code>{spec.formula}</code></p>
+      <pre className="im-tray-sql">{spec.query}</pre>
+      <div className="im-tray-foot">
+        <button type="button" onClick={copy} className="im-mini-btn">{copied ? "✓ Query copied" : "Copy SQL"}</button>
+        <a href={spec.verifyUrl} target="_blank" rel="noopener noreferrer" className="im-mini-link">{spec.verifyLabel} ↗</a>
       </div>
-      <span style={{ fontFamily: T.body, fontSize: 11.5, color: T.inkDim, lineHeight: 1.4 }}>{sub}</span>
-    </Card>
-  );
-}
-
-// Full-track momentum row: DD1 → DD2 → DD3 → now, plus this-epoch Δ. The bar
-// keeps the two-tone read — dim = where we stood at the start of THIS epoch
-// (DD3), bright = growth added since. basePct = DD3 / current.
-const MOMENTUM_GRID = "1.2fr repeat(6, 0.46fr) 0.6fr";
-function MomentumRow({ label, cols, delta, tint, basePct }: { label: string; cols: string[]; delta: string; tint: string; basePct: number }) {
-  const clamped = Math.max(0, Math.min(100, basePct));
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: MOMENTUM_GRID, alignItems: "center", gap: 5, padding: "13px 0", borderBottom: `1px solid ${T.hairline}` }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-        <span style={{ fontFamily: T.body, fontSize: 12, color: T.ink, fontWeight: 700 }}>{label}</span>
-        <div className="impact-barfill" style={{ display: "flex", height: 6, borderRadius: 999, background: "rgba(76,29,149,0.05)", overflow: "hidden" }}>
-          <div style={{ width: `${clamped}%`, background: tint, opacity: 0.35 }} />
-          <div style={{ flex: 1, background: tint, boxShadow: `0 0 12px ${tint}99` }} />
-        </div>
-      </div>
-      {cols.map((v, i) => (
-        <span key={i} style={{
-          fontFamily: T.display,
-          fontSize: i === cols.length - 1 ? 15 : 11,
-          color: i === cols.length - 1 ? T.ink : (i >= cols.length - 2 ? T.inkDim : T.inkSoft),
-          textAlign: "right", fontVariantNumeric: "tabular-nums",
-        }}>{v}</span>
-      ))}
-      <span style={{ fontFamily: T.body, fontSize: 10.5, fontWeight: 800, color: tint, textAlign: "right" }}>{delta}</span>
     </div>
   );
 }
 
+// ─── Main Page ───────────────────────────────────────────────────────────
 export default function ImpactPage() {
+  const [days, setDays] = useState<number>(30);
+  const [data, setData] = useState<PublicMetrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [openSource, setOpenSource] = useState<string | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
-  const [live, setLive] = useState<{ players: number; games: number; ubi: number } | null>(null);
-  const [flow, setFlow] = useState<GFlow | null>(null);
-  // GoodDollar-verified count · true humans, not just pass minters. Live from
-  // /api/verified-stats (on-chain isWhitelisted per wallet).
-  const [vstats, setVstats] = useState<{ totalPlayers: number; verifiedPlayers: number } | null>(null);
-  // Live perk economy · real totals from arena_purchases (/api/impact-stats),
-  // replacing the old hardcoded estimate so the figure actually moves.
-  const [perks, setPerks] = useState<{ perkPurchases: number; perkSpendG: number } | null>(null);
-  // Live Arena Cup · $150 in G$ event, its community pot and who's competing.
-  const [cup, setCup] = useState<{ phase: string; pot: { plays: number; agentMatches: number; bonusG: number; humanPlayers: number; agents: number } } | null>(null);
-  // Verified competition payouts to players · live from /api/payouts (a committed,
-  // tx-linked ledger), so the numbers below stop drifting from what actually
-  // went on-chain.
-  const [payouts, setPayouts] = useState<{ rows: Array<{ competition: string; asset: string; amountToPlayers: number | null; usdValue?: number; players: number | null; tx: string | null }>; totals: Record<string, number>; usdValueTotal: number; playerSlotsPaid: number } | null>(null);
 
   useEffect(() => {
     const update = () => setIsDesktop(window.innerWidth >= 900);
@@ -211,353 +298,500 @@ export default function ImpactPage() {
     return () => window.removeEventListener("resize", update);
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    fetchGlobalStat().then((s) => {
-      if (!alive || !s) return;
-      setLive({ players: s.totalPlayers, games: s.totalScores, ubi: s.totalUbiDonatedG });
-      if (s.flow) setFlow(s.flow);
-    });
-    return () => { alive = false; };
+  const load = useCallback(async (d: number, signal?: AbortSignal) => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/public-metrics?days=${d}`, { cache: "no-store", signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as PublicMetrics;
+      setData(json);
+    } catch (e) {
+      if ((e as { name?: string })?.name === "AbortError") return;
+      setErr("Could not reach the live metrics indexer right now. Try refreshing in a moment.");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    let alive = true;
-    fetch("/api/verified-stats")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive && d) setVstats({ totalPlayers: Number(d.totalPlayers) || 0, verifiedPlayers: Number(d.verifiedPlayers) || 0 }); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+    const controller = new AbortController();
+    void load(days, controller.signal);
+    return () => controller.abort();
+  }, [days, load]);
 
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/impact-stats")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive && d && d.perkSpendG != null) setPerks({ perkPurchases: Number(d.perkPurchases) || 0, perkSpendG: Number(d.perkSpendG) || 0 }); })
-      .catch(() => {});
-    fetch("/api/cup")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive && d && d.pot) setCup({ phase: d.phase, pot: d.pot }); })
-      .catch(() => {});
-    fetch("/api/payouts")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive && d && d.totals) setPayouts({ rows: Array.isArray(d.payouts) ? d.payouts : [], totals: d.totals, usdValueTotal: Number(d.usdValueTotal) || 0, playerSlotsPaid: Number(d.playerSlotsPaid) || 0 }); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+  const seriesMap = useMemo(() => {
+    if (!data) return new Map<string, Point[]>();
+    return pivotSeries(data.series, data.from, data.to);
+  }, [data]);
 
-  const players = live?.players ?? NOW_FALLBACK.players;
-  const games = live?.games ?? NOW_FALLBACK.games;
-  const ubi = live?.ubi ?? NOW_FALLBACK.ubi;
-  // True GoodDollar-verified humans. Until the backend endpoint is live it
-  // returns 0 — treat any non-positive value as "no data yet" and show the
-  // confirmed on-chain floor instead of a misleading zero.
-  const verified = vstats && vstats.verifiedPlayers > 0 ? vstats.verifiedPlayers : VERIFIED_FALLBACK;
-  // Live perk figures, falling back to the last known estimate only if the
-  // endpoint is unreachable (so the page never renders blank).
-  // Chain truth first: perkShopStat from the same subgraph fetch as the flow
-  // panel (the /api/impact-stats figure mixes in MARKOV refills, which fund
-  // the prize pool, not the 20/80 split — different economy, wrong tile).
-  const perkSpendG = flow?.perkSpendG ?? perks?.perkSpendG ?? PERKS.spendG;
-  const perkPurchases = flow?.perkPurchases ?? perks?.perkPurchases ?? PERKS.purchases;
+  const sumMetric = (name: string) => (seriesMap.get(name) ?? []).reduce((a, p) => a + p.value, 0);
+  const toggleSource = (id: string) => setOpenSource((cur) => (cur === id ? null : id));
 
-  // Epoch-4 momentum is measured from the Demo Day 3 baseline. Epoch 3's
-  // one-time 10,000 G$ habitat unlock is baked into DD3.ubi, so every delta
-  // below is purely organic — no special-casing needed this epoch.
-  const playersDelta = Math.round(((Math.max(players, DD5.players) - DD5.players) / DD5.players) * 100);
-  const gamesDelta = Math.max(0, games - DD5.games);
-  const ubiDelta = Math.round(((Math.max(ubi, DD5.ubi) - DD5.ubi) / DD5.ubi) * 100);
+  const copyAddress = async (addr: string) => {
+    try {
+      await navigator.clipboard.writeText(addr);
+      setCopiedAddr(addr);
+      setTimeout(() => setCopiedAddr(null), 1500);
+    } catch { /* ignore */ }
+  };
 
-  // Flow split · of every G$ spent on a perk, ~20% routes to the GoodDollar UBI pool
-  // UBI and ~80% goes to the treasury that funds operations.
-  // Shares computed from the live totals, not assumed. Falls back to the
-  // contract constants (20/80) only until the subgraph answers.
-  const ubiShare = flow?.ubiShare ?? 20;
-  const treasuryShare = flow?.treasuryShare ?? 80;
-  const flowInG = flow?.inG ?? perkSpendG;
-  const flowUbiG = flow?.ubiG ?? ubi;
-  const flowTreasuryG = flow?.treasuryG ?? 0;
+  const ov = data?.overview;
+  const vr = data?.verification;
+  const mo = data?.money;
+  const SPECS = useMemo(
+    () => getSpecs(days, data?.from ?? "start", data?.to ?? "today"),
+    [days, data?.from, data?.to],
+  );
+  const checkedWallets = vr ? vr.verified + vr.lapsed + vr.never + vr.blacklisted : 0;
+  const everVerified = vr ? vr.verified + vr.lapsed : 0;
+  const hasSpend = !!mo && mo.allTime.spentG > 0;
+  const ubiSharePct = hasSpend ? Math.round((mo!.allTime.ubiG / mo!.allTime.spentG) * 100) : 20;
+  const activeGames = useMemo(
+    () => (data?.games ?? []).filter((g) => g.played > 0).sort((a, b) => b.played - a.played),
+    [data],
+  );
+  const periodGamesTotal = useMemo(
+    () => activeGames.reduce((acc, g) => acc + g.played, 0),
+    [activeGames],
+  );
 
-  // animated counters
-  const ubiC = useCountUp(ubi);
-  const verifiedC = useCountUp(verified);
-  const gamesC = useCountUp(games);
-  const spendC = useCountUp(perkSpendG);
-  const poolC = useCountUp(CONSISTENCY.poolG);
-  // Live G$ paid to players (Community Pool). USDC payouts (the sprint) are shown
-  // separately since they are a different asset and must not be summed into a G$
-  // figure. Fall back to the verified constant if the ledger is unreachable.
-  // Community pool figure = its OWN ledger row, not the G$ asset total (which now
-  // also includes the loyalty pool). Falls back to the verified constant.
-  const communityRow = payouts?.rows?.find((r) => r.competition.startsWith("Community Pool"));
-  const communityPaidG = communityRow?.amountToPlayers ?? COMMUNITY_POOL.paidG;
-  const sprintUsdc = payouts?.rows?.find((r) => r.asset === "USDC")?.amountToPlayers ?? SPRINT.usdc;
-  // Grand total across every competition, straight from the ledger.
-  const totalG = payouts?.totals?.["G$"] ?? (COMMUNITY_POOL.paidG + CONSISTENCY.poolG);
-  const totalUsd = payouts?.totals?.["USDC"] ?? SPRINT.usdc;
-  const totalSlots = payouts?.playerSlotsPaid ?? (COMMUNITY_POOL.players + CONSISTENCY.players + SPRINT.players);
-  const pendingRows = (payouts?.rows ?? []).filter((r) => !r.tx);
-  const communityC = useCountUp(communityPaidG);
-  const totalGC = useCountUp(totalG);
+  const cohorts = useMemo(() => {
+    if (!data?.retention.length) return [];
+    return [...new Set(data.retention.map((r) => r.cohort))].slice(-6);
+  }, [data]);
+  const cellOf = (cohort: string, off: number) =>
+    data?.retention.find((r) => r.cohort === cohort && r.weekOffset === off);
+  const weekOffsets = isDesktop ? [1, 2, 3, 4, 5, 6] : [1, 2, 3];
 
   return (
-    <div style={{ minHeight: "100vh", width: "100%", background: T.bg, color: T.ink, fontFamily: T.body }}>
-      <style>{KEYFRAMES}</style>
+    <div className="im-root">
       <AppHeader />
 
-      <div style={{ maxWidth: isDesktop ? 1000 : 480, margin: "0 auto", padding: isDesktop ? "16px 32px 130px" : "12px 16px 110px", display: "flex", flexDirection: "column", gap: 16 }}>
-
-        {/* ── header ── */}
-        <div className="impact-reveal">
-          <Eyebrow tint={T.accent}>The G$ Economy · Epoch 6</Eyebrow>
-          <h1 style={{ fontFamily: T.display, fontSize: isDesktop ? 38 : 28, color: T.ink, margin: "6px 0 0", letterSpacing: "-0.01em", lineHeight: 1.04, textWrap: "balance" } as React.CSSProperties}>
-            Where real G$ moves in the arena
-          </h1>
-          <p style={{ fontFamily: T.body, fontSize: 13.5, color: T.inkDim, margin: "8px 0 0", lineHeight: 1.5, maxWidth: 620 }}>
-            Every prize goes to a GoodDollar-verified human. Every game is a Celo transaction. Perks are spent in real G$, a share routes to the GoodDollar UBI pool, and the treasury funds operations — all on-chain, none of it self-reported.
-          </p>
-        </div>
-
-        {/* ── HERO · flagship UBI number ── */}
-        <Card delay={60} style={{
-          position: "relative", overflow: "hidden", padding: isDesktop ? "28px 30px" : "22px 20px",
-          display: "flex", flexDirection: isDesktop ? "row" : "column", gap: isDesktop ? 28 : 18,
-          alignItems: isDesktop ? "center" : "flex-start",
-          background: `radial-gradient(120% 140% at 100% 0%, ${T.accent}2e 0%, transparent 55%), ${T.surface}`,
-          borderColor: `${T.accent}3a`,
-        }}>
-          <div className="impact-glowpulse" style={{ position: "absolute", bottom: -70, left: -40, width: 220, height: 220, borderRadius: "50%", background: T.accent, filter: "blur(70px)", opacity: 0.22, animation: "impact-glow 6s ease-in-out infinite", pointerEvents: "none" }} />
-          <div style={{ position: "relative", flex: 1 }}>
-            <Eyebrow tint={T.accent}>Total routed to UBI</Eyebrow>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 8 }}>
-              <span style={{ fontFamily: T.display, fontSize: isDesktop ? 72 : 52, color: T.ink, lineHeight: 0.92, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums", textShadow: `0 0 40px ${T.accent}55` }}>{fmtG(ubiC)}</span>
-              <span style={{ fontFamily: T.display, fontSize: isDesktop ? 30 : 24, color: T.accent }}>G$</span>
-            </div>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 12, padding: "5px 12px", borderRadius: 999, background: `${T.accent}1f`, border: `1px solid ${T.accent}55` }}>
-              <span style={{ fontFamily: T.display, fontSize: 13, color: T.accent }}>EPOCH 6</span>
-              <span style={{ fontFamily: T.body, fontSize: 11.5, color: T.inkDim, fontWeight: 600 }}>Demo Day 5 → Demo Day 6</span>
-            </div>
-            <p style={{ fontFamily: T.body, fontSize: 12.5, color: T.inkDim, margin: "12px 0 0", lineHeight: 1.5, maxWidth: 440 }}>
-              Cumulative GoodDollar in the UBI pool — funded by play, not by us. Epoch-6 growth is measured from the Demo Day 5 snapshot, all organic.
-            </p>
-          </div>
-          {/* inline supporting stats */}
-          <div style={{ position: "relative", display: "flex", flexDirection: isDesktop ? "column" : "row", gap: isDesktop ? 14 : 20, flexShrink: 0 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 3, borderLeft: isDesktop ? `2px solid ${T.green}` : "none", paddingLeft: isDesktop ? 12 : 0 }}>
-              <span style={{ fontFamily: T.display, fontSize: 26, color: T.ink, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{fmtInt(verifiedC)}</span>
-              <span style={{ fontFamily: T.body, fontSize: 9.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase" }}>Verified humans</span>
-              <span style={{ fontFamily: T.body, fontSize: 10, color: T.inkSoft }}>of {fmtInt(players)} players</span>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 3, borderLeft: isDesktop ? `2px solid ${T.cyan}` : "none", paddingLeft: isDesktop ? 12 : 0 }}>
-              <span style={{ fontFamily: T.display, fontSize: 26, color: T.ink, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{fmtG(gamesC)}</span>
-              <span style={{ fontFamily: T.body, fontSize: 9.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase" }}>Games on-chain</span>
+      <main className="im-main">
+        {/* Header · Stripe/Linear live status bar */}
+        <section className="im-head">
+          <div>
+            <h1 style={{ fontFamily: T.display }}>Impact &amp; On-Chain Metrics</h1>
+            <div className="im-live">
+              <span className="im-dot" aria-hidden="true" />
+              <span>
+                Celo Mainnet
+                {ov?.gamepassBlock ? ` · Block #${fmt(ov.gamepassBlock)}` : ""}
+                {data?.updatedAt ? ` · Synced ${relTime(data.updatedAt)}` : ""}
+              </span>
             </div>
           </div>
-        </Card>
-
-        {/* ── KPI supporting row ── */}
-        <div style={{ display: "grid", gridTemplateColumns: isDesktop ? "repeat(3, 1fr)" : "1fr", gap: 12 }}>
-          <KPI delay={120} label="Perk spend" value={fmtG(spendC)} unit="G$" tint={T.amber} sub={`${fmtInt(perkPurchases)} purchases · real G$ spent in-app`} />
-          <KPI delay={160} label="Bots that won a prize" value="0" tint={T.green} sub="GoodDollar verification gates every payout" />
-          <KPI delay={200} label="Gas paid by players" value="0" tint={T.cyan} sub="Fully gasless · we sponsor every write" />
-        </div>
-
-        {/* ── epoch momentum ── */}
-        <Card delay={240}>
-          <Eyebrow>Momentum · Demo Day 1 → 6</Eyebrow>
-          <div style={{ marginTop: 4, marginBottom: 10 }}>
-            <span style={{ fontFamily: T.display, fontSize: 21, color: T.ink }}>The full track</span>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: MOMENTUM_GRID, gap: 5, paddingBottom: 6 }}>
-            {["Metric", "DD1", "DD2", "DD3", "DD4", "DD5", "DD6", "Δ ep6"].map((h, i) => (
-              <span key={h} style={{ fontFamily: T.body, fontSize: 9, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase", textAlign: i === 0 ? "left" : "right" }}>{h}</span>
+          <div className="im-ranges" role="group" aria-label="Time window">
+            {RANGES.map((r) => (
+              <button
+                key={r.days}
+                type="button"
+                className={days === r.days ? "on" : ""}
+                onClick={() => setDays(r.days)}
+                aria-pressed={days === r.days}
+              >
+                {r.label}
+              </button>
             ))}
           </div>
-          <MomentumRow label="Players" cols={[fmtInt(DD1.players), fmtInt(DD2.players), fmtInt(DD3.players), fmtInt(DD4.players), fmtInt(DD5.players), fmtInt(Math.max(players, DD5.players))]} delta={`+${playersDelta}%`} tint={T.green} basePct={(DD5.players / Math.max(players, DD5.players)) * 100} />
-          <MomentumRow label="Games on-chain" cols={[fmtG(DD1.games), fmtG(DD2.games), fmtG(DD3.games), fmtG(DD4.games), fmtG(DD5.games), fmtG(Math.max(games, DD5.games))]} delta={`+${fmtInt(gamesDelta)}`} tint={T.cyan} basePct={(DD5.games / Math.max(games, DD5.games)) * 100} />
-          <MomentumRow label="Perk spend" cols={["—", fmtG(DD2.perkSpendG), fmtG(DD3.perkSpendG), "—", "—", fmtG(Math.max(perkSpendG, DD3.perkSpendG))]} delta={`+${Math.round(((Math.max(perkSpendG, DD3.perkSpendG) - DD3.perkSpendG) / DD3.perkSpendG) * 100)}%`} tint={T.amber} basePct={(DD3.perkSpendG / Math.max(perkSpendG, DD3.perkSpendG)) * 100} />
-          <MomentumRow label="G$ to UBI" cols={[fmtG(DD1.ubi), fmtG(DD2.ubi), fmtG(DD3.ubi), fmtG(DD4.ubi), fmtG(DD5.ubi), fmtG(Math.max(ubi, DD5.ubi))]} delta={`+${ubiDelta}%`} tint={T.accent} basePct={(DD5.ubi / Math.max(ubi, DD5.ubi)) * 100} />
-          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-            <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontFamily: T.body, fontSize: 11.5, color: T.inkSoft }}>
-              <span style={{ width: 10, height: 6, borderRadius: 2, background: T.accent, opacity: 0.35 }} /> baseline (DD5)
-              <span style={{ width: 10, height: 6, borderRadius: 2, background: T.accent, marginLeft: 8 }} /> growth this epoch
-            </span>
-          </div>
-        </Card>
+        </section>
 
-        {/* ── flow diagram ── */}
-        <Card delay={300}>
-          <Eyebrow>How G$ flows</Eyebrow>
-          <div style={{ marginTop: 4, marginBottom: 14 }}>
-            <span style={{ fontFamily: T.display, fontSize: 21, color: T.ink }}>In → through → out</span>
-          </div>
+        {/* 5-Second Proof Strip */}
+        <nav className="im-proof" aria-label="Independent verification links">
+          <a href={DUNE_URL} target="_blank" rel="noopener noreferrer">Dune Live SQL ↗</a>
+          <a href={`https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`} target="_blank" rel="noopener noreferrer">CeloScan GamePass ↗</a>
+          <a href={FLOW_STATE_URL} target="_blank" rel="noopener noreferrer">Flow State Council ↗</a>
+          <a href={`/api/public-metrics?days=${days}`} target="_blank" rel="noopener noreferrer">Public JSON API ↗</a>
+        </nav>
 
-          <div style={{ display: "grid", gridTemplateColumns: isDesktop ? "1fr auto 1fr" : "1fr", gap: 14, alignItems: "stretch" }}>
-            {/* IN */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 16, borderRadius: 16, background: `linear-gradient(160deg, ${T.amber}18, transparent)`, border: `1px solid ${T.amber}3a` }}>
-              <span style={{ fontFamily: T.body, fontSize: 10, color: T.amber, fontWeight: 800, letterSpacing: "0.12em" }}>IN · PLAYER SPEND</span>
-              <span style={{ fontFamily: T.display, fontSize: 28, color: T.ink, fontVariantNumeric: "tabular-nums" }}>{fmtG(flowInG)} <span style={{ fontSize: 16, color: T.amber }}>G$</span></span>
-              <span style={{ fontFamily: T.body, fontSize: 12, color: T.inkDim, lineHeight: 1.4 }}>
-                {flow
-                  ? <>Perks {fmtG(flow.perkSpendG)} G$ · {fmtInt(flow.perkPurchases)} buys<br />Habitats {fmtG(flow.habitatSpendG)} G$ · {fmtInt(flow.habitatUnlocks)} unlocks</>
-                  : <>Continues, revives &amp; cosmetics · {fmtInt(perkPurchases)} purchases</>}
-              </span>
-            </div>
-
-            {/* SPLIT */}
-            <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 6, padding: isDesktop ? "0 4px" : "4px 0" }}>
-              <span className="impact-floaty" style={{ fontFamily: T.display, fontSize: 26, color: T.accent, animation: "impact-float 3s ease-in-out infinite" }}>{isDesktop ? "→" : "↓"}</span>
-              <span style={{ fontFamily: T.body, fontSize: 9.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.1em", textAlign: "center" }}>SPLIT ON<br />EVERY TX</span>
-            </div>
-
-            {/* OUT */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 16, borderRadius: 16, background: `linear-gradient(160deg, ${T.accent}20, transparent)`, border: `1px solid ${T.accent}4a` }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                  <span style={{ fontFamily: T.body, fontSize: 10, color: T.accent, fontWeight: 800, letterSpacing: "0.12em" }}>GOODDOLLAR UBI POOL</span>
-                  <span style={{ fontFamily: T.display, fontSize: 20, color: T.ink }}>~{ubiShare}%</span>
-                </div>
-                <div className="impact-barfill" style={{ height: 7, borderRadius: 999, background: "rgba(76,29,149,0.05)", overflow: "hidden" }}>
-                  <div style={{ height: "100%", width: `${ubiShare}%`, background: T.accent, borderRadius: 999, boxShadow: `0 0 12px ${T.accent}` }} />
-                </div>
-                <span style={{ fontFamily: T.body, fontSize: 11.5, color: T.inkDim }}>{fmtG(flowUbiG)} G$ routed to date</span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 16, borderRadius: 16, background: `linear-gradient(160deg, ${T.green}16, transparent)`, border: `1px solid ${T.green}3a` }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                  <span style={{ fontFamily: T.body, fontSize: 10, color: T.green, fontWeight: 800, letterSpacing: "0.12em" }}>TREASURY</span>
-                  <span style={{ fontFamily: T.display, fontSize: 20, color: T.ink }}>~{treasuryShare}%</span>
-                </div>
-                <div className="impact-barfill" style={{ height: 7, borderRadius: 999, background: "rgba(76,29,149,0.05)", overflow: "hidden" }}>
-                  <div style={{ height: "100%", width: `${treasuryShare}%`, background: T.green, borderRadius: 999, boxShadow: `0 0 12px ${T.green}` }} />
-                </div>
-                <span style={{ fontFamily: T.body, fontSize: 11.5, color: T.inkDim }}>{flowTreasuryG > 0 ? `${fmtG(flowTreasuryG)} G$ to date · funds prizes & operations` : "Funds prizes & operations"}</span>
-              </div>
-            </div>
+        {err && (
+          <div className="im-err" role="alert">
+            <span>{err}</span>
+            <button type="button" onClick={() => void load(days)}>Retry</button>
           </div>
-          <div style={{ marginTop: 14, fontFamily: T.body, fontSize: 11, color: T.inkSoft, lineHeight: 1.5 }}>
-            The 20/80 split is our current routing while we formalize the share with the GoodDollar team. Every unit is on a Celo transaction — auditable end to end.
-          </div>
-        </Card>
-
-        {/* ── consistency payout ── */}
-        <Card delay={360} style={{
-          display: "flex", flexDirection: isDesktop ? "row" : "column", gap: 16,
-          alignItems: isDesktop ? "center" : "flex-start", position: "relative", overflow: "hidden",
-          background: `radial-gradient(120% 140% at 0% 100%, ${T.amber}22 0%, transparent 55%), ${T.surface}`,
-          borderColor: `${T.amber}33`,
-        }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
-            <Eyebrow tint={T.amber}>Loyalty · surprise payout</Eyebrow>
-            <span style={{ fontFamily: T.display, fontSize: 21, color: T.ink }}>Our {CONSISTENCY.players} most consistent players got paid</span>
-            <span style={{ fontFamily: T.body, fontSize: 12.5, color: T.inkDim, lineHeight: 1.5, maxWidth: 520 }}>
-              A one-off {fmtG(CONSISTENCY.poolG)} G$ pool to the players who kept showing up — noticing loyalty publicly brought them back, and their friends with them. Kept separate from the recurring economy above.
-            </span>
-          </div>
-          <div style={{ textAlign: isDesktop ? "right" : "left", flexShrink: 0 }}>
-            <div style={{ fontFamily: T.display, fontSize: 46, color: T.amber, lineHeight: 1, fontVariantNumeric: "tabular-nums", textShadow: `0 0 34px ${T.amber}55` }}>{fmtG(poolC)}</div>
-            <div style={{ fontFamily: T.body, fontSize: 10.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.12em" }}>G$ TO LOYAL PLAYERS</div>
-          </div>
-        </Card>
-
-        {/* ── all competition payouts · grand total from the ledger ── */}
-        <Card delay={370} style={{
-          display: "flex", flexDirection: isDesktop ? "row" : "column", gap: 16,
-          alignItems: isDesktop ? "center" : "flex-start", position: "relative", overflow: "hidden",
-          background: `radial-gradient(120% 140% at 100% 0%, ${T.gold}1f 0%, transparent 55%), ${T.surface}`,
-          borderColor: `${T.gold}33`,
-        }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
-            <Eyebrow tint={T.gold}>All competition payouts · to date</Eyebrow>
-            <span style={{ fontFamily: T.display, fontSize: 21, color: T.ink }}>Every competition, paid to verified players</span>
-            <span style={{ fontFamily: T.body, fontSize: 12.5, color: T.inkDim, lineHeight: 1.5, maxWidth: 520 }}>
-              Across the community pools, the loyalty pool, the private skill sprint and the
-              Arena Cup, {fmtG(totalG)} G$ and ${totalUsd} in USDC have gone to verified
-              players&apos; wallets. Every settled payout is on-chain; the recurring rounds link
-              their transaction below.
-            </span>
-            {pendingRows.length > 0 && (
-              <span style={{ fontFamily: T.body, fontSize: 11, color: T.inkSoft, lineHeight: 1.5, maxWidth: 520 }}>
-                On-chain, tx link being added: {pendingRows.map((r) => r.competition).join(", ")}.
-              </span>
-            )}
-          </div>
-          <div style={{ textAlign: isDesktop ? "right" : "left", flexShrink: 0 }}>
-            <div style={{ fontFamily: T.display, fontSize: 46, color: T.gold, lineHeight: 1, fontVariantNumeric: "tabular-nums", textShadow: `0 0 34px ${T.gold}55` }}>{fmtG(totalGC)}</div>
-            <div style={{ fontFamily: T.body, fontSize: 10.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.12em" }}>G$ + ${totalUsd} USDC TO PLAYERS</div>
-          </div>
-        </Card>
-
-        {/* ── community pool payout ── */}
-        <Card delay={375} style={{
-          display: "flex", flexDirection: isDesktop ? "row" : "column", gap: 16,
-          alignItems: isDesktop ? "center" : "flex-start", position: "relative", overflow: "hidden",
-          background: `radial-gradient(120% 140% at 0% 100%, ${T.green}22 0%, transparent 55%), ${T.surface}`,
-          borderColor: `${T.green}33`,
-        }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
-            <Eyebrow tint={T.green}>Community pool · paid out</Eyebrow>
-            <span style={{ fontFamily: T.display, fontSize: 21, color: T.ink }}>The whole community played, the whole community got paid</span>
-            <span style={{ fontFamily: T.body, fontSize: 12.5, color: T.inkDim, lineHeight: 1.5, maxWidth: 520 }}>
-              A shared pool that unlocks when the community hits its games target. The last round paid {fmtG(communityPaidG)} G$ straight to {COMMUNITY_POOL.players} verified players&apos; wallets — no placement, no gatekeeping, everyone who showed up and verified got a share. On top of that, a private 5-day skill sprint paid ${sprintUsdc} in USDC to its top {SPRINT.players}.
-            </span>
-            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 2 }}>
-              <a href="https://celoscan.io/tx/0x1b1228211e85efaec57278b5b66dae7e383cf649df1782f43d616a4c86e1366a" target="_blank" rel="noopener noreferrer" style={{ fontFamily: T.body, fontSize: 11, fontWeight: 800, color: T.green, textDecoration: "none", letterSpacing: "0.04em" }}>Community pool tx ↗</a>
-              <a href="https://celoscan.io/tx/0xdc43bef25b7e96a2c8685de052bddbfd9adbd4e374f384d0dbdaf2c4ef9c3d84" target="_blank" rel="noopener noreferrer" style={{ fontFamily: T.body, fontSize: 11, fontWeight: 800, color: T.green, textDecoration: "none", letterSpacing: "0.04em" }}>Sprint tx ↗</a>
-            </div>
-          </div>
-          <div style={{ textAlign: isDesktop ? "right" : "left", flexShrink: 0 }}>
-            <div style={{ fontFamily: T.display, fontSize: 46, color: T.green, lineHeight: 1, fontVariantNumeric: "tabular-nums", textShadow: `0 0 34px ${T.green}55` }}>{fmtG(communityC)}</div>
-            <div style={{ fontFamily: T.body, fontSize: 10.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.12em" }}>G$ TO VERIFIED PLAYERS</div>
-          </div>
-        </Card>
-
-        {/* ── Arena Cup · live OR just-finished event impact ── */}
-        {cup && (cup.phase === "live" || cup.phase === "ended") && (
-          <Card delay={390} style={{
-            display: "flex", flexDirection: "column", gap: 14, position: "relative", overflow: "hidden",
-            background: `radial-gradient(130% 150% at 100% 0%, ${T.gold}22 0%, transparent 55%), ${T.surface}`,
-            borderColor: `${T.gold}33`,
-          }}>
-            <div style={{ display: "flex", flexDirection: isDesktop ? "row" : "column", gap: 16, alignItems: isDesktop ? "center" : "flex-start" }}>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
-                <Eyebrow tint={T.gold}>Arena Cup · {cup.phase === "ended" ? "paid out" : "live now"}</Eyebrow>
-                <span style={{ fontFamily: T.display, fontSize: 21, color: T.ink }}>$150 in G$ {cup.phase === "ended" ? "paid to the winners" : "to players and their AIs"}</span>
-                <span style={{ fontFamily: T.body, fontSize: 12.5, color: T.inkDim, lineHeight: 1.5, maxWidth: 520 }}>
-                  {cup.phase === "ended"
-                    ? "Settled and paid on-chain: $100 to the top verified players, $50 to the AI agents they built to fight MARKOV — the first time player-made agents earned real G$. Skill and consistency decided it, not grinding. Supported by GoodAgents."
-                    : "A two-week event routing $150 in G$ to the top verified players and, for the first time, to the AI agents they deploy to fight MARKOV. Skill decides it, not grinding. Supported by GoodAgents."}
-                </span>
-              </div>
-              <div style={{ textAlign: isDesktop ? "right" : "left", flexShrink: 0 }}>
-                <div style={{ fontFamily: T.display, fontSize: 46, color: T.gold, lineHeight: 1, fontVariantNumeric: "tabular-nums", textShadow: `0 0 34px ${T.gold}55` }}>$150</div>
-                <div style={{ fontFamily: T.body, fontSize: 10.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.12em" }}>{cup.phase === "ended" ? "IN G$ PAID OUT" : "IN G$ ON THE LINE"}</div>
-              </div>
-            </div>
-            {/* live participation strip */}
-            <div style={{ display: "grid", gridTemplateColumns: isDesktop ? "repeat(4, 1fr)" : "repeat(2, 1fr)", gap: 10, paddingTop: 12, borderTop: `1px solid ${T.hairline}` }}>
-              {[
-                { v: fmtInt(cup.pot.humanPlayers), l: "PLAYERS" },
-                { v: fmtInt(cup.pot.agents), l: "AI AGENTS" },
-                { v: fmtInt(cup.pot.plays), l: "GAMES PLAYED" },
-                { v: `${fmtG(cup.pot.bonusG)} G$`, l: "COMMUNITY BONUS" },
-              ].map((s) => (
-                <div key={s.l} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span style={{ fontFamily: T.display, fontSize: 20, color: T.ink, fontVariantNumeric: "tabular-nums" }}>{s.v}</span>
-                  <span style={{ fontFamily: T.body, fontSize: 9.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.1em" }}>{s.l}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
         )}
 
-        {/* ── footer note ── */}
-        <div className="impact-reveal" style={{ fontFamily: T.body, fontSize: 11, color: T.inkSoft, textAlign: "center", lineHeight: 1.5, animationDelay: "420ms" }}>
-          Live figures read from the GameArena subgraph and in-app purchase records on Celo. Baseline &amp; loyalty figures pinned to their on-chain events.
-        </div>
-      </div>
+        {/* Tier 1 · 5-Card KPI Bento */}
+        <section className="im-bento" aria-label="Key metrics">
+          {/* 1. Active Players */}
+          <article className="im-card">
+            <div className="im-card-top">
+              <span className="im-k">ACTIVE PLAYERS</span>
+              <button type="button" className="im-src" aria-expanded={openSource === "active"} onClick={() => toggleSource("active")}>ⓘ Source</button>
+            </div>
+            <div className="im-val">{loading && !ov ? "—" : fmt(ov?.dau ?? 0)} <small>DAU</small></div>
+            <div className="im-sub-row">
+              <span><b>{loading && !ov ? "—" : fmt(ov?.wau ?? 0)}</b> WAU (7d)</span>
+              <span><b>{loading && !ov ? "—" : fmt(ov?.mau ?? 0)}</b> MAU (30d)</span>
+            </div>
+            <SourceTray spec={SPECS.active} open={openSource === "active"} />
+          </article>
+
+          {/* 2. Wallets */}
+          <article className="im-card">
+            <div className="im-card-top">
+              <span className="im-k">WALLETS</span>
+              <button type="button" className="im-src" aria-expanded={openSource === "wallets"} onClick={() => toggleSource("wallets")}>ⓘ Source</button>
+            </div>
+            <div className="im-val">{loading && !ov ? "—" : fmt(ov?.registered ?? 0)}</div>
+            <div className="im-sub-row">
+              <span className="im-pill good">+{fmt(sumMetric("registered_new"))} minted ({days}d)</span>
+              <span>{ov?.playersScored ? `${fmt(ov.playersScored)} scored` : "on-chain"}</span>
+            </div>
+            <SourceTray spec={SPECS.wallets} open={openSource === "wallets"} />
+          </article>
+
+          {/* 3. Verified Humans + Lapses */}
+          <article className="im-card">
+            <div className="im-card-top">
+              <span className="im-k">VERIFIED HUMANS</span>
+              <button type="button" className="im-src" aria-expanded={openSource === "verified"} onClick={() => toggleSource("verified")}>ⓘ Source</button>
+            </div>
+            <div className="im-val" style={{ color: T.green }}>{loading && !vr ? "—" : fmt(vr?.verified ?? 0)}</div>
+            <div className="im-sub-row">
+              <span className="im-pill warn">{fmt(vr?.lapsed ?? 0)} lapsed</span>
+              <span>{vr?.expiring14d ? `${fmt(vr.expiring14d)} expiring ≤14d` : checkedWallets ? `${Math.round(((vr?.verified ?? 0) / checkedWallets) * 100)}% of checked` : "GoodDollar"}</span>
+            </div>
+            <SourceTray spec={SPECS.verified} open={openSource === "verified"} />
+          </article>
+
+          {/* 4. On-Chain Games */}
+          <article className="im-card">
+            <div className="im-card-top">
+              <span className="im-k">ON-CHAIN GAMES</span>
+              <button type="button" className="im-src" aria-expanded={openSource === "games"} onClick={() => toggleSource("games")}>ⓘ Source</button>
+            </div>
+            <div className="im-val">{loading && !ov ? "—" : fmt(ov?.gamesPlayed ?? 0)}</div>
+            <div className="im-sub-row">
+              <span className="im-pill brand">+{fmt(sumMetric("games_played"))} in {days}d</span>
+              <span>Celo verified</span>
+            </div>
+            <SourceTray spec={SPECS.games} open={openSource === "games"} />
+          </article>
+
+          {/* 5. G$ Spent & 20% UBI Pool */}
+          <article className="im-card im-card-wide">
+            <div className="im-card-top">
+              <span className="im-k">G$ SPENT &amp; 20% UBI POOL</span>
+              <button type="button" className="im-src" aria-expanded={openSource === "economy"} onClick={() => toggleSource("economy")}>ⓘ Source</button>
+            </div>
+            <div className="im-val">
+              {loading && !mo ? "—" : fmtG(mo?.allTime.spentG ?? 0)} <small>G$ spent</small>
+            </div>
+            <div className="im-sub-row">
+              <span className="im-pill ubi">
+                {fmtG(mo?.allTime.ubiG ?? 0)} G$ to UBI Pool ({hasSpend ? `${ubiSharePct}%` : "20% split"})
+              </span>
+              {mo && mo.period.spentG > 0 && <span><b>+{fmtG(mo.period.spentG)} G$</b> in {days}d</span>}
+              <span><b>{fmtG(mo?.allTime.prizesPaidG ?? 0)} G$</b> paid to players</span>
+            </div>
+            <SourceTray spec={SPECS.economy} open={openSource === "economy"} />
+          </article>
+        </section>
+
+        {/* Tier 2 · Interactive SVG Trend Charts */}
+        <section className="im-charts" aria-label="Trend charts">
+          <article className="im-card">
+            <div className="im-card-top">
+              <div>
+                <h2 style={{ fontFamily: T.display }}>Active &amp; New Players</h2>
+                <p className="im-desc">Daily wallets recording an on-chain score vs newly registered GamePass wallets.</p>
+              </div>
+              <button type="button" className="im-src" aria-expanded={openSource === "chart-active"} onClick={() => toggleSource("chart-active")}>ⓘ Source</button>
+            </div>
+            <SourceTray spec={SPECS.active} open={openSource === "chart-active"} />
+            <TimeChart
+              height={230}
+              mode="last"
+              series={[
+                { name: "Active players", color: T.cyan, points: seriesMap.get("active_players") ?? [] },
+                { name: "New GamePass wallets", color: T.green, points: seriesMap.get("registered_new") ?? [] },
+              ]}
+            />
+          </article>
+
+          <article className="im-card">
+            <div className="im-card-top">
+              <div>
+                <h2 style={{ fontFamily: T.display }}>Registered &amp; Verified Wallets</h2>
+                <p className="im-desc">Cumulative GamePass wallets vs currently verified GoodDollar humans. Live lapses ({fmt(vr?.lapsed ?? 0)}) are shown in the KPI and breakdown below.</p>
+              </div>
+              <button type="button" className="im-src" aria-expanded={openSource === "chart-ver"} onClick={() => toggleSource("chart-ver")}>ⓘ Source</button>
+            </div>
+            <SourceTray spec={SPECS.verified} open={openSource === "chart-ver"} />
+            <TimeChart
+              height={230}
+              mode="last"
+              series={[
+                { name: "Registered wallets", color: T.accent, points: seriesMap.get("registered_total") ?? [] },
+                { name: "Verified humans", color: T.green, points: seriesMap.get("verified_total") ?? [] },
+              ]}
+            />
+          </article>
+
+          <article className="im-card">
+            <div className="im-card-top">
+              <div>
+                <h2 style={{ fontFamily: T.display }}>On-Chain Games per Day</h2>
+                <p className="im-desc">Verified runs recorded via GamePass.recordScore() on Celo mainnet.</p>
+              </div>
+              <button type="button" className="im-src" aria-expanded={openSource === "chart-games"} onClick={() => toggleSource("chart-games")}>ⓘ Source</button>
+            </div>
+            <SourceTray spec={SPECS.games} open={openSource === "chart-games"} />
+            <TimeChart
+              height={230}
+              kind="bar"
+              series={[{ name: "Games played", color: T.accent, points: seriesMap.get("games_played") ?? [] }]}
+            />
+          </article>
+
+          <article className="im-card">
+            <div className="im-card-top">
+              <div>
+                <h2 style={{ fontFamily: T.display }}>G$ Spent &amp; 20% UBI Flow</h2>
+                <p className="im-desc">On-chain G$ spend across PerkShop and HabitatRegistry, with 20% routed automatically to UBI.</p>
+              </div>
+              <button type="button" className="im-src" aria-expanded={openSource === "chart-money"} onClick={() => toggleSource("chart-money")}>ⓘ Source</button>
+            </div>
+            <SourceTray spec={SPECS.economy} open={openSource === "chart-money"} />
+            <TimeChart
+              height={230}
+              kind="bar"
+              unit=" G$"
+              series={[
+                { name: "G$ Spent", color: T.accent, points: seriesMap.get("spent_g") ?? [] },
+                { name: "20% to UBI", color: T.cyan, points: seriesMap.get("ubi_g") ?? [] },
+              ]}
+            />
+          </article>
+        </section>
+
+        {/* Tier 3 · Week-over-Week Retention Cohort Heatmap + Verification Breakdown */}
+        <section className="im-split" aria-label="Retention and verification breakdown">
+          <article className="im-card">
+            <div className="im-card-top">
+              <div>
+                <h2 style={{ fontFamily: T.display }}>Week-over-Week Retention</h2>
+                <p className="im-desc">Share of each weekly new-wallet cohort that returned to record an on-chain score in later weeks.</p>
+              </div>
+              <button type="button" className="im-src" aria-expanded={openSource === "retention"} onClick={() => toggleSource("retention")}>ⓘ Source</button>
+            </div>
+            <SourceTray spec={SPECS.retention} open={openSource === "retention"} />
+            {cohorts.length > 0 ? (
+              <div className="im-table-wrap">
+                <table className="im-cohort">
+                  <thead>
+                    <tr>
+                      <th scope="col">Cohort</th>
+                      <th scope="col">N</th>
+                      {weekOffsets.map((w) => (
+                        <th key={w} scope="col">+{w}w</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cohorts.map((c) => {
+                      const size = cellOf(c, 0)?.cohortSize ?? 0;
+                      return (
+                        <tr key={c}>
+                          <td className="im-c-date">{c.slice(5, 10)}</td>
+                          <td className="im-c-n">{fmt(size)}</td>
+                          {weekOffsets.map((w) => {
+                            const x = cellOf(c, w);
+                            const pct = x && size > 0 ? Math.round((x.players / size) * 100) : null;
+                            const fill = pct === null ? "#f8f5ff" : `rgba(109, 40, 217, ${Math.min(1, 0.12 + (pct / 100) * 0.88)})`;
+                            const fg = pct !== null && pct >= 72 ? "#ffffff" : T.ink;
+                            return (
+                              <td key={w} style={{ background: fill, color: fg }} className="im-c-cell">
+                                {pct === null ? "—" : `${pct}%`}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="im-empty">{loading ? "Loading retention cohorts…" : "Not enough weekly cohorts yet."}</p>
+            )}
+          </article>
+
+          <article className="im-card">
+            <div className="im-card-top">
+              <div>
+                <h2 style={{ fontFamily: T.display }}>Verification Breakdown</h2>
+                <p className="im-desc">Live GoodDollar Identity status across checked wallets ({everVerified ? `${Math.round(((vr?.lapsed ?? 0) / everVerified) * 100)}% historical lapse rate` : "swept daily"}).</p>
+              </div>
+              <button type="button" className="im-src" aria-expanded={openSource === "ver-donut"} onClick={() => toggleSource("ver-donut")}>ⓘ Source</button>
+            </div>
+            <SourceTray spec={SPECS.verified} open={openSource === "ver-donut"} />
+            {vr ? (
+              <>
+                <Donut
+                  center={checkedWallets ? `${Math.round((vr.verified / checkedWallets) * 100)}%` : "—"}
+                  sub="of checked"
+                  parts={[
+                    { label: "Verified now", value: vr.verified, color: "#15803d" },
+                    { label: "Lapsed", value: vr.lapsed, color: "#b45309" },
+                    { label: "Never verified", value: vr.never, color: "#c4b5fd" },
+                    { label: "Blacklisted", value: vr.blacklisted, color: "#be123c" },
+                  ].filter((p) => p.value > 0 || p.label === "Verified now")}
+                />
+                {vr.notCheckedYet > 0 && (
+                  <p className="im-desc" style={{ marginTop: 4 }}>{fmt(vr.notCheckedYet)} additional wallets queued for initial on-chain sweep.</p>
+                )}
+              </>
+            ) : (
+              <p className="im-empty">{loading ? "Loading verification state…" : "Verification summary unavailable."}</p>
+            )}
+          </article>
+        </section>
+
+        {/* Games Breakdown ({days}d) */}
+        {activeGames.length > 0 && (
+          <section className="im-card" aria-label="Games breakdown">
+            <div className="im-card-top">
+              <div>
+                <h2 style={{ fontFamily: T.display }}>What Gets Played ({days}d)</h2>
+                <p className="im-desc">On-chain runs and unique players per game across the selected {days}-day window.</p>
+              </div>
+              <button type="button" className="im-src" aria-expanded={openSource === "games-dist"} onClick={() => toggleSource("games-dist")}>ⓘ Source</button>
+            </div>
+            <SourceTray spec={SPECS.games} open={openSource === "games-dist"} />
+            <Donut
+              center={fmt(periodGamesTotal)}
+              sub={`runs (${days}d)`}
+              parts={activeGames.slice(0, 7).map((g) => ({
+                label: `${GAME_LABELS[g.game]?.name ?? g.game} (${fmt(g.players)} players)`,
+                value: g.played,
+                color: GAME_LABELS[g.game]?.color ?? T.accent,
+              }))}
+            />
+          </section>
+        )}
+
+        {/* Tier 4 · Flow State Vote Banner + On-Chain Contract Registry */}
+        <section className="im-vote">
+          <div>
+            <div className="im-k" style={{ color: "#fde68a" }}>GOODBUILDERS SEASON 5 · FLOW STATE</div>
+            <h2 style={{ fontFamily: T.display, color: "#ffffff", margin: "4px 0 6px" }}>Back GameArena with your GoodDollar vote</h2>
+            <p style={{ margin: 0, fontSize: 14, color: "rgba(255,255,255,0.88)", lineHeight: 1.5 }}>
+              Every verified human gets a fresh allocation every Wednesday. Every metric above is auditable on Celo mainnet and Dune.
+            </p>
+          </div>
+          <div className="im-vote-actions">
+            <a href={FLOW_STATE_URL} target="_blank" rel="noopener noreferrer" className="im-vote-primary" style={{ fontFamily: T.display }}>
+              Vote on Flow State ↗
+            </a>
+            <Link href="/vote" className="im-vote-sec">How to vote</Link>
+          </div>
+        </section>
+
+        <section className="im-card" aria-label="On-chain contract registry">
+          <div className="im-card-top">
+            <div>
+              <h2 style={{ fontFamily: T.display }}>On-Chain Verification Ledger</h2>
+              <p className="im-desc">Every figure on this page is derived from these Celo mainnet contracts (chain 42220) and cross-checked on Dune.</p>
+            </div>
+            <a href={DUNE_URL} target="_blank" rel="noopener noreferrer" className="im-mini-link">Dune Dashboard ↗</a>
+          </div>
+          <div className="im-ledger">
+            {CONTRACTS.map((c) => (
+              <div key={c.name} className="im-ledger-row">
+                <span className="im-ledger-name">{c.name}</span>
+                <div className="im-ledger-right">
+                  <code>{shortAddr(c.address)}</code>
+                  <button type="button" className="im-mini-btn" onClick={() => void copyAddress(c.address)}>
+                    {copiedAddr === c.address ? "✓ Copied" : "Copy"}
+                  </button>
+                  <a href={`https://celoscan.io/address/${c.address}`} target="_blank" rel="noopener noreferrer" className="im-mini-link">
+                    CeloScan ↗
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
 
       <AppBottomNav wide={isDesktop} />
+
+      <style>{`
+        .im-root { min-height: 100dvh; background: ${T.bg}; color: ${T.ink}; font-family: ${T.body}; padding-bottom: 92px; }
+        @media (min-width: 900px) { .im-root { padding-bottom: 36px; } }
+        .im-main { max-width: 1160px; margin: 0 auto; padding: 14px 16px 32px; display: flex; flex-direction: column; gap: 14px; }
+        .im-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+        .im-head h1 { margin: 0; font-size: clamp(26px, 6vw, 38px); line-height: 1.05; color: ${T.ink}; font-weight: 400; }
+        .im-live { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; font-weight: 700; color: ${T.inkMuted}; font-variant-numeric: tabular-nums; }
+        .im-dot { width: 9px; height: 9px; border-radius: 50%; background: ${T.green}; box-shadow: 0 0 0 4px rgba(21,128,61,0.2); flex: none; }
+        .im-ranges { display: inline-flex; background: #fff; border: 1px solid ${T.line}; border-radius: 14px; padding: 3px; gap: 3px; }
+        .im-ranges button { min-width: 46px; min-height: 44px; border: none; border-radius: 10px; background: transparent; color: ${T.inkMuted}; font-weight: 800; font-size: 13px; cursor: pointer; }
+        .im-ranges button.on { background: ${T.accent}; color: #fff; }
+        .im-proof { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 16px; background: #fff; border: 1px solid ${T.line}; }
+        .im-proof a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; background: ${T.soft}; color: ${T.accent}; font-size: 12.5px; font-weight: 800; text-decoration: none; }
+        .im-proof a:hover { background: #e9d5ff; }
+        .im-err { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #fee2e2; color: #991b1b; font-size: 13.5px; font-weight: 700; }
+        .im-err button { min-height: 44px; border: none; border-radius: 10px; padding: 0 16px; background: #991b1b; color: #fff; font-weight: 800; cursor: pointer; }
+
+        .im-bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .im-card-wide { grid-column: 1 / -1; }
+        @media (min-width: 900px) {
+          .im-bento { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+          .im-card-wide { grid-column: auto; }
+        }
+        .im-card { background: #fff; border: 1px solid ${T.line}; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+        .im-card h2 { margin: 0; font-size: 19px; font-weight: 400; color: ${T.ink}; }
+        .im-desc { margin: 3px 0 0; font-size: 12.5px; line-height: 1.4; color: ${T.inkMuted}; }
+        .im-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+        .im-k { font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em; color: ${T.inkMuted}; }
+        .im-src { flex: none; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid ${T.line}; background: ${T.soft}; color: ${T.accent}; font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; }
+        .im-val { font-size: clamp(24px, 5vw, 32px); font-weight: 900; line-height: 1.05; color: ${T.ink}; font-variant-numeric: tabular-nums; }
+        .im-val small { font-size: 13px; font-weight: 700; color: ${T.inkMuted}; }
+        .im-sub-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; color: ${T.inkMuted}; font-variant-numeric: tabular-nums; }
+        .im-sub-row b { color: ${T.ink}; }
+        .im-pill { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
+        .im-pill.good { background: #dcfce7; color: #166534; }
+        .im-pill.warn { background: #fef3c7; color: #92400e; }
+        .im-pill.brand { background: #f3e8ff; color: ${T.accent}; }
+        .im-pill.ubi { background: ${T.accent}; color: #fff; }
+
+        .im-tray { margin-top: 6px; padding: 12px; border-radius: 14px; background: #faf7ff; border: 1px solid ${T.line}; display: flex; flex-direction: column; gap: 6px; }
+        .im-tray-def, .im-tray-form { margin: 0; font-size: 12.5px; line-height: 1.45; color: ${T.ink}; }
+        .im-tray-form code { font-family: ${T.mono}; font-size: 11.5px; color: ${T.accent}; word-break: break-word; }
+        .im-tray-sql { margin: 4px 0 0; padding: 10px; border-radius: 10px; background: #1b0d42; color: #e9d5ff; font-family: ${T.mono}; font-size: 11.5px; line-height: 1.45; overflow-x: auto; white-space: pre; }
+        .im-tray-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+        .im-mini-btn { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid ${T.line}; background: #fff; color: ${T.ink}; font-size: 12.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; }
+        .im-mini-link { min-height: 44px; padding: 0 6px; font-size: 12.5px; font-weight: 800; color: ${T.accent}; text-decoration: none; display: inline-flex; align-items: center; }
+
+        .im-charts { display: grid; grid-template-columns: 1fr; gap: 12px; }
+        @media (min-width: 820px) { .im-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+        .im-split { display: grid; grid-template-columns: 1fr; gap: 12px; }
+        @media (min-width: 860px) { .im-split { grid-template-columns: 1.35fr 1fr; } }
+
+        .im-table-wrap { width: 100%; overflow-x: auto; }
+        .im-cohort { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .im-cohort th { font-size: 11px; font-weight: 800; color: ${T.inkMuted}; text-align: center; padding: 4px 2px; }
+        .im-cohort th:first-child { text-align: left; }
+        .im-c-date { font-weight: 700; color: ${T.ink}; white-space: nowrap; }
+        .im-c-n { font-weight: 800; color: ${T.inkMuted}; text-align: center; }
+        .im-c-cell { min-width: 44px; height: 32px; border-radius: 8px; text-align: center; font-weight: 800; }
+        .im-empty { margin: 8px 0 0; font-size: 13.5px; color: ${T.inkMuted}; }
+
+        .im-vote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 20px; border-radius: 20px; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 60%, #3b0f8f 100%); color: #fff; }
+        .im-vote-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+        .im-vote-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 20px; border-radius: 14px; background: #fde68a; color: #3b0764; font-size: 17px; text-decoration: none; box-shadow: 0 4px 0 rgba(0,0,0,0.2); }
+        .im-vote-sec { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 16px; border-radius: 14px; border: 1.5px solid rgba(255,255,255,0.45); color: #fff; font-size: 13.5px; font-weight: 800; text-decoration: none; }
+
+        .im-ledger { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+        .im-ledger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #faf7ff; border: 1px solid ${T.line}; }
+        .im-ledger-name { font-size: 13px; font-weight: 800; color: ${T.ink}; }
+        .im-ledger-right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .im-ledger-right code { font-family: ${T.mono}; font-size: 12px; color: ${T.inkMuted}; }
+      `}</style>
     </div>
   );
 }

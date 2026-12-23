@@ -161,3 +161,80 @@ test('announce: an admin sends one message to the bell and one push; an analyst 
   const out = (await broken.announce('boss@x.io', good)).body.push as { crashed?: boolean; why?: string };
   assert.equal(out.crashed, true); assert.match(String(out.why), /not defined/);
 });
+
+test('publicMetrics: strips PII, includes registered_new, caches 5m, deduplicates in-flight, and refuses partial RPC failure', async () => {
+  const clock = { t: 1_800_000_000_000 };
+  let rpcCalls = 0;
+  let failMoney = false;
+  const svc = createAdmin({
+    now: () => clock.t,
+    store: {
+      rpc: async (name: string) => {
+        rpcCalls += 1;
+        if (name === 'admin_money' && failMoney) return { data: null, error: 'db_timeout' };
+        if (name === 'admin_overview') return { data: { registered: 500, games_played: 12000, dau: 12, wau: 45, mau: 120, payouts_g: 250000 }, error: null };
+        if (name === 'admin_verification') return {
+          data: {
+            verified: 180, lapsed: 22, never: 290, blacklisted: 1, expiring_14d: 5, not_checked_yet: 7,
+            recent: [{ wallet: '0xdeadbeef00000000000000000000000000000001', username: 'secret_user' }],
+            lapsed_list: [{ wallet: '0xdeadbeef00000000000000000000000000000002' }],
+          },
+          error: null,
+        };
+        if (name === 'admin_money') return {
+          data: {
+            period: { purchases: 10, buyers: 6, spent: 1000, kept: 800, ubi: 200 },
+            all_time: { purchases: 100, buyers: 40, spent: 50000, kept: 40000, ubi: 10000 },
+            prizes_paid: 5000, prizes_paid_all_time: 250000,
+            top_spenders: [{ wallet: '0xdeadbeef00000000000000000000000000000003', spent: 9999 }],
+          },
+          error: null,
+        };
+        if (name === 'admin_games') return { data: [{ game: 'ladder', played: 300, players: 50 }], error: null };
+        if (name === 'admin_retention') return { data: [{ cohort: '2026-12-01', cohort_size: 20, week_offset: 1, players: 8 }], error: null };
+        if (name === 'admin_series') return {
+          data: [
+            { day: '2026-12-20', metric: 'registered_new', value: 14 },
+            { day: '2026-12-20', metric: 'active_players', value: 12 },
+            { day: '2026-12-20', metric: 'secret_internal_metric', value: 999 },
+          ],
+          error: null,
+        };
+        return { data: null, error: null };
+      },
+    } as unknown as AdminStore,
+  });
+
+  // Cold partial failure must return 503 and NOT poison the cache
+  failMoney = true;
+  const badRes = await svc.publicMetrics({ days: '30' });
+  assert.equal(badRes.status, 503);
+  failMoney = false;
+  rpcCalls = 0;
+
+  // Concurrent requests share one in-flight RPC batch (6 RPCs total, not 12)
+  const [r1, r2] = await Promise.all([svc.publicMetrics({ days: '30' }), svc.publicMetrics({ days: '30' })]);
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(rpcCalls, 6, 'concurrent calls deduplicate to 1 RPC batch');
+
+  // Strict PII stripping: no wallet address or secret metric in serialized JSON
+  const serialized = JSON.stringify(r1.body);
+  assert.equal(serialized.includes('0xdeadbeef'), false, 'no wallet addresses leaked');
+  assert.equal(serialized.includes('secret_user'), false, 'no usernames leaked');
+  assert.equal(serialized.includes('secret_internal_metric'), false, 'unlisted metrics stripped');
+  assert.equal(serialized.includes('registered_new'), true, 'registered_new included');
+
+  // Subsequent call within 5m hits cache (0 new RPCs)
+  const r3 = await svc.publicMetrics({ days: '999' }); // clamps invalid days to 30
+  assert.equal(r3.status, 200);
+  assert.equal(r3.body.days, 30);
+  assert.equal(rpcCalls, 6, 'served from 5m cache');
+
+  // After 5m, a partial failure falls back to stale cache instead of returning zeros
+  clock.t += 6 * 60_000;
+  failMoney = true;
+  const rStale = await svc.publicMetrics({ days: '30' });
+  assert.equal(rStale.status, 200);
+  assert.equal((rStale.body.money as { allTime: { spentG: number } }).allTime.spentG, 50000);
+});
