@@ -31,10 +31,11 @@ function* (core) {
   });
   yield; // every part's shared names exist before any part runs
 
-  // Live on-chain G$ balance check for the reward treasury wallet (60s cache).
-  // Set REWARD_TREASURY_WALLET (or POOL_WALLET) in env so rewards are ONLY
-  // approved when the wallet actually holds enough G$ above reserve.
-  const rewardWallet = (process.env.REWARD_TREASURY_WALLET || process.env.POOL_WALLET || '').trim();
+  // Live on-chain G$ balance check for the reward pool wallet (60s cache).
+  // Automatically uses your existing ARENA_POOL_WALLET (or REWARD_TREASURY_WALLET /
+  // POOL_WALLET if overridden) so rewards are ONLY approved when the pool wallet
+  // actually holds enough free G$ above pending payouts and reserve.
+  const rewardWallet = (process.env.REWARD_TREASURY_WALLET || process.env.ARENA_POOL_WALLET || process.env.POOL_WALLET || '').trim();
   const G_DOLLAR_ADDR = '0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A';
   let balCache = { at: 0, val: null };
   const readTreasuryBalanceG = rewardWallet
