@@ -78,6 +78,7 @@ interface PublicMetrics {
 // ─── Constants & Definitions (Milestone 1 Deliverable 2) ──────────────────
 const FLOW_STATE_URL =
   "https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590";
+const KARMA_URL = "https://www.karmahq.org/project/gamearena";
 const DUNE_URL = "https://dune.com/ogazboiz/gamearena";
 const UBI_POOL_ADDRESS = "0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1";
 const GOODDOLLAR_IDENTITY = "0xC361A6E67822a0EDc17D899227dd9FC50BD62F42";
@@ -399,9 +400,9 @@ export default function ImpactPage() {
 
         {/* 5-Second Proof Strip */}
         <nav className="im-proof" aria-label="Independent verification links">
-          <a href={DUNE_URL} target="_blank" rel="noopener noreferrer">Dune Live SQL ↗</a>
           <a href={`https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`} target="_blank" rel="noopener noreferrer">CeloScan GamePass ↗</a>
           <a href={FLOW_STATE_URL} target="_blank" rel="noopener noreferrer">Flow State Council ↗</a>
+          <a href={KARMA_URL} target="_blank" rel="noopener noreferrer">Karma GAP ↗</a>
           <a href={`/api/public-metrics?days=${days}`} target="_blank" rel="noopener noreferrer">Public JSON API ↗</a>
         </nav>
 
@@ -717,11 +718,10 @@ export default function ImpactPage() {
         </section>
       </main>
 
-      <AppBottomNav wide={isDesktop} />
+      {isDesktop && <AppBottomNav wide />}
 
       <style>{`
-        .im-root { min-height: 100dvh; background: ${T.bg}; color: ${T.ink}; font-family: ${T.body}; padding-bottom: 92px; }
-        @media (min-width: 900px) { .im-root { padding-bottom: 36px; } }
+        .im-root { min-height: 100dvh; background: ${T.bg}; color: ${T.ink}; font-family: ${T.body}; padding-bottom: 36px; }
         .im-main { max-width: 1160px; margin: 0 auto; padding: 14px 16px 32px; display: flex; flex-direction: column; gap: 14px; }
         .im-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
         .im-head h1 { margin: 0; font-size: clamp(26px, 6vw, 38px); line-height: 1.05; color: ${T.ink}; font-weight: 400; }
