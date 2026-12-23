@@ -85,6 +85,9 @@ export function createAdmin(deps: AdminDeps) {
   // a few wrong passwords lock an email out for a while, whoever is trying
   const tries = new Map<string, { n: number; until: number; at: number }>();
   const seen = new Map<string, { n: number; at: number }>(); // tracking: events per browser per minute
+  const PUBLIC_CACHE_MS = 5 * 60_000;
+  const publicCache = new Map<number, { at: number; body: Record<string, unknown> }>();
+  const publicInFlight = new Map<number, Promise<Reply>>();
 
   async function who(email: unknown, need: Role): Promise<Admin | Reply> {
     const e = str(email).toLowerCase();
@@ -121,6 +124,160 @@ export function createAdmin(deps: AdminDeps) {
       tries.delete(email);
       await store.touchLogin(email); await store.log(email, 'login', {});
       return ok({ email: a!.email, name: a!.name, role: a!.role });
+    },
+
+    /** Public, read-only, 5-minute-cached aggregate metrics for /impact (Milestone 1).
+     *  Strictly allowlists aggregate counts/series only — never exposes wallet addresses,
+     *  usernames, emails, or individual player rows. */
+    async publicMetrics(q: Record<string, unknown>): Promise<Reply> {
+      if (deps.canReadLocked && !deps.canReadLocked()) return fail(503, 'server_key_missing');
+      const rawDays = Number(q.days);
+      const days = rawDays === 7 || rawDays === 30 || rawDays === 90 || rawDays === 365 ? rawDays : 30;
+      const t = now();
+      const cached = publicCache.get(days);
+      if (cached && t - cached.at < PUBLIC_CACHE_MS) return ok(cached.body);
+      const running = publicInFlight.get(days);
+      if (running) return running;
+
+      const job = (async (): Promise<Reply> => {
+        try {
+          const to = new Date(t).toISOString().slice(0, 10);
+          const from = new Date(t - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+          const [ov, sr, gm, rt, vr, mo] = await Promise.all([
+            store.rpc('admin_overview', {}),
+            store.rpc('admin_series', { from_day: from, to_day: to }),
+            store.rpc('admin_games', { from_day: from, to_day: to }),
+            store.rpc('admin_retention', { weeks: 8 }),
+            store.rpc('admin_verification', {}),
+            store.rpc('admin_money', { from_day: from, to_day: to }),
+          ]);
+          const failedRpc = [
+            ['admin_overview', ov],
+            ['admin_series', sr],
+            ['admin_games', gm],
+            ['admin_retention', rt],
+            ['admin_verification', vr],
+            ['admin_money', mo],
+          ].filter(([, r]) => (r as { error: string | null }).error);
+          if (failedRpc.length > 0 || !ov.data) {
+            deps.logger?.warn(
+              'publicMetrics partial RPC failure:',
+              failedRpc.map(([name, r]) => `${String(name)}=${(r as { error: string | null }).error}`).join(', '),
+            );
+            // Serve stale cache if available rather than poisoning cache with partial zeros.
+            if (cached) return ok(cached.body);
+            return fail(503, 'unavailable');
+          }
+
+          const numOf = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+          const o = (ov.data ?? {}) as Record<string, unknown>;
+          const v = (vr.data ?? {}) as Record<string, unknown>;
+          const m = (mo.data ?? {}) as Record<string, unknown>;
+          const mPer = (m.period ?? {}) as Record<string, unknown>;
+          const mAll = (m.all_time ?? {}) as Record<string, unknown>;
+          const chainRaw = (o.chain ?? {}) as Record<string, { block?: number; at?: string }>;
+
+          const body: Record<string, unknown> = {
+            updatedAt: new Date(t).toISOString(),
+            days,
+            from,
+            to,
+            overview: {
+              historyFrom: typeof o.history_from === 'string' ? o.history_from.slice(0, 10) : null,
+              registered: numOf(o.registered),
+              playersEver: numOf(o.players_ever),
+              playersScored: numOf(o.players_scored),
+              gamesPlayed: numOf(o.games_played),
+              dau: numOf(o.dau),
+              wau: numOf(o.wau),
+              mau: numOf(o.mau),
+              markovMatches: numOf(o.markov_matches),
+              payoutsG: numOf(o.payouts_g),
+              gamepassBlock: numOf(chainRaw.gamepass?.block),
+              gamepassSyncedAt: typeof chainRaw.gamepass?.at === 'string' ? chainRaw.gamepass.at : null,
+              purchasesBlock: numOf(chainRaw.purchases?.block),
+              purchasesSyncedAt: typeof chainRaw.purchases?.at === 'string' ? chainRaw.purchases.at : null,
+            },
+            verification: {
+              verified: numOf(v.verified ?? o.verified),
+              lapsed: numOf(v.lapsed),
+              never: numOf(v.never ?? o.unverified),
+              blacklisted: numOf(v.blacklisted),
+              expiring14d: numOf(v.expiring_14d),
+              onProbation: numOf(v.on_probation),
+              notCheckedYet: numOf(v.not_checked_yet),
+              verifiedPlayed: numOf(v.verified_played),
+              verifiedNeverPlayed: numOf(v.verified_never_played),
+              lastChecked: typeof v.last_checked === 'string' ? v.last_checked : null,
+            },
+            money: {
+              period: {
+                purchases: numOf(mPer.purchases),
+                buyers: numOf(mPer.buyers),
+                spentG: numOf(mPer.spent),
+                keptG: numOf(mPer.kept),
+                ubiG: numOf(mPer.ubi),
+                prizesPaidG: numOf(m.prizes_paid),
+              },
+              allTime: {
+                purchases: numOf(mAll.purchases),
+                buyers: numOf(mAll.buyers),
+                spentG: numOf(mAll.spent),
+                keptG: numOf(mAll.kept),
+                ubiG: numOf(mAll.ubi),
+                prizesPaidG: numOf(m.prizes_paid_all_time ?? o.payouts_g),
+              },
+              readToBlock: m.read_to_block != null ? numOf(m.read_to_block) : null,
+              readAt: typeof m.read_at === 'string' ? m.read_at : null,
+            },
+            games: Array.isArray(gm.data)
+              ? (gm.data as Record<string, unknown>[]).map((row) => ({
+                  game: String(row.game ?? ''),
+                  played: numOf(row.played),
+                  players: numOf(row.players),
+                }))
+              : [],
+            retention: Array.isArray(rt.data)
+              ? (rt.data as Record<string, unknown>[]).map((row) => ({
+                  cohort: String(row.cohort ?? ''),
+                  cohortSize: numOf(row.cohort_size),
+                  weekOffset: numOf(row.week_offset),
+                  players: numOf(row.players),
+                }))
+              : [],
+            series: Array.isArray(sr.data)
+              ? (sr.data as Record<string, unknown>[])
+                  .filter((row) =>
+                    [
+                      'active_players',
+                      'new_players',
+                      'registered_new',
+                      'registered_total',
+                      'verified_total',
+                      'newly_verified',
+                      'games_played',
+                      'spent_g',
+                      'ubi_g',
+                      'payouts_g',
+                    ].includes(String(row.metric ?? '')),
+                  )
+                  .map((row) => ({
+                    day: String(row.day ?? '').slice(0, 10),
+                    metric: String(row.metric ?? ''),
+                    value: numOf(row.value),
+                  }))
+              : [],
+          };
+
+          publicCache.set(days, { at: t, body });
+          return ok(body);
+        } finally {
+          publicInFlight.delete(days);
+        }
+      })();
+
+      publicInFlight.set(days, job);
+      return job;
     },
 
     /** Every read the dashboard makes. `what` picks it; the query narrows it. */

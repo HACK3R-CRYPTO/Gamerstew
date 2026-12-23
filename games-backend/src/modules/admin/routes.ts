@@ -19,4 +19,9 @@ export function registerAdminRoutes(app: Application, deps: { admin: AdminServic
   app.post('/internal/admin/admins', s, send((req) => a.saveAdmin(me(req), body(req))));
   app.post('/internal/admin/admins/disable', s, send((req) => a.disableAdmin(me(req), body(req))));
   app.post('/internal/track', s, send((req) => a.track(body(req))));
+  app.get('/internal/public/metrics', s, (req, res) => {
+    a.publicMetrics(req.query as Record<string, unknown>)
+      .then((r) => res.status(r.status).set('Cache-Control', r.status === 200 ? 'public, max-age=300' : 'no-store').json(r.body))
+      .catch((e) => { console.error('public metrics route failed:', e); if (!res.headersSent) res.status(500).json({ error: 'server_error' }); });
+  });
 }
