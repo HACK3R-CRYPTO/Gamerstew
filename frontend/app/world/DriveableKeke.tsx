@@ -176,11 +176,10 @@ export default function DriveableKeke({
     }
 
     // ── Chase camera ─────────────────────────────────────────────────────────
-    // While you are rolling forward the camera drifts round to sit behind the
-    // keke, so "stick up" keeps meaning "go where the nose points". It only
-    // rotates the camera about the keke (same distance and height), and it lets
-    // go the moment you stop, so you can still orbit freely when parked.
-    if (speed.current > 1.2) {
+    // While you are rolling forward AND not rotating the camera by hand, gently
+    // drift round behind the keke. Never fights OrbitControls during a drag or
+    // for 3.5s after the player rotated the view.
+    if (speed.current > 1.2 && !wc.orbiting && performance.now() - wc.lookedAt > 3500) {
       const ox = camera.position.x - g.position.x;
       const oz = camera.position.z - g.position.z;
       const r = Math.hypot(ox, oz);

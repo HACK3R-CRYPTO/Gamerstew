@@ -541,16 +541,14 @@ export default function Player() {
     // offset (angle + zoom) is kept while the view follows the character.
     camera.position.x += smoothTarget.current.x - prevX;
     camera.position.z += smoothTarget.current.z - prevZ;
-    // ── On a phone the camera follows the player round ──────────────────────
-    // Wherever the player runs, the camera swings to sit behind them, so they
-    // always see where they are going with one thumb. It turns faster the further
-    // off it is (about a second to come right round), never while they are flipping
-    // a breaker or knocked down, and it waits a moment after they turn the view
-    // themselves, so a player who does want to look around keeps what they chose.
-    if (follow && hasInput && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 1600) {
-      const off = Math.atan2(camLive.current.z * move.current.x - camLive.current.x * move.current.z, camLive.current.x * move.current.x + camLive.current.z * move.current.z); // signed angle from the view to the run, about the up axis
-      if (Math.abs(off) > 0.05) {
-        const step = Math.sign(off) * Math.min(Math.abs(off), (0.7 + 2.3 * Math.min(1, Math.abs(off) / 1.6)) * dt);
+    // ── Optional auto-follow (only when player opted into "follow" mode) ─────
+    // Never runs while the player is actively dragging OrbitControls (`orbiting`),
+    // and waits 4.5s after they finish rotating so the camera never snaps back
+    // or fights their thumb/mouse.
+    if (follow && hasInput && !worldControls.orbiting && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 4500) {
+      const off = Math.atan2(camLive.current.z * move.current.x - camLive.current.x * move.current.z, camLive.current.x * move.current.x + camLive.current.z * move.current.z);
+      if (Math.abs(off) > 0.08) {
+        const step = Math.sign(off) * Math.min(Math.abs(off), (0.5 + 1.1 * Math.min(1, Math.abs(off) / 1.8)) * dt);
         chase.current.set(camera.position.x - smoothTarget.current.x, 0, camera.position.z - smoothTarget.current.z).applyAxisAngle(UP, step);
         camera.position.x = smoothTarget.current.x + chase.current.x;
         camera.position.z = smoothTarget.current.z + chase.current.z;

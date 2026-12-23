@@ -254,8 +254,9 @@ const Scene = memo(function Scene({
         dampingFactor={0.12}
         // a thumb travels less far than a mouse: turn further per swipe on a phone
         rotateSpeed={isMobile ? 1.05 : 0.7}
-        onStart={() => { worldControls.lookedAt = performance.now(); }}
-        onEnd={() => { worldControls.lookedAt = performance.now(); }}
+        onStart={() => { worldControls.orbiting = true; worldControls.lookedAt = performance.now(); }}
+        onChange={() => { if (worldControls.orbiting) worldControls.lookedAt = performance.now(); }}
+        onEnd={() => { worldControls.orbiting = false; worldControls.lookedAt = performance.now(); }}
         zoomSpeed={0.8}
         minDistance={isMobile ? 4 : 5}
         maxDistance={isMobile ? 14 : 18}
