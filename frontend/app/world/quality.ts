@@ -114,15 +114,17 @@ export function quality(): Quality {
   if (cached) return cached;
   if (typeof navigator === "undefined") return { tier: "high", mobile: false, ...TABLE.high };
   const ua = navigator.userAgent;
-  const mobile =
-    /Android|iPhone|iPad|iPod|Mobile|Touch/i.test(ua) ||
-    (typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
+  const apple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1);
+  const coarseOnly =
+    typeof window !== "undefined" &&
+    !!window.matchMedia?.("(pointer: coarse)").matches &&
+    !window.matchMedia?.("(pointer: fine)").matches;
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || apple || coarseOnly;
   const inApp = /MiniPay|OPR\/|Opera Mini|FBAN|FBAV|FB_IAB|Instagram|WhatsApp|TikTok|musical_ly|Line\/|; wv\)/i.test(ua);
   const nav = navigator as Navigator & { deviceMemory?: number };
   // An iPhone or iPad always answers "4 cores" or fewer and gives no memory
   // figure, whatever chip it has, so those numbers say nothing about it. Every
   // iPhone that can run this site has a fast graphics chip: it is never "weak".
-  const apple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1);
   const weak = !apple && ((nav.deviceMemory ?? 8) <= 3 || (navigator.hardwareConcurrency ?? 8) <= 4);
   // ?q=low|mid|high forces a tier, for testing on any device
   const forced = typeof location !== "undefined" ? new URLSearchParams(location.search).get("q") : null;
@@ -133,7 +135,7 @@ export function quality(): Quality {
   const byChip: Tier | null = chip === "strong" ? "mid" : chip === "mid" ? (inApp ? "low" : "mid") : chip === "weak" ? "low" : null;
   const tier: Tier =
     forced === "low" || forced === "mid" || forced === "high" ? forced : !mobile ? "high" : byChip ?? (apple ? "mid" : inApp || weak ? "low" : "mid");
-  cached = { tier, mobile: forced ? tier !== "high" : mobile, ...TABLE[tier] };
+  cached = { tier, mobile, ...TABLE[tier] };
   // a mid chip can draw the street sharply, and holds it better at a steady 30 to begin with
   if (!forced && chip === "mid" && tier === "mid") cached = { ...cached, dpr: 1.5, fps: 30 };
   // the player's own choice wins over everything found above

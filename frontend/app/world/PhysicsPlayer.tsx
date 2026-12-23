@@ -66,6 +66,7 @@ export default function PhysicsPlayer() {
   const wasMoving = useRef(false);
   const wasDriving = useRef(false);
   const didInitCam = useRef(false);
+  const wasMobileRig = useRef(false);
 
   const camForward = useRef(new THREE.Vector3());
   const camRight = useRef(new THREE.Vector3());
@@ -108,6 +109,16 @@ export default function PhysicsPlayer() {
   const { actions } = useAnimations(clips, group);
 
   const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
+  const tall = size.width / Math.max(1, size.height) < 0.8;
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    if (!cam.isPerspectiveCamera) return;
+    cam.fov = tall ? 70 : 55;
+    cam.updateProjectionMatrix();
+  }, [camera, tall]);
+  const tallRef = useRef(tall);
+  tallRef.current = tall;
   const controls = useThree((s) => s.controls) as unknown as
     | { target: THREE.Vector3; update: () => void }
     | null;
@@ -173,6 +184,61 @@ export default function PhysicsPlayer() {
     const g = group.current;
     if (!b || !g) return;
 
+    const applyMobileRig = (dist: number) => {
+      // Sync spherical angles from live camera when transitioning Lobby -> Free Roam
+      if (!wasMobileRig.current && didInitCam.current) {
+        const dx = camera.position.x - smoothTarget.current.x;
+        const dy = camera.position.y - smoothTarget.current.y;
+        const dz = camera.position.z - smoothTarget.current.z;
+        const r = Math.hypot(dx, dy, dz);
+        if (r > 0.5) {
+          const y0 = Math.atan2(dx, dz);
+          const p0 = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(dy / r, -0.98, 0.98)), 0.16, 1.12);
+          worldControls.camYaw = y0;
+          worldControls.camTargetYaw = y0;
+          worldControls.camPitch = p0;
+          worldControls.camTargetPitch = p0;
+        }
+      }
+      wasMobileRig.current = true;
+      if (worldControls.camRecenter) {
+        worldControls.camRecenter = false;
+        const behind = worldControls.playerYaw + Math.PI;
+        worldControls.camTargetYaw = worldControls.camYaw + shortestAngle(worldControls.camYaw, behind);
+        worldControls.camTargetPitch = 0.42;
+      }
+      const damp = 1 - Math.exp(-18 * dt);
+      worldControls.camYaw += (worldControls.camTargetYaw - worldControls.camYaw) * damp;
+      worldControls.camPitch += (worldControls.camTargetPitch - worldControls.camPitch) * damp;
+      const cosP = Math.cos(worldControls.camPitch);
+      const dirX = Math.sin(worldControls.camYaw) * cosP;
+      const dirY = Math.sin(worldControls.camPitch);
+      const dirZ = Math.cos(worldControls.camYaw) * cosP;
+      // Shorten the camera ray inside the main street corridor (leave the ±8.6m side-street junction open)
+      let d = dist;
+      const endZ = smoothTarget.current.z + dirZ * d;
+      if (Math.abs(endZ) >= 8.6 && Math.abs(smoothTarget.current.x) < 8.5) {
+        if (dirX > 0.001 && smoothTarget.current.x + dirX * d > 7.4) {
+          d = Math.min(d, (7.4 - smoothTarget.current.x) / dirX);
+        } else if (dirX < -0.001 && smoothTarget.current.x + dirX * d < -7.4) {
+          d = Math.min(d, (-7.4 - smoothTarget.current.x) / dirX);
+        }
+      }
+      if (dirZ > 0.001 && smoothTarget.current.z + dirZ * d > 57) {
+        d = Math.min(d, (57 - smoothTarget.current.z) / dirZ);
+      } else if (dirZ < -0.001 && smoothTarget.current.z + dirZ * d < -57) {
+        d = Math.min(d, (-57 - smoothTarget.current.z) / dirZ);
+      }
+      d = Math.max(2.2, d);
+      camera.position.set(
+        smoothTarget.current.x + dirX * d,
+        smoothTarget.current.y + dirY * d,
+        smoothTarget.current.z + dirZ * d,
+      );
+      camera.lookAt(smoothTarget.current);
+    };
+    if (!worldControls.mobileRig) wasMobileRig.current = false;
+
     // ── Riding: hide + freeze the character; keep the camera glued to the
     //    vehicle (it writes worldControls.playerPos). Single follow-cam path. ──
     if (worldControls.driving) {
@@ -186,11 +252,15 @@ export default function PhysicsPlayer() {
       smoothTarget.current.x += (tx - smoothTarget.current.x) * k;
       smoothTarget.current.z += (tz - smoothTarget.current.z) * k;
       smoothTarget.current.y = TARGET_Y;
-      camera.position.x += smoothTarget.current.x - prevX;
-      camera.position.z += smoothTarget.current.z - prevZ;
-      if (controls) {
-        controls.target.copy(smoothTarget.current);
-        controls.update();
+      if (worldControls.mobileRig) {
+        applyMobileRig(tallRef.current ? 8.2 : 9.4);
+      } else {
+        camera.position.x += smoothTarget.current.x - prevX;
+        camera.position.z += smoothTarget.current.z - prevZ;
+        if (controls) {
+          controls.target.copy(smoothTarget.current);
+          controls.update();
+        }
       }
       return;
     }
@@ -265,6 +335,8 @@ export default function PhysicsPlayer() {
     // match the physics body, since the RigidBody here is in another subtree).
     g.position.set(t.x, t.y - FEET_OFF, t.z);
     g.rotation.y = heading.current;
+    worldControls.playerYaw = heading.current;
+    worldControls.playerSpeed = speed;
     if (leanRef.current) leanRef.current.rotation.x = leanX.current;
 
     // Animation: idle ↔ run crossfade + feet-locked timescale.
@@ -298,7 +370,12 @@ export default function PhysicsPlayer() {
     const tz = t.z;
     if (!didInitCam.current) {
       smoothTarget.current.set(tx, TARGET_Y, tz);
-      camera.position.set(tx, TARGET_Y + 5.5, tz + 10);
+      worldControls.camYaw = 0;
+      worldControls.camTargetYaw = 0;
+      worldControls.camPitch = 0.44;
+      worldControls.camTargetPitch = 0.44;
+      if (tallRef.current) camera.position.set(tx, TARGET_Y + 3.4, tz + 6.6);
+      else camera.position.set(tx, TARGET_Y + 5.5, tz + 10);
       if (controls) controls.target.copy(smoothTarget.current);
       didInitCam.current = true;
     }
@@ -308,11 +385,15 @@ export default function PhysicsPlayer() {
     smoothTarget.current.x += (tx - smoothTarget.current.x) * k;
     smoothTarget.current.z += (tz - smoothTarget.current.z) * k;
     smoothTarget.current.y = TARGET_Y;
-    camera.position.x += smoothTarget.current.x - prevX;
-    camera.position.z += smoothTarget.current.z - prevZ;
-    if (controls) {
-      controls.target.copy(smoothTarget.current);
-      controls.update();
+    if (worldControls.mobileRig) {
+      applyMobileRig(tallRef.current ? 7.2 : 8.5);
+    } else {
+      camera.position.x += smoothTarget.current.x - prevX;
+      camera.position.z += smoothTarget.current.z - prevZ;
+      if (controls) {
+        controls.target.copy(smoothTarget.current);
+        controls.update();
+      }
     }
   });
 

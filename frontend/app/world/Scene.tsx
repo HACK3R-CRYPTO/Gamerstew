@@ -149,6 +149,14 @@ const Scene = memo(function Scene({
     return () => setObstaclesActive(true);
   }, [mode]);
 
+  // On mobile gameplay, the dedicated dual-thumb LookPad + spherical rig owns
+  // the camera instead of OrbitControls (zero multi-touch pinch/shake conflicts).
+  const useMobileRig = isMobile && !lobby && mode !== "intro";
+  useEffect(() => {
+    worldControls.mobileRig = useMobileRig;
+    return () => { worldControls.mobileRig = false; };
+  }, [useMobileRig]);
+
   const q = quality();
 
   return (
@@ -238,32 +246,30 @@ const Scene = memo(function Scene({
         <Pedestrians />
       </Suspense>
 
-      {/* User-controlled orbit. Player.tsx keeps `target` glued to the character
-          (translating the camera by the same delta) so the angle YOU set is
-          preserved while the camera follows you. Drag = rotate, wheel/pinch = zoom. */}
-      <OrbitControls
-        makeDefault
-        // behind the lobby the street turns slowly on its own; the player cannot steer it
-        autoRotate={lobby && mode === "menu"}
-        autoRotateSpeed={0.45}
-        enableRotate={!lobby}
-        // on a phone two fingers on the view are two thumbs, never a pinch: zoom is for the mouse wheel
-        enableZoom={!lobby && !isMobile}
-        enablePan={false}
-        enableDamping
-        dampingFactor={0.12}
-        // a thumb travels less far than a mouse: turn further per swipe on a phone
-        rotateSpeed={isMobile ? 1.05 : 0.7}
-        onStart={() => { worldControls.orbiting = true; worldControls.lookedAt = performance.now(); }}
-        onChange={() => { if (worldControls.orbiting) worldControls.lookedAt = performance.now(); }}
-        onEnd={() => { worldControls.orbiting = false; worldControls.lookedAt = performance.now(); }}
-        zoomSpeed={0.8}
-        minDistance={isMobile ? 4 : 5}
-        maxDistance={isMobile ? 14 : 18}
-        minPolarAngle={0.35}
-        maxPolarAngle={1.35}
-        target={[0, 1.1, 0]}
-      />
+      {/* Desktop & Lobby orbit. On mobile gameplay, LookPad + spherical rig
+          owns the camera directly so two thumbs never fight OrbitControls. */}
+      {!useMobileRig && (
+        <OrbitControls
+          makeDefault
+          autoRotate={lobby && mode === "menu"}
+          autoRotateSpeed={0.45}
+          enableRotate={!lobby}
+          enableZoom={!lobby && !isMobile}
+          enablePan={false}
+          enableDamping
+          dampingFactor={0.12}
+          rotateSpeed={isMobile ? 1.05 : 0.7}
+          onStart={() => { worldControls.orbiting = true; worldControls.lookedAt = performance.now(); }}
+          onChange={() => { if (worldControls.orbiting) worldControls.lookedAt = performance.now(); }}
+          onEnd={() => { worldControls.orbiting = false; worldControls.lookedAt = performance.now(); }}
+          zoomSpeed={0.8}
+          minDistance={isMobile ? 4 : 5}
+          maxDistance={isMobile ? 14 : 18}
+          minPolarAngle={0.35}
+          maxPolarAngle={1.35}
+          target={[0, 1.1, 0]}
+        />
+      )}
 
       {/* Premium post stack — desktop only, lazy-loaded so mobile never downloads it. */}
       {!isMobile && (

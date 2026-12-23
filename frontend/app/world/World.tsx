@@ -21,6 +21,7 @@ import { useLivePerk } from "@/hooks/useLivePerk";
 import SaveRunOverlay from "@/components/SaveRunOverlay";
 import { useGuestGate } from "@/hooks/useGuestGate";
 import Joystick from "./Joystick";
+import LookPad from "./LookPad";
 import { worldControls, resetWorldControls } from "./controls";
 import { useWorldStore } from "./store";
 import { quality } from "./quality";
@@ -418,6 +419,7 @@ export default function World() {
     backToIdle();
     rReset();
     resetWorldControls();
+    useWorldStore.getState().setDriving(false);
     setAppMode("menu");
   };
   // Leaving a ranked round ends it: the breakers lit so far are handed in as an
@@ -570,13 +572,6 @@ export default function World() {
       // FLIP/PUMP/mute buttons or other HUD controls (a stray tap there used to
       // fire a mistimed action and kill the combo).
       onCanvas = (e.target as HTMLElement | null)?.tagName === "CANVAS";
-      // Charge: a still press on the scene starts CHARGING the device you're on.
-      // If the finger then drags past the threshold it becomes a camera orbit and
-      // the charge is cancelled (no bank) — so holding and looking around coexist.
-      if (onCanvas && useAppStore.getState().mode === "charge") {
-        worldControls.actionHeld = true;
-        holding = true;
-      }
     };
     const onMove = (e: PointerEvent) => {
       if (!holding || cancelled) return;
@@ -710,6 +705,37 @@ export default function World() {
             </button>
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {isMobile && !lobbyOpen && appMode !== "intro" && !quitAsk && (appMode === "menu" || (appMode === "restore" && rState === "playing" && !rHold) || (appMode === "charge" && mode === "playing")) && (
+              <button
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => {
+                  worldControls.camRecenter = true;
+                }}
+                aria-label="Recenter camera"
+                title="Recenter camera"
+                style={{
+                  pointerEvents: "auto",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: 44,
+                  minWidth: 44,
+                  color: "#fff",
+                  background: "rgba(20,8,40,0.72)",
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  borderRadius: 999,
+                  padding: 0,
+                  cursor: "pointer",
+                  WebkitTapHighlightColor: "transparent",
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="7" />
+                  <circle cx="12" cy="12" r="2" fill="currentColor" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg>
+              </button>
+            )}
             <button
               onClick={() => {
                 const next = !muted;
@@ -1565,7 +1591,12 @@ export default function World() {
         />
       )}
 
-      {!lobbyOpen && appMode !== "intro" && <Joystick />}
+      {!lobbyOpen && appMode !== "intro" && !quitAsk && (appMode === "menu" || (appMode === "restore" && rState === "playing" && !rHold) || (appMode === "charge" && mode === "playing")) && (
+        <>
+          <Joystick />
+          {isMobile && <LookPad />}
+        </>
+      )}
       {/* the street from above: where everything is, including what is behind the camera */}
       {!lobbyOpen && ((appMode === "restore" && rState === "playing") || (appMode === "charge" && mode === "playing")) && <Minimap mode={appMode} />}
 

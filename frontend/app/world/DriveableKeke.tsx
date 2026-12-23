@@ -177,19 +177,24 @@ export default function DriveableKeke({
 
     // ── Chase camera ─────────────────────────────────────────────────────────
     // While you are rolling forward AND not rotating the camera by hand, gently
-    // drift round behind the keke. Never fights OrbitControls during a drag or
-    // for 3.5s after the player rotated the view.
+    // drift round behind the keke. Never fights OrbitControls or LookPad during
+    // a drag or for 3.5s after the player rotated the view.
+    wc.playerYaw = yaw.current;
     if (speed.current > 1.2 && !wc.orbiting && performance.now() - wc.lookedAt > 3500) {
-      const ox = camera.position.x - g.position.x;
-      const oz = camera.position.z - g.position.z;
-      const r = Math.hypot(ox, oz);
-      if (r > 0.5) {
-        const cur = Math.atan2(ox, oz);
-        const behind = yaw.current + Math.PI;
-        const k = Math.min(1, dt * CAM_SWING * Math.min(1, speed.current / MAX_SPEED + 0.3));
-        const ang = cur + shortestAngle(cur, behind) * k;
-        camera.position.x = g.position.x + Math.sin(ang) * r;
-        camera.position.z = g.position.z + Math.cos(ang) * r;
+      const behind = yaw.current + Math.PI;
+      const k = Math.min(1, dt * CAM_SWING * Math.min(1, speed.current / MAX_SPEED + 0.3));
+      if (wc.mobileRig) {
+        wc.camTargetYaw += shortestAngle(wc.camTargetYaw, behind) * k;
+      } else {
+        const ox = camera.position.x - g.position.x;
+        const oz = camera.position.z - g.position.z;
+        const r = Math.hypot(ox, oz);
+        if (r > 0.5) {
+          const cur = Math.atan2(ox, oz);
+          const ang = cur + shortestAngle(cur, behind) * k;
+          camera.position.x = g.position.x + Math.sin(ang) * r;
+          camera.position.z = g.position.z + Math.cos(ang) * r;
+        }
       }
     }
 

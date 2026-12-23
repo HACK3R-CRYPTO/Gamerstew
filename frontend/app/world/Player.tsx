@@ -81,6 +81,7 @@ export default function Player() {
   const wasDriving = useRef(false); // true on the frame we hop out of a vehicle
   const wasMoving = useRef(false);
   const didInitCam = useRef(false);
+  const wasMobileRig = useRef(false);
   const chase = useRef(new THREE.Vector3());
 
   const camForward = useRef(new THREE.Vector3()); // the direction the stick's "up" means
@@ -245,6 +246,61 @@ export default function Player() {
     const g = group.current;
     if (!g) return;
 
+    const applyMobileRig = (dist: number) => {
+      // Seamless handoff when entering mobileRig (e.g. leaving lobby) so camera never snaps
+      if (!wasMobileRig.current && didInitCam.current) {
+        const dx = camera.position.x - smoothTarget.current.x;
+        const dy = camera.position.y - smoothTarget.current.y;
+        const dz = camera.position.z - smoothTarget.current.z;
+        const r = Math.hypot(dx, dy, dz);
+        if (r > 0.5) {
+          const y0 = Math.atan2(dx, dz);
+          const p0 = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(dy / r, -0.98, 0.98)), 0.16, 1.12);
+          worldControls.camYaw = y0;
+          worldControls.camTargetYaw = y0;
+          worldControls.camPitch = p0;
+          worldControls.camTargetPitch = p0;
+        }
+      }
+      wasMobileRig.current = true;
+      if (worldControls.camRecenter) {
+        worldControls.camRecenter = false;
+        const behind = worldControls.playerYaw + Math.PI;
+        worldControls.camTargetYaw = worldControls.camYaw + shortestAngle(worldControls.camYaw, behind);
+        worldControls.camTargetPitch = 0.42;
+      }
+      const damp = 1 - Math.exp(-18 * dt);
+      worldControls.camYaw += (worldControls.camTargetYaw - worldControls.camYaw) * damp;
+      worldControls.camPitch += (worldControls.camTargetPitch - worldControls.camPitch) * damp;
+      const cosP = Math.cos(worldControls.camPitch);
+      const dirX = Math.sin(worldControls.camYaw) * cosP;
+      const dirY = Math.sin(worldControls.camPitch);
+      const dirZ = Math.cos(worldControls.camYaw) * cosP;
+      // Shorten the camera ray so it slides along building fronts (±7.4m outside the ±8.6m junction)
+      let d = dist;
+      const endZ = smoothTarget.current.z + dirZ * d;
+      if (Math.abs(endZ) >= 8.6) {
+        if (dirX > 0.001 && smoothTarget.current.x + dirX * d > 7.4) {
+          d = Math.min(d, (7.4 - smoothTarget.current.x) / dirX);
+        } else if (dirX < -0.001 && smoothTarget.current.x + dirX * d < -7.4) {
+          d = Math.min(d, (-7.4 - smoothTarget.current.x) / dirX);
+        }
+      }
+      if (dirZ > 0.001 && smoothTarget.current.z + dirZ * d > 57) {
+        d = Math.min(d, (57 - smoothTarget.current.z) / dirZ);
+      } else if (dirZ < -0.001 && smoothTarget.current.z + dirZ * d < -57) {
+        d = Math.min(d, (-57 - smoothTarget.current.z) / dirZ);
+      }
+      d = Math.max(2.2, d);
+      camera.position.set(
+        smoothTarget.current.x + dirX * d,
+        smoothTarget.current.y + dirY * d,
+        smoothTarget.current.z + dirZ * d,
+      );
+      camera.lookAt(smoothTarget.current);
+    };
+    if (!worldControls.mobileRig) wasMobileRig.current = false;
+
     // Driving a vehicle: hide + freeze the character (the DriveableKeke owns the
     // camera focus). On the frame we hop out, pop back in at the vehicle-side
     // spot the keke wrote to playerPos.
@@ -261,11 +317,23 @@ export default function Player() {
       smoothTarget.current.x += (tx - smoothTarget.current.x) * k;
       smoothTarget.current.z += (tz - smoothTarget.current.z) * k;
       smoothTarget.current.y = TARGET_Y;
-      camera.position.x += smoothTarget.current.x - prevX;
-      camera.position.z += smoothTarget.current.z - prevZ;
-      if (controls) {
-        controls.target.copy(smoothTarget.current);
-        controls.update();
+      if (worldControls.mobileRig) {
+        applyMobileRig(tallRef.current ? 8.2 : 9.4);
+      } else {
+        camera.position.x += smoothTarget.current.x - prevX;
+        camera.position.z += smoothTarget.current.z - prevZ;
+        if (controls) {
+          controls.target.copy(smoothTarget.current);
+          controls.update();
+        }
+      }
+      if (worldControls.shake > 0.002) {
+        const s = worldControls.shake;
+        camera.position.x += (Math.random() - 0.5) * 2 * s;
+        camera.position.y += (Math.random() - 0.5) * 2 * s;
+        camera.position.z += (Math.random() - 0.5) * 2 * s;
+        worldControls.shake *= Math.exp(-9 * dt);
+        if (worldControls.shake < 0.002) worldControls.shake = 0;
       }
       return;
     }
@@ -526,6 +594,10 @@ export default function Player() {
     const tz = g.position.z;
     if (!didInitCam.current) {
       smoothTarget.current.set(tx, TARGET_Y, tz);
+      worldControls.camYaw = 0;
+      worldControls.camTargetYaw = 0;
+      worldControls.camPitch = 0.44;
+      worldControls.camTargetPitch = 0.44;
       // behind and above the player, looking up the street; closer on a tall phone so the character is not a speck
       if (tallRef.current) camera.position.set(tx, TARGET_Y + 3.4, tz + 6.6); else camera.position.set(tx, TARGET_Y + 5.5, tz + 10);
       if (controls) controls.target.copy(smoothTarget.current);
@@ -537,26 +609,39 @@ export default function Player() {
     smoothTarget.current.x += (tx - smoothTarget.current.x) * k;
     smoothTarget.current.z += (tz - smoothTarget.current.z) * k;
     smoothTarget.current.y = TARGET_Y;
-    // Shift the camera by the same delta the target moved, so the user's orbit
-    // offset (angle + zoom) is kept while the view follows the character.
-    camera.position.x += smoothTarget.current.x - prevX;
-    camera.position.z += smoothTarget.current.z - prevZ;
-    // ── Optional auto-follow (only when player opted into "follow" mode) ─────
-    // Never runs while the player is actively dragging OrbitControls (`orbiting`),
-    // and waits 4.5s after they finish rotating so the camera never snaps back
-    // or fights their thumb/mouse.
-    if (follow && hasInput && !worldControls.orbiting && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 4500) {
-      const off = Math.atan2(camLive.current.z * move.current.x - camLive.current.x * move.current.z, camLive.current.x * move.current.x + camLive.current.z * move.current.z);
-      if (Math.abs(off) > 0.08) {
-        const step = Math.sign(off) * Math.min(Math.abs(off), (0.5 + 1.1 * Math.min(1, Math.abs(off) / 1.8)) * dt);
-        chase.current.set(camera.position.x - smoothTarget.current.x, 0, camera.position.z - smoothTarget.current.z).applyAxisAngle(UP, step);
-        camera.position.x = smoothTarget.current.x + chase.current.x;
-        camera.position.z = smoothTarget.current.z + chase.current.z;
+    if (worldControls.mobileRig) {
+      // Optional auto-follow (only if player opted into "follow" mode in Settings)
+      if (follow && hasInput && !worldControls.orbiting && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 4500) {
+        const behind = heading.current + Math.PI;
+        const off = shortestAngle(worldControls.camTargetYaw, behind);
+        if (Math.abs(off) > 0.08) {
+          const step = Math.sign(off) * Math.min(Math.abs(off), (0.5 + 1.1 * Math.min(1, Math.abs(off) / 1.8)) * dt);
+          worldControls.camTargetYaw += step;
+        }
       }
-    }
-    if (controls) {
-      controls.target.copy(smoothTarget.current);
-      controls.update();
+      applyMobileRig(tallRef.current ? 7.2 : 8.5);
+    } else {
+      // Shift the camera by the same delta the target moved, so the user's orbit
+      // offset (angle + zoom) is kept while the view follows the character.
+      camera.position.x += smoothTarget.current.x - prevX;
+      camera.position.z += smoothTarget.current.z - prevZ;
+      // ── Optional auto-follow (only when player opted into "follow" mode) ─────
+      // Never runs while the player is actively dragging OrbitControls (`orbiting`),
+      // and waits 4.5s after they finish rotating so the camera never snaps back
+      // or fights their thumb/mouse.
+      if (follow && hasInput && !worldControls.orbiting && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 4500) {
+        const off = Math.atan2(camLive.current.z * move.current.x - camLive.current.x * move.current.z, camLive.current.x * move.current.x + camLive.current.z * move.current.z);
+        if (Math.abs(off) > 0.08) {
+          const step = Math.sign(off) * Math.min(Math.abs(off), (0.5 + 1.1 * Math.min(1, Math.abs(off) / 1.8)) * dt);
+          chase.current.set(camera.position.x - smoothTarget.current.x, 0, camera.position.z - smoothTarget.current.z).applyAxisAngle(UP, step);
+          camera.position.x = smoothTarget.current.x + chase.current.x;
+          camera.position.z = smoothTarget.current.z + chase.current.z;
+        }
+      }
+      if (controls) {
+        controls.target.copy(smoothTarget.current);
+        controls.update();
+      }
     }
 
     // Camera punch: a quick jitter on big hits / the blackout, decayed each frame.
