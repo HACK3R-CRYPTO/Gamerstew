@@ -1,11 +1,18 @@
 "use client";
 
-// ─── /impact · Milestone 1 Public Metrics Panel ──────────────────────────
-// Modern, zero-login on-chain transparency dashboard for GoodDollar, Flow State
+// ─── /impact · Interactive Milestone 1 Public Metrics Studio ───────────────
+// Zero-login on-chain transparency experience for GoodDollar, Flow State
 // voters, grant reviewers, and players. Powered by GET /api/public-metrics
 // (same SQL RPCs & Celo chain indexers as /admin, strictly aggregate-only,
-// 5-minute cached, zero PII). Clicking any card's "Source" button opens a clean
-// SQL & Definition Inspector modal — never stretching or breaking the card grid.
+// 5-minute cached, zero PII).
+//
+// Interactive features:
+//   • 1-click "Copy Report" snapshot (formatted live summary for Demo Days / Flow State)
+//   • Interactive G$ → 20% UBI Pool split visualizer (All-time + interactive presets)
+//   • Inline SVG sparklines on secondary KPI tiles
+//   • Tabbed Full-Width Chart Spotlight (with Peak Day, Daily Avg & Period Total + "All Charts" toggle)
+//   • Interactive Retention Cohort Heatmap inspector (hover/tap any cell for exact wallet counts)
+//   • Clean SQL & Definition Inspector Modal on every metric (never stretches the grid)
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -15,22 +22,9 @@ import { Donut, TimeChart, type Point } from "@/components/admin/charts";
 import { CONTRACT_ADDRESSES } from "@/lib/contracts";
 
 // ─── Types ───────────────────────────────────────────────────────────────
-interface SeriesRow {
-  day: string;
-  metric: string;
-  value: number;
-}
-interface RetentionRow {
-  cohort: string;
-  cohortSize: number;
-  weekOffset: number;
-  players: number;
-}
-interface GameRow {
-  game: string;
-  played: number;
-  players: number;
-}
+interface SeriesRow { day: string; metric: string; value: number }
+interface RetentionRow { cohort: string; cohortSize: number; weekOffset: number; players: number }
+interface GameRow { game: string; played: number; players: number }
 interface PublicMetrics {
   updatedAt: string;
   days: number;
@@ -75,9 +69,8 @@ interface PublicMetrics {
   series: SeriesRow[];
 }
 
-// ─── Constants & Metric Specs (Milestone 1 Deliverable 2) ────────────────
-const FLOW_STATE_URL =
-  "https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590";
+// ─── Constants & Specs ───────────────────────────────────────────────────
+const FLOW_STATE_URL = "https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590";
 const KARMA_URL = "https://www.karmahq.org/project/gamearena";
 const DUNE_URL = "https://dune.com/ogazboiz/gamearena";
 const UBI_POOL_ADDRESS = "0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1";
@@ -90,10 +83,12 @@ const RANGES = [
   { days: 365, label: "1Y" },
 ] as const;
 
+type ChartTab = "players" | "verified" | "games" | "economy";
+
 const T = {
   bg: "linear-gradient(180deg, #f5f2ff 0%, #ebe4ff 100%)",
   ink: "#1c0e42",
-  inkMuted: "#52407a", // >= 7:1 on #ffffff
+  inkMuted: "#52407a",
   surface: "#ffffff",
   soft: "#f4f0ff",
   line: "rgba(76, 29, 149, 0.11)",
@@ -232,6 +227,10 @@ const fmtG = (n: number) => {
   return Math.round(n).toLocaleString("en-US");
 };
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const shortDay = (iso: string) => {
+  const d = new Date(iso + "T00:00:00Z");
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+};
 const relTime = (iso: string | null) => {
   if (!iso) return "syncing";
   const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
@@ -277,6 +276,48 @@ function pivotSeries(rows: SeriesRow[], from: string, to: string): Map<string, P
   return out;
 }
 
+function seriesStats(pts: Point[]): { sum: number; avg: number; peak: Point | null } {
+  if (!pts.length) return { sum: 0, avg: 0, peak: null };
+  let sum = 0;
+  let peak = pts[0]!;
+  for (const p of pts) {
+    sum += p.value;
+    if (p.value > peak.value) peak = p;
+  }
+  return { sum, avg: sum / pts.length, peak };
+}
+
+// ─── Inline Mini Sparkline (Stripe / GrowThePie touch) ───────────────────
+function Sparkline({ points, color }: { points: Point[]; color: string }) {
+  if (points.length < 2) return null;
+  const W = 96;
+  const H = 30;
+  const vals = points.map((p) => p.value);
+  const max = Math.max(1, ...vals);
+  const min = Math.min(...vals);
+  const span = Math.max(1, max - min);
+  const coords = points.map((p, i) => {
+    const x = (i / (points.length - 1)) * W;
+    const y = H - 3 - ((p.value - min) / span) * (H - 6);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const d = `M${coords.join(" L")}`;
+  const area = `${d} L${W},${H} L0,${H} Z`;
+  const gid = `sp-${color.replace("#", "")}`;
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" style={{ flex: "none", overflow: "visible" }}>
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.24" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gid})`} />
+      <path d={d} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 // ─── Clean SQL & Definition Inspector Modal ──────────────────────────────
 function SourceModal({ spec, onClose }: { spec: MetricSpec | null; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
@@ -309,14 +350,12 @@ function SourceModal({ spec, onClose }: { spec: MetricSpec | null; onClose: () =
           </div>
           <button type="button" className="im-modal-x" onClick={onClose} aria-label="Close">✕</button>
         </div>
-
         <p className="im-modal-def">{spec.definition}</p>
         <div className="im-modal-formula">
           <span>FORMULA</span>
           <code>{spec.formula}</code>
         </div>
         <pre className="im-modal-sql">{spec.query}</pre>
-
         <div className="im-modal-foot">
           <button type="button" className="im-btn-dark" onClick={copy}>
             {copied ? "✓ SQL copied" : "Copy SQL query"}
@@ -338,7 +377,14 @@ export default function ImpactPage() {
   const [err, setErr] = useState<string | null>(null);
   const [activeSpecId, setActiveSpecId] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
+  const [copiedReport, setCopiedReport] = useState(false);
   const [isDesktop, setIsDesktop] = useState(false);
+
+  // Interactive states
+  const [chartTab, setChartTab] = useState<ChartTab>("players");
+  const [showAllCharts, setShowAllCharts] = useState(false);
+  const [simAmount, setSimAmount] = useState<number | null>(null); // null = live all-time
+  const [hoverCohort, setHoverCohort] = useState<{ cohort: string; size: number; week: number; players: number; pct: number } | null>(null);
 
   useEffect(() => {
     const update = () => setIsDesktop(window.innerWidth >= 900);
@@ -399,6 +445,11 @@ export default function ImpactPage() {
   const hasSpend = !!mo && mo.allTime.spentG > 0;
   const ubiSharePct = hasSpend ? Math.round((mo!.allTime.ubiG / mo!.allTime.spentG) * 100) : 20;
 
+  // Interactive UBI split numbers (either live all-time or simulated amount)
+  const displaySpentG = simAmount ?? (mo?.allTime.spentG ?? 0);
+  const displayUbiG = simAmount !== null ? Math.round(simAmount * 0.2) : (mo?.allTime.ubiG ?? 0);
+  const displayTreasuryG = simAmount !== null ? Math.round(simAmount * 0.8) : (mo?.allTime.keptG ?? 0);
+
   const activeGames = useMemo(
     () => (data?.games ?? []).filter((g) => g.played > 0).sort((a, b) => b.played - a.played),
     [data],
@@ -416,12 +467,41 @@ export default function ImpactPage() {
     data?.retention.find((r) => r.cohort === cohort && r.weekOffset === off);
   const weekOffsets = isDesktop ? [1, 2, 3, 4, 5, 6] : [1, 2, 3];
 
+  const copyDemoDayReport = async () => {
+    if (!data || !ov || !vr || !mo) return;
+    const text = [
+      `GameArena Live On-Chain Snapshot (${data.to} UTC · Celo Block #${fmt(ov.gamepassBlock)})`,
+      `• Active Players: ${fmt(ov.dau)} DAU · ${fmt(ov.wau)} WAU · ${fmt(ov.mau)} MAU`,
+      `• GamePass Wallets: ${fmt(ov.registered)} registered (+${fmt(sumMetric("registered_new"))} in ${days}d)`,
+      `• GoodDollar Verified: ${fmt(vr.verified)} active · ${fmt(vr.lapsed)} lapsed · ${fmt(vr.expiring14d)} expiring <=14d`,
+      `• On-Chain Games: ${fmt(ov.gamesPlayed)} total (+${fmt(sumMetric("games_played"))} in ${days}d)`,
+      `• G$ Economy: ${fmt(mo.allTime.spentG)} G$ spent · ${fmt(mo.allTime.ubiG)} G$ routed to GoodDollar UBI Pool (20%)`,
+      `Verify live: https://gamearenahq.xyz/impact`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedReport(true);
+      setTimeout(() => setCopiedReport(false), 2000);
+    } catch { /* ignore */ }
+  };
+
+  // Spotlight chart summary stats
+  const activePts = seriesMap.get("active_players") ?? [];
+  const gamesPts = seriesMap.get("games_played") ?? [];
+  const spentPts = seriesMap.get("spent_g") ?? [];
+  const ubiPts = seriesMap.get("ubi_g") ?? [];
+  const regPts = seriesMap.get("registered_new") ?? [];
+  const activeSt = useMemo(() => seriesStats(activePts), [activePts]);
+  const gamesSt = useMemo(() => seriesStats(gamesPts), [gamesPts]);
+  const spentSt = useMemo(() => seriesStats(spentPts), [spentPts]);
+  const ubiSt = useMemo(() => seriesStats(ubiPts), [ubiPts]);
+
   return (
     <div className="im-root">
       <AppHeader />
 
       <main className="im-main">
-        {/* Top Bar: Title + Live Status + Range Switcher */}
+        {/* Top Bar: Title + Live Status + Copy Report + Range Switcher */}
         <section className="im-head">
           <div>
             <h1 style={{ fontFamily: T.display }}>Impact &amp; On-Chain Metrics</h1>
@@ -440,18 +520,28 @@ export default function ImpactPage() {
             </div>
           </div>
 
-          <div className="im-ranges" role="group" aria-label="Time window">
-            {RANGES.map((r) => (
-              <button
-                key={r.days}
-                type="button"
-                className={days === r.days ? "on" : ""}
-                onClick={() => setDays(r.days)}
-                aria-pressed={days === r.days}
-              >
-                {r.label}
-              </button>
-            ))}
+          <div className="im-controls">
+            <button
+              type="button"
+              className="im-copy-report"
+              disabled={!data}
+              onClick={() => void copyDemoDayReport()}
+            >
+              {copiedReport ? "✓ Snapshot copied" : "📋 Copy report"}
+            </button>
+            <div className="im-ranges" role="group" aria-label="Time window">
+              {RANGES.map((r) => (
+                <button
+                  key={r.days}
+                  type="button"
+                  className={days === r.days ? "on" : ""}
+                  onClick={() => setDays(r.days)}
+                  aria-pressed={days === r.days}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -462,40 +552,48 @@ export default function ImpactPage() {
           </div>
         )}
 
-        {/* Row 1 · Asymmetric 2-Card Hero Row (Visual Anchor) */}
+        {/* Row 1 · Asymmetric 2-Card Hero Row */}
         <section className="im-hero-grid" aria-label="Core GoodDollar impact metrics">
-          {/* Signature Violet Hero: G$ Economy & 20% UBI Pool */}
+          {/* Signature Violet Hero: Interactive G$ Economy & 20% UBI Split */}
           <article className="im-hero-dark">
             <div className="im-card-top">
-              <span className="im-k-dark">G$ ECONOMY &amp; AUTOMATIC 20% UBI SPLIT</span>
+              <span className="im-k-dark">G$ ECONOMY · AUTOMATIC 80 / 20 CONTRACT SPLIT</span>
               <button type="button" className="im-src-dark" onClick={() => setActiveSpecId("economy")} aria-label="View G$ economy SQL definition">
                 SQL ⓘ
               </button>
             </div>
+
             <div className="im-hero-val">
-              {loading && !mo ? "—" : fmtG(mo?.allTime.spentG ?? 0)}
-              <small>G$ spent on-chain</small>
+              {loading && !mo ? "—" : fmtG(displaySpentG)}
+              <small>{simAmount !== null ? "G$ simulated spend" : "G$ spent on-chain"}</small>
             </div>
-            <div className="im-ubi-bar" aria-hidden="true">
-              <span style={{ width: `${Math.min(100, Math.max(12, ubiSharePct))}%` }} />
+
+            {/* Interactive split presets: Live All-Time vs Simulate */}
+            <div className="im-sim-pills" role="group" aria-label="Inspect live or simulated G$ split">
+              <button type="button" className={simAmount === null ? "on" : ""} onClick={() => setSimAmount(null)}>Live total</button>
+              <button type="button" className={simAmount === 1000 ? "on" : ""} onClick={() => setSimAmount(1000)}>1k G$</button>
+              <button type="button" className={simAmount === 10000 ? "on" : ""} onClick={() => setSimAmount(10000)}>10k G$</button>
+              <button type="button" className={simAmount === 100000 ? "on" : ""} onClick={() => setSimAmount(100000)}>100k G$</button>
             </div>
+
+            <div className="im-flow-bar" aria-hidden="true">
+              <span className="im-flow-ubi" style={{ width: `${simAmount !== null ? 20 : Math.min(100, Math.max(15, ubiSharePct))}%` }} />
+              <span className="im-flow-ops" />
+            </div>
+
             <div className="im-hero-stats">
               <div>
-                <b style={{ color: "#fde68a" }}>{loading && !mo ? "—" : `${fmtG(mo?.allTime.ubiG ?? 0)} G$`}</b>
-                <span>Routed to GoodDollar UBI ({hasSpend ? `${ubiSharePct}%` : "20% split"})</span>
+                <b style={{ color: "#fde68a" }}>{loading && !mo ? "—" : `${fmtG(displayUbiG)} G$`}</b>
+                <span>→ GoodDollar UBI Pool ({simAmount !== null ? "20%" : hasSpend ? `${ubiSharePct}%` : "20% split"})</span>
               </div>
               <div>
-                <b>
-                  {mo && mo.allTime.prizesPaidG > 0
-                    ? `${fmtG(mo.allTime.prizesPaidG)} G$`
-                    : `${fmt(mo?.allTime.purchases ?? 0)} txns`}
-                </b>
+                <b>{loading && !mo ? "—" : `${fmtG(displayTreasuryG)} G$`}</b>
                 <span>
-                  {mo && mo.allTime.prizesPaidG > 0
-                    ? "Recorded prizes paid"
+                  {simAmount !== null
+                    ? "→ Arena operations (80%)"
                     : mo?.period.spentG
-                      ? `+${fmtG(mo.period.spentG)} G$ in ${days}d`
-                      : "PerkShop & HabitatRegistry"}
+                      ? `Operations · +${fmtG(mo.period.spentG)} G$ in ${days}d`
+                      : `${fmt(mo?.allTime.purchases ?? 0)} on-chain purchases`}
                 </span>
               </div>
             </div>
@@ -520,31 +618,36 @@ export default function ImpactPage() {
             <div className="im-hero-stats light">
               <div>
                 <b style={{ color: T.amber }}>{loading && !vr ? "—" : fmt(vr?.lapsed ?? 0)}</b>
-                <span>Lapsed (window expired)</span>
+                <span>Lapsed (expired)</span>
               </div>
               <div>
                 <b>{loading && !vr ? "—" : fmt(vr?.expiring14d ?? 0)}</b>
-                <span>Expiring within 14 days</span>
+                <span>Expiring ≤14d</span>
               </div>
               <div>
-                <b>{everVerified ? `${fmt(everVerified)}` : "—"}</b>
+                <b>{everVerified ? fmt(everVerified) : "—"}</b>
                 <span>Ever face-verified</span>
               </div>
             </div>
           </article>
         </section>
 
-        {/* Row 2 · 3 Crisp Secondary KPI Tiles */}
+        {/* Row 2 · 3 Crisp Secondary KPI Tiles with Inline Sparklines */}
         <section className="im-tri" aria-label="Activity and growth metrics">
           <article className="im-card">
             <div className="im-card-top">
               <span className="im-k">ACTIVE PLAYERS</span>
               <button type="button" className="im-src" onClick={() => setActiveSpecId("active")}>SQL ⓘ</button>
             </div>
-            <div className="im-val">{loading && !ov ? "—" : fmt(ov?.dau ?? 0)} <small>DAU</small></div>
-            <div className="im-sub-row">
-              <span><b>{loading && !ov ? "—" : fmt(ov?.wau ?? 0)}</b> WAU (7d)</span>
-              <span><b>{loading && !ov ? "—" : fmt(ov?.mau ?? 0)}</b> MAU (30d)</span>
+            <div className="im-kpi-body">
+              <div>
+                <div className="im-val">{loading && !ov ? "—" : fmt(ov?.dau ?? 0)} <small>DAU</small></div>
+                <div className="im-sub-row">
+                  <span><b>{loading && !ov ? "—" : fmt(ov?.wau ?? 0)}</b> WAU</span>
+                  <span><b>{loading && !ov ? "—" : fmt(ov?.mau ?? 0)}</b> MAU</span>
+                </div>
+              </div>
+              <Sparkline points={activePts} color={T.cyan} />
             </div>
           </article>
 
@@ -553,10 +656,15 @@ export default function ImpactPage() {
               <span className="im-k">GAMEPASS WALLETS</span>
               <button type="button" className="im-src" onClick={() => setActiveSpecId("wallets")}>SQL ⓘ</button>
             </div>
-            <div className="im-val">{loading && !ov ? "—" : fmt(ov?.registered ?? 0)}</div>
-            <div className="im-sub-row">
-              <span className="im-pill good">+{fmt(sumMetric("registered_new"))} minted ({days}d)</span>
-              <span>{ov?.playersScored ? `${fmt(ov.playersScored)} scored` : "on-chain"}</span>
+            <div className="im-kpi-body">
+              <div>
+                <div className="im-val">{loading && !ov ? "—" : fmt(ov?.registered ?? 0)}</div>
+                <div className="im-sub-row">
+                  <span className="im-pill good">+{fmt(sumMetric("registered_new"))} ({days}d)</span>
+                  <span>{ov?.playersScored ? `${fmt(ov.playersScored)} scored` : "on-chain"}</span>
+                </div>
+              </div>
+              <Sparkline points={regPts} color={T.green} />
             </div>
           </article>
 
@@ -565,114 +673,193 @@ export default function ImpactPage() {
               <span className="im-k">ON-CHAIN GAMES</span>
               <button type="button" className="im-src" onClick={() => setActiveSpecId("games")}>SQL ⓘ</button>
             </div>
-            <div className="im-val">{loading && !ov ? "—" : fmt(ov?.gamesPlayed ?? 0)}</div>
-            <div className="im-sub-row">
-              <span className="im-pill brand">+{fmt(sumMetric("games_played"))} in {days}d</span>
-              <span>Celo verified</span>
+            <div className="im-kpi-body">
+              <div>
+                <div className="im-val">{loading && !ov ? "—" : fmt(ov?.gamesPlayed ?? 0)}</div>
+                <div className="im-sub-row">
+                  <span className="im-pill brand">+{fmt(sumMetric("games_played"))} ({days}d)</span>
+                  <span>Celo verified</span>
+                </div>
+              </div>
+              <Sparkline points={gamesPts} color={T.accent} />
             </div>
           </article>
         </section>
 
-        {/* Row 3 · Interactive SVG Trend Charts */}
-        <section className="im-charts" aria-label="Trend charts">
-          <article className="im-card">
-            <div className="im-card-top">
-              <div>
-                <h2 style={{ fontFamily: T.display }}>Active &amp; New Players</h2>
-                <p className="im-desc">Daily wallets recording an on-chain score vs newly minted GamePass wallets.</p>
-              </div>
-              <button type="button" className="im-src" onClick={() => setActiveSpecId("active")}>SQL ⓘ</button>
+        {/* Row 3 · Interactive Chart Spotlight (Tabbed Full-Width OR All 4 Grid) */}
+        <section className="im-card" aria-label="Interactive trend explorer">
+          <div className="im-spot-head">
+            <div className="im-tabs" role="tablist" aria-label="Metric charts">
+              {([
+                ["players", "Active & New"],
+                ["verified", "Registered & Verified"],
+                ["games", "On-Chain Games"],
+                ["economy", "G$ & 20% UBI"],
+              ] as [ChartTab, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={!showAllCharts && chartTab === id}
+                  className={!showAllCharts && chartTab === id ? "on" : ""}
+                  onClick={() => { setShowAllCharts(false); setChartTab(id); }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <TimeChart
-              height={230}
-              mode="last"
-              series={[
-                { name: "Active players", color: T.cyan, points: seriesMap.get("active_players") ?? [] },
-                { name: "New GamePass wallets", color: T.green, points: seriesMap.get("registered_new") ?? [] },
-              ]}
-            />
-          </article>
+            <div className="im-spot-actions">
+              <button
+                type="button"
+                className={`im-src${showAllCharts ? " active-chip" : ""}`}
+                onClick={() => setShowAllCharts((v) => !v)}
+              >
+                {showAllCharts ? "Spotlight view" : "Show all 4"}
+              </button>
+              <button
+                type="button"
+                className="im-src"
+                onClick={() => setActiveSpecId(chartTab === "players" ? "active" : chartTab)}
+              >
+                SQL ⓘ
+              </button>
+            </div>
+          </div>
 
-          <article className="im-card">
-            <div className="im-card-top">
-              <div>
-                <h2 style={{ fontFamily: T.display }}>Registered &amp; Verified Wallets</h2>
-                <p className="im-desc">Cumulative GamePass wallets vs currently verified GoodDollar humans over time.</p>
+          {!showAllCharts ? (
+            <>
+              {/* Summary Strip for the active tab */}
+              <div className="im-spot-strip">
+                {chartTab === "players" && (
+                  <>
+                    <span>Daily avg active: <b>{activeSt.avg.toFixed(1)}</b></span>
+                    <span>Peak day: <b>{activeSt.peak ? `${fmt(activeSt.peak.value)} on ${shortDay(activeSt.peak.day)}` : "—"}</b></span>
+                    <span>New wallets ({days}d): <b>+{fmt(sumMetric("registered_new"))}</b></span>
+                  </>
+                )}
+                {chartTab === "verified" && (
+                  <>
+                    <span>Verified now: <b>{fmt(vr?.verified ?? 0)}</b></span>
+                    <span>Lapsed: <b>{fmt(vr?.lapsed ?? 0)}</b></span>
+                    <span>Total registered: <b>{fmt(ov?.registered ?? 0)}</b></span>
+                  </>
+                )}
+                {chartTab === "games" && (
+                  <>
+                    <span>Total ({days}d): <b>{fmt(gamesSt.sum)} games</b></span>
+                    <span>Daily avg: <b>{gamesSt.avg.toFixed(1)}</b></span>
+                    <span>Peak day: <b>{gamesSt.peak ? `${fmt(gamesSt.peak.value)} on ${shortDay(gamesSt.peak.day)}` : "—"}</b></span>
+                  </>
+                )}
+                {chartTab === "economy" && (
+                  <>
+                    <span>Spent ({days}d): <b>{fmtG(spentSt.sum)} G$</b></span>
+                    <span>20% to UBI ({days}d): <b>{fmtG(ubiSt.sum)} G$</b></span>
+                    <span>Peak day: <b>{spentSt.peak ? `${fmtG(spentSt.peak.value)} G$ on ${shortDay(spentSt.peak.day)}` : "—"}</b></span>
+                  </>
+                )}
               </div>
-              <button type="button" className="im-src" onClick={() => setActiveSpecId("verified")}>SQL ⓘ</button>
-            </div>
-            <TimeChart
-              height={230}
-              mode="last"
-              series={[
-                { name: "Registered wallets", color: T.accent, points: seriesMap.get("registered_total") ?? [] },
-                { name: "Verified humans", color: T.green, points: seriesMap.get("verified_total") ?? [] },
-              ]}
-            />
-          </article>
 
-          <article className="im-card">
-            <div className="im-card-top">
+              {chartTab === "players" && (
+                <TimeChart
+                  height={270}
+                  mode="last"
+                  series={[
+                    { name: "Active players", color: T.cyan, points: activePts },
+                    { name: "New GamePass wallets", color: T.green, points: regPts },
+                  ]}
+                />
+              )}
+              {chartTab === "verified" && (
+                <TimeChart
+                  height={270}
+                  mode="last"
+                  series={[
+                    { name: "Registered wallets", color: T.accent, points: seriesMap.get("registered_total") ?? [] },
+                    { name: "Verified humans", color: T.green, points: seriesMap.get("verified_total") ?? [] },
+                  ]}
+                />
+              )}
+              {chartTab === "games" && (
+                <TimeChart
+                  height={270}
+                  kind="bar"
+                  series={[{ name: "Games played", color: T.accent, points: gamesPts }]}
+                />
+              )}
+              {chartTab === "economy" && (
+                <TimeChart
+                  height={270}
+                  kind="bar"
+                  unit=" G$"
+                  series={[
+                    { name: "G$ Spent", color: T.accent, points: spentPts },
+                    { name: "20% to UBI", color: T.cyan, points: ubiPts },
+                  ]}
+                />
+              )}
+            </>
+          ) : (
+            <div className="im-charts-all">
               <div>
-                <h2 style={{ fontFamily: T.display }}>On-Chain Games per Day</h2>
-                <p className="im-desc">Verified skill-game runs recorded via GamePass.recordScore() on Celo mainnet.</p>
+                <h3 className="im-sub-h">Active &amp; New GamePass Wallets</h3>
+                <TimeChart height={210} mode="last" series={[{ name: "Active players", color: T.cyan, points: activePts }, { name: "New GamePass wallets", color: T.green, points: regPts }]} />
               </div>
-              <button type="button" className="im-src" onClick={() => setActiveSpecId("games")}>SQL ⓘ</button>
-            </div>
-            <TimeChart
-              height={230}
-              kind="bar"
-              series={[{ name: "Games played", color: T.accent, points: seriesMap.get("games_played") ?? [] }]}
-            />
-          </article>
-
-          <article className="im-card">
-            <div className="im-card-top">
               <div>
-                <h2 style={{ fontFamily: T.display }}>G$ Spent &amp; 20% UBI Flow</h2>
-                <p className="im-desc">On-chain G$ spend across PerkShop and HabitatRegistry with 20% routed to UBI.</p>
+                <h3 className="im-sub-h">Registered &amp; Verified Wallets</h3>
+                <TimeChart height={210} mode="last" series={[{ name: "Registered wallets", color: T.accent, points: seriesMap.get("registered_total") ?? [] }, { name: "Verified humans", color: T.green, points: seriesMap.get("verified_total") ?? [] }]} />
               </div>
-              <button type="button" className="im-src" onClick={() => setActiveSpecId("economy")}>SQL ⓘ</button>
+              <div>
+                <h3 className="im-sub-h">On-Chain Games per Day</h3>
+                <TimeChart height={210} kind="bar" series={[{ name: "Games played", color: T.accent, points: gamesPts }]} />
+              </div>
+              <div>
+                <h3 className="im-sub-h">G$ Spent &amp; 20% UBI Flow</h3>
+                <TimeChart height={210} kind="bar" unit=" G$" series={[{ name: "G$ Spent", color: T.accent, points: spentPts }, { name: "20% to UBI", color: T.cyan, points: ubiPts }]} />
+              </div>
             </div>
-            <TimeChart
-              height={230}
-              kind="bar"
-              unit=" G$"
-              series={[
-                { name: "G$ Spent", color: T.accent, points: seriesMap.get("spent_g") ?? [] },
-                { name: "20% to UBI", color: T.cyan, points: seriesMap.get("ubi_g") ?? [] },
-              ]}
-            />
-          </article>
+          )}
         </section>
 
-        {/* Row 4 · Retention Cohort Heatmap + Verification Breakdown */}
+        {/* Row 4 · Interactive Retention Cohort Heatmap + Verification Breakdown */}
         <section className="im-split" aria-label="Retention and verification breakdown">
           <article className="im-card">
             <div className="im-card-top">
               <div>
                 <h2 style={{ fontFamily: T.display }}>Week-over-Week Retention</h2>
-                <p className="im-desc">Share of each weekly new-wallet cohort returning to record an on-chain score.</p>
+                <p className="im-desc">Hover or tap any cell to inspect exact returning wallet counts.</p>
               </div>
               <button type="button" className="im-src" onClick={() => setActiveSpecId("retention")}>SQL ⓘ</button>
             </div>
+
+            <div className="im-cohort-readout" aria-live="polite">
+              {hoverCohort ? (
+                <>
+                  Cohort <b>{shortDay(hoverCohort.cohort)}</b> ({fmt(hoverCohort.size)} wallets) → Week <b>+{hoverCohort.week}</b>: <b>{fmt(hoverCohort.players)} returned ({hoverCohort.pct}%)</b>
+                </>
+              ) : (
+                "Tap or hover any retention cell to inspect exact wallet counts."
+              )}
+            </div>
+
             {cohorts.length > 0 ? (
               <div className="im-table-wrap">
-                <table className="im-cohort">
+                <table className="im-cohort" onMouseLeave={() => setHoverCohort(null)}>
                   <thead>
                     <tr>
                       <th scope="col">Cohort</th>
                       <th scope="col">N</th>
                       {weekOffsets.map((w) => (
-                        <th key={w} scope="col">+{w}w</th>
+                        <th key={w} scope="col" className={hoverCohort?.week === w ? "hi" : ""}>+{w}w</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
                     {cohorts.map((c) => {
                       const size = cellOf(c, 0)?.cohortSize ?? 0;
+                      const rowActive = hoverCohort?.cohort === c;
                       return (
-                        <tr key={c}>
+                        <tr key={c} className={rowActive ? "row-hi" : ""}>
                           <td className="im-c-date">{c.slice(5, 10)}</td>
                           <td className="im-c-n">{fmt(size)}</td>
                           {weekOffsets.map((w) => {
@@ -680,8 +867,15 @@ export default function ImpactPage() {
                             const pct = x && size > 0 ? Math.round((x.players / size) * 100) : null;
                             const fill = pct === null ? "#f8f5ff" : `rgba(109, 40, 217, ${Math.min(1, 0.12 + (pct / 100) * 0.88)})`;
                             const fg = pct !== null && pct >= 72 ? "#ffffff" : T.ink;
+                            const selected = rowActive && hoverCohort?.week === w;
                             return (
-                              <td key={w} style={{ background: fill, color: fg }} className="im-c-cell">
+                              <td
+                                key={w}
+                                style={{ background: fill, color: fg }}
+                                className={`im-c-cell${selected ? " sel" : ""}${pct !== null ? " live" : ""}`}
+                                onMouseEnter={() => { if (pct !== null && x) setHoverCohort({ cohort: c, size, week: w, players: x.players, pct }); }}
+                                onClick={() => { if (pct !== null && x) setHoverCohort({ cohort: c, size, week: w, players: x.players, pct }); }}
+                              >
                                 {pct === null ? "—" : `${pct}%`}
                               </td>
                             );
@@ -809,8 +1003,18 @@ export default function ImpactPage() {
         .im-live { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
         .im-dot { width: 8px; height: 8px; border-radius: 50%; background: ${T.green}; box-shadow: 0 0 0 4px rgba(21,128,61,0.18); flex: none; }
 
-        .im-ranges { display: inline-flex; background: rgba(255,255,255,0.85); border: 1px solid ${T.line}; border-radius: 14px; padding: 4px; gap: 3px; box-shadow: 0 4px 16px -10px rgba(76,29,149,0.25); }
-        .im-ranges button { min-width: 48px; min-height: 40px; border: none; border-radius: 10px; background: transparent; color: ${T.inkMuted}; font-weight: 800; font-size: 13px; cursor: pointer; transition: background 0.15s, color 0.15s; }
+        .im-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .im-copy-report {
+          min-height: 44px; padding: 0 14px; border-radius: 14px; border: 1px solid ${T.line};
+          background: #fff; color: ${T.ink}; font-size: 13px; font-weight: 800; cursor: pointer;
+          box-shadow: 0 4px 16px -10px rgba(76,29,149,0.22); transition: transform 0.12s, background 0.15s;
+        }
+        .im-copy-report:hover { background: ${T.soft}; }
+        .im-copy-report:active { transform: scale(0.97); }
+        .im-copy-report:disabled { opacity: 0.5; cursor: default; }
+
+        .im-ranges { display: inline-flex; background: rgba(255,255,255,0.88); border: 1px solid ${T.line}; border-radius: 14px; padding: 3px; gap: 3px; box-shadow: 0 4px 16px -10px rgba(76,29,149,0.25); }
+        .im-ranges button { min-width: 46px; min-height: 38px; border: none; border-radius: 10px; background: transparent; color: ${T.inkMuted}; font-weight: 800; font-size: 13px; cursor: pointer; transition: background 0.15s, color 0.15s; }
         .im-ranges button.on { background: ${T.accent}; color: #fff; box-shadow: 0 2px 8px -2px rgba(109,40,217,0.5); }
 
         .im-err { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-radius: 16px; background: #fee2e2; color: #991b1b; font-size: 13.5px; font-weight: 700; }
@@ -821,21 +1025,31 @@ export default function ImpactPage() {
         @media (min-width: 820px) { .im-hero-grid { grid-template-columns: 1.15fr 1fr; } }
 
         .im-hero-dark {
-          border-radius: 22px; padding: 22px; color: #fff; display: flex; flex-direction: column; gap: 14px;
+          border-radius: 22px; padding: 22px; color: #fff; display: flex; flex-direction: column; gap: 12px;
           background: radial-gradient(120% 140% at 0% 0%, #6d28d9 0%, #3b1086 58%, #22094f 100%);
           box-shadow: 0 18px 40px -20px rgba(46, 16, 101, 0.65);
         }
         .im-k-dark { font-size: 11px; font-weight: 800; letter-spacing: 0.13em; color: rgba(255,255,255,0.75); }
         .im-src-dark {
-          min-height: 36px; padding: 0 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22);
+          min-height: 34px; padding: 0 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22);
           background: rgba(255,255,255,0.1); color: #fff; font-size: 11.5px; font-weight: 800; cursor: pointer;
         }
         .im-src-dark:hover { background: rgba(255,255,255,0.18); }
         .im-hero-val { font-size: clamp(34px, 6vw, 46px); font-weight: 900; line-height: 1.02; color: #fff; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
         .im-hero-val small { font-size: 14px; font-weight: 700; color: rgba(255,255,255,0.76); }
-        .im-ubi-bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
-        .im-ubi-bar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #fde68a, #f59e0b); }
-        .im-hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 4px; }
+
+        .im-sim-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+        .im-sim-pills button {
+          min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22);
+          background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.86); font-size: 11.5px; font-weight: 800; cursor: pointer; transition: all 0.15s;
+        }
+        .im-sim-pills button.on { background: #fde68a; border-color: #fde68a; color: #3b0764; }
+
+        .im-flow-bar { height: 9px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; display: flex; gap: 3px; }
+        .im-flow-ubi { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #fde68a, #f59e0b); transition: width 0.3s ease; }
+        .im-flow-ops { flex: 1; height: 100%; border-radius: 999px; background: rgba(255,255,255,0.28); }
+
+        .im-hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 2px; }
         .im-hero-stats.light { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .im-hero-stats b { display: block; font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; }
         .im-hero-stats span { display: block; font-size: 12px; color: rgba(255,255,255,0.75); margin-top: 2px; line-height: 1.3; }
@@ -844,16 +1058,17 @@ export default function ImpactPage() {
         .im-hero-light { justify-content: space-between; }
         .im-val-lg { font-size: clamp(34px, 6vw, 46px); font-weight: 900; line-height: 1.02; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
         .im-val-lg small { font-size: 14px; font-weight: 700; color: ${T.inkMuted}; }
-        .im-ver-bar { height: 8px; border-radius: 999px; background: #f3effc; overflow: hidden; display: flex; gap: 2px; }
-        .im-ver-bar i { display: block; height: 100%; border-radius: 999px; }
+        .im-ver-bar { height: 9px; border-radius: 999px; background: #f3effc; overflow: hidden; display: flex; gap: 3px; }
+        .im-ver-bar i { display: block; height: 100%; border-radius: 999px; transition: width 0.35s ease; }
 
-        /* Row 2: 3 Secondary Stat Tiles */
+        /* Row 2: 3 Secondary Stat Tiles with Sparklines */
         .im-tri { display: grid; grid-template-columns: 1fr; gap: 14px; }
         @media (min-width: 720px) { .im-tri { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        .im-kpi-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
 
         .im-card {
           background: #fff; border: 1px solid ${T.line}; border-radius: 22px; padding: 20px;
-          display: flex; flex-direction: column; gap: 10px; min-width: 0;
+          display: flex; flex-direction: column; gap: 12px; min-width: 0;
           box-shadow: 0 1px 2px rgba(28, 14, 66, 0.04), 0 14px 32px -22px rgba(76, 29, 149, 0.25);
         }
         .im-card h2 { margin: 0; font-size: 19px; font-weight: 400; color: ${T.ink}; }
@@ -866,27 +1081,52 @@ export default function ImpactPage() {
           display: inline-flex; align-items: center; transition: background 0.15s;
         }
         .im-src:hover { background: #e9d5ff; }
+        .im-src.active-chip { background: ${T.accent}; color: #fff; border-color: ${T.accent}; }
         .im-val { font-size: clamp(28px, 4.5vw, 34px); font-weight: 900; line-height: 1.05; color: ${T.ink}; font-variant-numeric: tabular-nums; }
         .im-val small { font-size: 13px; font-weight: 700; color: ${T.inkMuted}; }
-        .im-sub-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; color: ${T.inkMuted}; font-variant-numeric: tabular-nums; }
+        .im-sub-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 12.5px; color: ${T.inkMuted}; font-variant-numeric: tabular-nums; }
         .im-sub-row b { color: ${T.ink}; }
-        .im-pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+        .im-pill { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
         .im-pill.good { background: #dcfce7; color: #166534; }
         .im-pill.brand { background: #f3e8ff; color: ${T.accent}; }
 
-        .im-charts { display: grid; grid-template-columns: 1fr; gap: 16px; }
-        @media (min-width: 820px) { .im-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        /* Row 3: Interactive Spotlight Charts */
+        .im-spot-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+        .im-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+        .im-tabs button {
+          min-height: 38px; padding: 0 14px; border-radius: 12px; border: 1px solid ${T.line};
+          background: ${T.soft}; color: ${T.inkMuted}; font-size: 13px; font-weight: 800; cursor: pointer; transition: all 0.15s;
+        }
+        .im-tabs button.on { background: ${T.accent}; border-color: ${T.accent}; color: #fff; box-shadow: 0 4px 12px -4px rgba(109,40,217,0.45); }
+        .im-spot-actions { display: inline-flex; align-items: center; gap: 6px; }
+        .im-spot-strip {
+          display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 10px 14px; border-radius: 14px;
+          background: #faf7ff; border: 1px solid ${T.line}; font-size: 13px; color: ${T.inkMuted}; font-variant-numeric: tabular-nums;
+        }
+        .im-spot-strip b { color: ${T.ink}; }
+        .im-charts-all { display: grid; grid-template-columns: 1fr; gap: 20px; }
+        @media (min-width: 820px) { .im-charts-all { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .im-sub-h { margin: 0 0 8px; font-size: 14px; font-weight: 800; color: ${T.ink}; }
 
+        /* Row 4: Interactive Retention Heatmap + Verification Donut */
         .im-split { display: grid; grid-template-columns: 1fr; gap: 16px; }
         @media (min-width: 860px) { .im-split { grid-template-columns: 1.35fr 1fr; } }
-
+        .im-cohort-readout {
+          padding: 9px 12px; border-radius: 12px; background: #faf7ff; border: 1px solid ${T.line};
+          font-size: 12.5px; color: ${T.inkMuted}; font-variant-numeric: tabular-nums;
+        }
+        .im-cohort-readout b { color: ${T.ink}; }
         .im-table-wrap { width: 100%; overflow-x: auto; }
         .im-cohort { width: 100%; border-collapse: separate; border-spacing: 5px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
         .im-cohort th { font-size: 11px; font-weight: 800; color: ${T.inkMuted}; text-align: center; padding: 4px 2px; }
         .im-cohort th:first-child { text-align: left; }
+        .im-cohort th.hi { color: ${T.accent}; }
+        .im-cohort tr.row-hi .im-c-date { color: ${T.accent}; }
         .im-c-date { font-weight: 700; color: ${T.ink}; white-space: nowrap; }
         .im-c-n { font-weight: 800; color: ${T.inkMuted}; text-align: center; }
-        .im-c-cell { min-width: 44px; height: 34px; border-radius: 9px; text-align: center; font-weight: 800; }
+        .im-c-cell { min-width: 44px; height: 34px; border-radius: 9px; text-align: center; font-weight: 800; transition: transform 0.12s, box-shadow 0.12s; }
+        .im-c-cell.live { cursor: pointer; }
+        .im-c-cell.sel { transform: scale(1.06); box-shadow: 0 0 0 2px ${T.ink}; }
         .im-empty { margin: 8px 0 0; font-size: 13.5px; color: ${T.inkMuted}; }
 
         .im-vote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 22px 24px; border-radius: 22px; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 60%, #3b0f8f 100%); color: #fff; box-shadow: 0 16px 36px -20px rgba(76, 29, 149, 0.65); }
@@ -926,7 +1166,7 @@ export default function ImpactPage() {
         .im-btn-link { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1.5px solid ${T.line}; color: ${T.accent}; font-size: 13.5px; font-weight: 800; text-decoration: none; display: inline-flex; align-items: center; }
 
         @media (max-width: 640px) {
-          .im-src, .im-src-dark, .im-mini-btn, .im-mini-link, .im-ranges button { min-height: 44px; }
+          .im-src, .im-src-dark, .im-mini-btn, .im-mini-link, .im-ranges button, .im-tabs button, .im-sim-pills button { min-height: 44px; }
         }
       `}</style>
     </div>
