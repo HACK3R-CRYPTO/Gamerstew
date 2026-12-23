@@ -1,11 +1,11 @@
 "use client";
 
 // ─── /impact · Milestone 1 Public Metrics Panel ──────────────────────────
-// Public, zero-login on-chain metrics dashboard for GoodDollar, Flow State
+// Modern, zero-login on-chain transparency dashboard for GoodDollar, Flow State
 // voters, grant reviewers, and players. Powered by GET /api/public-metrics
-// (same SQL RPCs and Celo chain indexers as /admin, strictly aggregate-only,
-// 5-minute cached, zero PII). Every metric carries its written definition and
-// the exact SQL/chain query behind it.
+// (same SQL RPCs & Celo chain indexers as /admin, strictly aggregate-only,
+// 5-minute cached, zero PII). Clicking any card's "Source" button opens a clean
+// SQL & Definition Inspector modal — never stretching or breaking the card grid.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -75,7 +75,7 @@ interface PublicMetrics {
   series: SeriesRow[];
 }
 
-// ─── Constants & Definitions (Milestone 1 Deliverable 2) ──────────────────
+// ─── Constants & Metric Specs (Milestone 1 Deliverable 2) ────────────────
 const FLOW_STATE_URL =
   "https://flowstate.network/flow-councils/42220/0x889e0aadaa3f8b28a794ef70da147827c620a590";
 const KARMA_URL = "https://www.karmahq.org/project/gamearena";
@@ -91,16 +91,15 @@ const RANGES = [
 ] as const;
 
 const T = {
-  bg: "linear-gradient(180deg, #f3eeff 0%, #e6dcff 100%)",
-  ink: "#22104f",
-  inkMuted: "#4c3575", // >= 7:1 on #ffffff
+  bg: "linear-gradient(180deg, #f5f2ff 0%, #ebe4ff 100%)",
+  ink: "#1c0e42",
+  inkMuted: "#52407a", // >= 7:1 on #ffffff
   surface: "#ffffff",
-  soft: "#f3eeff",
-  line: "#e6dcff",
+  soft: "#f4f0ff",
+  line: "rgba(76, 29, 149, 0.11)",
   accent: "#6d28d9",
   green: "#15803d",
   amber: "#b45309",
-  red: "#be123c",
   cyan: "#0e7490",
   display: '"Melon Pop", "Fredoka", system-ui, sans-serif',
   body: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif',
@@ -109,6 +108,7 @@ const T = {
 
 interface MetricSpec {
   id: string;
+  title: string;
   definition: string;
   formula: string;
   query: string;
@@ -120,6 +120,7 @@ function getSpecs(days: number, from: string, to: string): Record<string, Metric
   return {
     active: {
       id: "active",
+      title: "Active Players (DAU / WAU / MAU)",
       definition: "Unique wallets that played at least one verified session or recorded an on-chain score on Celo mainnet within the window (1d = DAU, 7d = WAU, 30d = MAU).",
       formula: "COUNT(DISTINCT wallet) FROM (chain_scores UNION game_sessions) IN window",
       query: `-- Window: ${from} to ${to} (${days}d) · synced from GamePass & verified sessions
@@ -137,6 +138,7 @@ FROM (
     },
     wallets: {
       id: "wallets",
+      title: "Registered GamePass Wallets",
       definition: "Total unique player wallets holding a minted GamePass NFT on Celo mainnet, plus new GamePass mints in the selected window.",
       formula: "COUNT(DISTINCT wallet) FROM GamePass Mint events",
       query: `-- Window: ${from} to ${to} (${days}d)
@@ -149,6 +151,7 @@ FROM chain_mints; -- GamePass (${CONTRACT_ADDRESSES.GAME_PASS})`,
     },
     verified: {
       id: "verified",
+      title: "GoodDollar Verified Humans & Lapses",
       definition: "Wallets currently passing GoodDollar Identity.isWhitelisted(wallet) on Celo mainnet, plus wallets whose verification window expired (lapsed).",
       formula: "isWhitelisted(wallet) = true (Active) vs everVerified = true AND isWhitelisted = false (Lapsed)",
       query: `-- Swept continuously against GoodDollar Identity (${GOODDOLLAR_IDENTITY})
@@ -162,19 +165,21 @@ FROM wallet_verification_state;`,
     },
     games: {
       id: "games",
+      title: "On-Chain Verified Games",
       definition: "Total skill-game rounds verified by the backend and written on-chain via GamePass.recordScore() on Celo mainnet.",
-      formula: "COUNT(*) FROM GamePass ScoreRecorded events (all skill games)",
+      formula: "SUM(value) FROM daily_metrics WHERE metric = 'games_played'",
       query: `-- Window: ${from} to ${to} (${days}d)
 SELECT
   SUM(value) AS games_played_all_time,
   SUM(value) FILTER (WHERE day BETWEEN '${from}' AND '${to}') AS period_games
 FROM daily_metrics WHERE metric = 'games_played';`,
-      verifyUrl: DUNE_URL,
-      verifyLabel: "Open in Dune",
+      verifyUrl: `https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`,
+      verifyLabel: "GamePass on CeloScan",
     },
     economy: {
       id: "economy",
-      definition: "Total G$ spent on PerkShop and HabitatRegistry on-chain. Every purchase splits automatically inside the contract: 80% treasury, 20% to GoodDollar UBI Pool.",
+      title: "G$ Economy & 20% UBI Pool Split",
+      definition: "Total G$ spent on PerkShop and HabitatRegistry on-chain. Every purchase splits automatically inside the contract: 80% treasury, 20% directly to the GoodDollar UBI Pool.",
       formula: "SUM(amount_g) from PerkPurchased & HabitatUnlocked events; UBI = 20% contract split",
       query: `-- Window: ${from} to ${to} (${days}d)
 SELECT
@@ -187,13 +192,14 @@ FROM indexed_purchases; -- PerkShop + HabitatRegistry on Celo`,
     },
     retention: {
       id: "retention",
-      definition: "Percentage of each weekly new-player cohort that recorded at least one on-chain game in week +1, +2, +3 and beyond.",
+      title: "Week-over-Week Retention Cohorts",
+      definition: "Percentage of each weekly new-player cohort that returned to record at least one on-chain game in week +1, +2, +3 and beyond.",
       formula: "cohort_active_in_week_k / cohort_size * 100",
       query: `SELECT cohort_week, cohort_size, week_offset,
   ROUND(100.0 * active_players / NULLIF(cohort_size, 0), 1) AS retention_pct
 FROM admin_retention(8); -- 8-week on-chain cohort matrix`,
-      verifyUrl: DUNE_URL,
-      verifyLabel: "Open in Dune",
+      verifyUrl: `https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`,
+      verifyLabel: "Verify on CeloScan",
     },
   };
 }
@@ -271,10 +277,20 @@ function pivotSeries(rows: SeriesRow[], from: string, to: string): Map<string, P
   return out;
 }
 
-// ─── Reusable Source / Definition Tray ───────────────────────────────────
-function SourceTray({ spec, open }: { spec: MetricSpec; open: boolean }) {
+// ─── Clean SQL & Definition Inspector Modal ──────────────────────────────
+function SourceModal({ spec, onClose }: { spec: MetricSpec | null; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
-  if (!open) return null;
+
+  useEffect(() => {
+    if (!spec) return;
+    setCopied(false);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [spec, onClose]);
+
+  if (!spec) return null;
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(spec.query);
@@ -282,14 +298,33 @@ function SourceTray({ spec, open }: { spec: MetricSpec; open: boolean }) {
       setTimeout(() => setCopied(false), 1600);
     } catch { /* ignore */ }
   };
+
   return (
-    <div className="im-tray" role="region" aria-label="Metric definition and query">
-      <p className="im-tray-def"><b>Definition:</b> {spec.definition}</p>
-      <p className="im-tray-form"><b>Formula:</b> <code>{spec.formula}</code></p>
-      <pre className="im-tray-sql">{spec.query}</pre>
-      <div className="im-tray-foot">
-        <button type="button" onClick={copy} className="im-mini-btn">{copied ? "✓ Query copied" : "Copy SQL"}</button>
-        <a href={spec.verifyUrl} target="_blank" rel="noopener noreferrer" className="im-mini-link">{spec.verifyLabel} ↗</a>
+    <div className="im-modal-bg" role="dialog" aria-modal="true" aria-label={spec.title} onClick={onClose}>
+      <div className="im-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="im-modal-head">
+          <div>
+            <div className="im-k">METRIC DEFINITION &amp; SQL SOURCE</div>
+            <h3 style={{ fontFamily: T.display }}>{spec.title}</h3>
+          </div>
+          <button type="button" className="im-modal-x" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        <p className="im-modal-def">{spec.definition}</p>
+        <div className="im-modal-formula">
+          <span>FORMULA</span>
+          <code>{spec.formula}</code>
+        </div>
+        <pre className="im-modal-sql">{spec.query}</pre>
+
+        <div className="im-modal-foot">
+          <button type="button" className="im-btn-dark" onClick={copy}>
+            {copied ? "✓ SQL copied" : "Copy SQL query"}
+          </button>
+          <a href={spec.verifyUrl} target="_blank" rel="noopener noreferrer" className="im-btn-link">
+            {spec.verifyLabel} ↗
+          </a>
+        </div>
       </div>
     </div>
   );
@@ -301,7 +336,7 @@ export default function ImpactPage() {
   const [data, setData] = useState<PublicMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [openSource, setOpenSource] = useState<string | null>(null);
+  const [activeSpecId, setActiveSpecId] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
 
@@ -340,7 +375,6 @@ export default function ImpactPage() {
   }, [data]);
 
   const sumMetric = (name: string) => (seriesMap.get(name) ?? []).reduce((a, p) => a + p.value, 0);
-  const toggleSource = (id: string) => setOpenSource((cur) => (cur === id ? null : id));
 
   const copyAddress = async (addr: string) => {
     try {
@@ -357,10 +391,14 @@ export default function ImpactPage() {
     () => getSpecs(days, data?.from ?? "start", data?.to ?? "today"),
     [days, data?.from, data?.to],
   );
+  const activeSpec = activeSpecId ? (SPECS[activeSpecId] ?? null) : null;
+
   const checkedWallets = vr ? vr.verified + vr.lapsed + vr.never + vr.blacklisted : 0;
   const everVerified = vr ? vr.verified + vr.lapsed : 0;
+  const verifiedPct = everVerified > 0 ? Math.round(((vr?.verified ?? 0) / everVerified) * 100) : 0;
   const hasSpend = !!mo && mo.allTime.spentG > 0;
   const ubiSharePct = hasSpend ? Math.round((mo!.allTime.ubiG / mo!.allTime.spentG) * 100) : 20;
+
   const activeGames = useMemo(
     () => (data?.games ?? []).filter((g) => g.played > 0).sort((a, b) => b.played - a.played),
     [data],
@@ -383,19 +421,25 @@ export default function ImpactPage() {
       <AppHeader />
 
       <main className="im-main">
-        {/* Header · Stripe/Linear live status bar */}
+        {/* Top Bar: Title + Live Status + Range Switcher */}
         <section className="im-head">
           <div>
             <h1 style={{ fontFamily: T.display }}>Impact &amp; On-Chain Metrics</h1>
-            <div className="im-live">
-              <span className="im-dot" aria-hidden="true" />
-              <span>
+            <div className="im-meta-row">
+              <span className="im-live">
+                <i className="im-dot" aria-hidden="true" />
                 Celo Mainnet
                 {ov?.gamepassBlock ? ` · Block #${fmt(ov.gamepassBlock)}` : ""}
                 {data?.updatedAt ? ` · Synced ${relTime(data.updatedAt)}` : ""}
               </span>
+              <span className="im-sep" aria-hidden="true">·</span>
+              <a href={`https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`} target="_blank" rel="noopener noreferrer">CeloScan ↗</a>
+              <a href={FLOW_STATE_URL} target="_blank" rel="noopener noreferrer">Flow State ↗</a>
+              <a href={KARMA_URL} target="_blank" rel="noopener noreferrer">Karma GAP ↗</a>
+              <a href={`/api/public-metrics?days=${days}`} target="_blank" rel="noopener noreferrer">JSON API ↗</a>
             </div>
           </div>
+
           <div className="im-ranges" role="group" aria-label="Time window">
             {RANGES.map((r) => (
               <button
@@ -411,14 +455,6 @@ export default function ImpactPage() {
           </div>
         </section>
 
-        {/* 5-Second Proof Strip */}
-        <nav className="im-proof" aria-label="Independent verification links">
-          <a href={`https://celoscan.io/address/${CONTRACT_ADDRESSES.GAME_PASS}`} target="_blank" rel="noopener noreferrer">CeloScan GamePass ↗</a>
-          <a href={FLOW_STATE_URL} target="_blank" rel="noopener noreferrer">Flow State Council ↗</a>
-          <a href={KARMA_URL} target="_blank" rel="noopener noreferrer">Karma GAP ↗</a>
-          <a href={`/api/public-metrics?days=${days}`} target="_blank" rel="noopener noreferrer">Public JSON API ↗</a>
-        </nav>
-
         {err && (
           <div className="im-err" role="alert">
             <span>{err}</span>
@@ -426,95 +462,127 @@ export default function ImpactPage() {
           </div>
         )}
 
-        {/* Tier 1 · 5-Card KPI Bento */}
-        <section className="im-bento" aria-label="Key metrics">
-          {/* 1. Active Players */}
+        {/* Row 1 · Asymmetric 2-Card Hero Row (Visual Anchor) */}
+        <section className="im-hero-grid" aria-label="Core GoodDollar impact metrics">
+          {/* Signature Violet Hero: G$ Economy & 20% UBI Pool */}
+          <article className="im-hero-dark">
+            <div className="im-card-top">
+              <span className="im-k-dark">G$ ECONOMY &amp; AUTOMATIC 20% UBI SPLIT</span>
+              <button type="button" className="im-src-dark" onClick={() => setActiveSpecId("economy")} aria-label="View G$ economy SQL definition">
+                SQL ⓘ
+              </button>
+            </div>
+            <div className="im-hero-val">
+              {loading && !mo ? "—" : fmtG(mo?.allTime.spentG ?? 0)}
+              <small>G$ spent on-chain</small>
+            </div>
+            <div className="im-ubi-bar" aria-hidden="true">
+              <span style={{ width: `${Math.min(100, Math.max(12, ubiSharePct))}%` }} />
+            </div>
+            <div className="im-hero-stats">
+              <div>
+                <b style={{ color: "#fde68a" }}>{loading && !mo ? "—" : `${fmtG(mo?.allTime.ubiG ?? 0)} G$`}</b>
+                <span>Routed to GoodDollar UBI ({hasSpend ? `${ubiSharePct}%` : "20% split"})</span>
+              </div>
+              <div>
+                <b>
+                  {mo && mo.allTime.prizesPaidG > 0
+                    ? `${fmtG(mo.allTime.prizesPaidG)} G$`
+                    : `${fmt(mo?.allTime.purchases ?? 0)} txns`}
+                </b>
+                <span>
+                  {mo && mo.allTime.prizesPaidG > 0
+                    ? "Recorded prizes paid"
+                    : mo?.period.spentG
+                      ? `+${fmtG(mo.period.spentG)} G$ in ${days}d`
+                      : "PerkShop & HabitatRegistry"}
+                </span>
+              </div>
+            </div>
+          </article>
+
+          {/* Elevated Light Hero: GoodDollar Verified Humans + Lapses */}
+          <article className="im-card im-hero-light">
+            <div className="im-card-top">
+              <span className="im-k">GOODDOLLAR VERIFIED HUMANS</span>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("verified")} aria-label="View verification SQL definition">
+                SQL ⓘ
+              </button>
+            </div>
+            <div className="im-val-lg" style={{ color: T.green }}>
+              {loading && !vr ? "—" : fmt(vr?.verified ?? 0)}
+              <small>active right now</small>
+            </div>
+            <div className="im-ver-bar" aria-hidden="true">
+              <i style={{ width: `${verifiedPct}%`, background: T.green }} />
+              <i style={{ width: `${Math.max(0, 100 - verifiedPct)}%`, background: "#f59e0b" }} />
+            </div>
+            <div className="im-hero-stats light">
+              <div>
+                <b style={{ color: T.amber }}>{loading && !vr ? "—" : fmt(vr?.lapsed ?? 0)}</b>
+                <span>Lapsed (window expired)</span>
+              </div>
+              <div>
+                <b>{loading && !vr ? "—" : fmt(vr?.expiring14d ?? 0)}</b>
+                <span>Expiring within 14 days</span>
+              </div>
+              <div>
+                <b>{everVerified ? `${fmt(everVerified)}` : "—"}</b>
+                <span>Ever face-verified</span>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        {/* Row 2 · 3 Crisp Secondary KPI Tiles */}
+        <section className="im-tri" aria-label="Activity and growth metrics">
           <article className="im-card">
             <div className="im-card-top">
               <span className="im-k">ACTIVE PLAYERS</span>
-              <button type="button" className="im-src" aria-expanded={openSource === "active"} onClick={() => toggleSource("active")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("active")}>SQL ⓘ</button>
             </div>
             <div className="im-val">{loading && !ov ? "—" : fmt(ov?.dau ?? 0)} <small>DAU</small></div>
             <div className="im-sub-row">
               <span><b>{loading && !ov ? "—" : fmt(ov?.wau ?? 0)}</b> WAU (7d)</span>
               <span><b>{loading && !ov ? "—" : fmt(ov?.mau ?? 0)}</b> MAU (30d)</span>
             </div>
-            <SourceTray spec={SPECS.active} open={openSource === "active"} />
           </article>
 
-          {/* 2. Wallets */}
           <article className="im-card">
             <div className="im-card-top">
-              <span className="im-k">WALLETS</span>
-              <button type="button" className="im-src" aria-expanded={openSource === "wallets"} onClick={() => toggleSource("wallets")}>ⓘ Source</button>
+              <span className="im-k">GAMEPASS WALLETS</span>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("wallets")}>SQL ⓘ</button>
             </div>
             <div className="im-val">{loading && !ov ? "—" : fmt(ov?.registered ?? 0)}</div>
             <div className="im-sub-row">
               <span className="im-pill good">+{fmt(sumMetric("registered_new"))} minted ({days}d)</span>
               <span>{ov?.playersScored ? `${fmt(ov.playersScored)} scored` : "on-chain"}</span>
             </div>
-            <SourceTray spec={SPECS.wallets} open={openSource === "wallets"} />
           </article>
 
-          {/* 3. Verified Humans + Lapses */}
-          <article className="im-card">
-            <div className="im-card-top">
-              <span className="im-k">VERIFIED HUMANS</span>
-              <button type="button" className="im-src" aria-expanded={openSource === "verified"} onClick={() => toggleSource("verified")}>ⓘ Source</button>
-            </div>
-            <div className="im-val" style={{ color: T.green }}>{loading && !vr ? "—" : fmt(vr?.verified ?? 0)}</div>
-            <div className="im-sub-row">
-              <span className="im-pill warn">{fmt(vr?.lapsed ?? 0)} lapsed</span>
-              <span>{vr?.expiring14d ? `${fmt(vr.expiring14d)} expiring ≤14d` : checkedWallets ? `${Math.round(((vr?.verified ?? 0) / checkedWallets) * 100)}% of checked` : "GoodDollar"}</span>
-            </div>
-            <SourceTray spec={SPECS.verified} open={openSource === "verified"} />
-          </article>
-
-          {/* 4. On-Chain Games */}
           <article className="im-card">
             <div className="im-card-top">
               <span className="im-k">ON-CHAIN GAMES</span>
-              <button type="button" className="im-src" aria-expanded={openSource === "games"} onClick={() => toggleSource("games")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("games")}>SQL ⓘ</button>
             </div>
             <div className="im-val">{loading && !ov ? "—" : fmt(ov?.gamesPlayed ?? 0)}</div>
             <div className="im-sub-row">
               <span className="im-pill brand">+{fmt(sumMetric("games_played"))} in {days}d</span>
               <span>Celo verified</span>
             </div>
-            <SourceTray spec={SPECS.games} open={openSource === "games"} />
-          </article>
-
-          {/* 5. G$ Spent & 20% UBI Pool */}
-          <article className="im-card im-card-wide">
-            <div className="im-card-top">
-              <span className="im-k">G$ SPENT &amp; 20% UBI POOL</span>
-              <button type="button" className="im-src" aria-expanded={openSource === "economy"} onClick={() => toggleSource("economy")}>ⓘ Source</button>
-            </div>
-            <div className="im-val">
-              {loading && !mo ? "—" : fmtG(mo?.allTime.spentG ?? 0)} <small>G$ spent</small>
-            </div>
-            <div className="im-sub-row">
-              <span className="im-pill ubi">
-                {fmtG(mo?.allTime.ubiG ?? 0)} G$ to UBI Pool ({hasSpend ? `${ubiSharePct}%` : "20% split"})
-              </span>
-              {mo && mo.period.spentG > 0 && <span><b>+{fmtG(mo.period.spentG)} G$</b> in {days}d</span>}
-              <span><b>{fmtG(mo?.allTime.prizesPaidG ?? 0)} G$</b> paid to players</span>
-            </div>
-            <SourceTray spec={SPECS.economy} open={openSource === "economy"} />
           </article>
         </section>
 
-        {/* Tier 2 · Interactive SVG Trend Charts */}
+        {/* Row 3 · Interactive SVG Trend Charts */}
         <section className="im-charts" aria-label="Trend charts">
           <article className="im-card">
             <div className="im-card-top">
               <div>
                 <h2 style={{ fontFamily: T.display }}>Active &amp; New Players</h2>
-                <p className="im-desc">Daily wallets recording an on-chain score vs newly registered GamePass wallets.</p>
+                <p className="im-desc">Daily wallets recording an on-chain score vs newly minted GamePass wallets.</p>
               </div>
-              <button type="button" className="im-src" aria-expanded={openSource === "chart-active"} onClick={() => toggleSource("chart-active")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("active")}>SQL ⓘ</button>
             </div>
-            <SourceTray spec={SPECS.active} open={openSource === "chart-active"} />
             <TimeChart
               height={230}
               mode="last"
@@ -529,11 +597,10 @@ export default function ImpactPage() {
             <div className="im-card-top">
               <div>
                 <h2 style={{ fontFamily: T.display }}>Registered &amp; Verified Wallets</h2>
-                <p className="im-desc">Cumulative GamePass wallets vs currently verified GoodDollar humans. Live lapses ({fmt(vr?.lapsed ?? 0)}) are shown in the KPI and breakdown below.</p>
+                <p className="im-desc">Cumulative GamePass wallets vs currently verified GoodDollar humans over time.</p>
               </div>
-              <button type="button" className="im-src" aria-expanded={openSource === "chart-ver"} onClick={() => toggleSource("chart-ver")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("verified")}>SQL ⓘ</button>
             </div>
-            <SourceTray spec={SPECS.verified} open={openSource === "chart-ver"} />
             <TimeChart
               height={230}
               mode="last"
@@ -548,11 +615,10 @@ export default function ImpactPage() {
             <div className="im-card-top">
               <div>
                 <h2 style={{ fontFamily: T.display }}>On-Chain Games per Day</h2>
-                <p className="im-desc">Verified runs recorded via GamePass.recordScore() on Celo mainnet.</p>
+                <p className="im-desc">Verified skill-game runs recorded via GamePass.recordScore() on Celo mainnet.</p>
               </div>
-              <button type="button" className="im-src" aria-expanded={openSource === "chart-games"} onClick={() => toggleSource("chart-games")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("games")}>SQL ⓘ</button>
             </div>
-            <SourceTray spec={SPECS.games} open={openSource === "chart-games"} />
             <TimeChart
               height={230}
               kind="bar"
@@ -564,11 +630,10 @@ export default function ImpactPage() {
             <div className="im-card-top">
               <div>
                 <h2 style={{ fontFamily: T.display }}>G$ Spent &amp; 20% UBI Flow</h2>
-                <p className="im-desc">On-chain G$ spend across PerkShop and HabitatRegistry, with 20% routed automatically to UBI.</p>
+                <p className="im-desc">On-chain G$ spend across PerkShop and HabitatRegistry with 20% routed to UBI.</p>
               </div>
-              <button type="button" className="im-src" aria-expanded={openSource === "chart-money"} onClick={() => toggleSource("chart-money")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("economy")}>SQL ⓘ</button>
             </div>
-            <SourceTray spec={SPECS.economy} open={openSource === "chart-money"} />
             <TimeChart
               height={230}
               kind="bar"
@@ -581,17 +646,16 @@ export default function ImpactPage() {
           </article>
         </section>
 
-        {/* Tier 3 · Week-over-Week Retention Cohort Heatmap + Verification Breakdown */}
+        {/* Row 4 · Retention Cohort Heatmap + Verification Breakdown */}
         <section className="im-split" aria-label="Retention and verification breakdown">
           <article className="im-card">
             <div className="im-card-top">
               <div>
                 <h2 style={{ fontFamily: T.display }}>Week-over-Week Retention</h2>
-                <p className="im-desc">Share of each weekly new-wallet cohort that returned to record an on-chain score in later weeks.</p>
+                <p className="im-desc">Share of each weekly new-wallet cohort returning to record an on-chain score.</p>
               </div>
-              <button type="button" className="im-src" aria-expanded={openSource === "retention"} onClick={() => toggleSource("retention")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("retention")}>SQL ⓘ</button>
             </div>
-            <SourceTray spec={SPECS.retention} open={openSource === "retention"} />
             {cohorts.length > 0 ? (
               <div className="im-table-wrap">
                 <table className="im-cohort">
@@ -637,11 +701,10 @@ export default function ImpactPage() {
             <div className="im-card-top">
               <div>
                 <h2 style={{ fontFamily: T.display }}>Verification Breakdown</h2>
-                <p className="im-desc">Live GoodDollar Identity status across checked wallets ({everVerified ? `${Math.round(((vr?.lapsed ?? 0) / everVerified) * 100)}% historical lapse rate` : "swept daily"}).</p>
+                <p className="im-desc">GoodDollar Identity status across checked wallets ({everVerified ? `${Math.round(((vr?.lapsed ?? 0) / everVerified) * 100)}% historical lapse rate` : "swept daily"}).</p>
               </div>
-              <button type="button" className="im-src" aria-expanded={openSource === "ver-donut"} onClick={() => toggleSource("ver-donut")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("verified")}>SQL ⓘ</button>
             </div>
-            <SourceTray spec={SPECS.verified} open={openSource === "ver-donut"} />
             {vr ? (
               <>
                 <Donut
@@ -655,7 +718,7 @@ export default function ImpactPage() {
                   ].filter((p) => p.value > 0 || p.label === "Verified now")}
                 />
                 {vr.notCheckedYet > 0 && (
-                  <p className="im-desc" style={{ marginTop: 4 }}>{fmt(vr.notCheckedYet)} additional wallets queued for initial on-chain sweep.</p>
+                  <p className="im-desc" style={{ marginTop: 4 }}>{fmt(vr.notCheckedYet)} additional wallets queued for initial sweep.</p>
                 )}
               </>
             ) : (
@@ -664,7 +727,7 @@ export default function ImpactPage() {
           </article>
         </section>
 
-        {/* Games Breakdown ({days}d) */}
+        {/* Row 5 · Games Breakdown */}
         {activeGames.length > 0 && (
           <section className="im-card" aria-label="Games breakdown">
             <div className="im-card-top">
@@ -672,9 +735,8 @@ export default function ImpactPage() {
                 <h2 style={{ fontFamily: T.display }}>What Gets Played ({days}d)</h2>
                 <p className="im-desc">On-chain runs and unique players per game across the selected {days}-day window.</p>
               </div>
-              <button type="button" className="im-src" aria-expanded={openSource === "games-dist"} onClick={() => toggleSource("games-dist")}>ⓘ Source</button>
+              <button type="button" className="im-src" onClick={() => setActiveSpecId("games")}>SQL ⓘ</button>
             </div>
-            <SourceTray spec={SPECS.games} open={openSource === "games-dist"} />
             <Donut
               center={fmt(periodGamesTotal)}
               sub={`runs (${days}d)`}
@@ -687,13 +749,13 @@ export default function ImpactPage() {
           </section>
         )}
 
-        {/* Tier 4 · Flow State Vote Banner + On-Chain Contract Registry */}
+        {/* Row 6 · Flow State CTA + Contract Registry */}
         <section className="im-vote">
           <div>
-            <div className="im-k" style={{ color: "#fde68a" }}>GOODBUILDERS SEASON 5 · FLOW STATE</div>
+            <div className="im-k-dark" style={{ color: "#fde68a" }}>GOODBUILDERS SEASON 5 · FLOW STATE</div>
             <h2 style={{ fontFamily: T.display, color: "#ffffff", margin: "4px 0 6px" }}>Back GameArena with your GoodDollar vote</h2>
             <p style={{ margin: 0, fontSize: 14, color: "rgba(255,255,255,0.88)", lineHeight: 1.5 }}>
-              Every verified human gets a fresh allocation every Wednesday. Every metric above is auditable on Celo mainnet and Dune.
+              Every verified human gets a fresh allocation every Wednesday. Every number above is auditable on Celo mainnet.
             </p>
           </div>
           <div className="im-vote-actions">
@@ -708,9 +770,9 @@ export default function ImpactPage() {
           <div className="im-card-top">
             <div>
               <h2 style={{ fontFamily: T.display }}>On-Chain Verification Ledger</h2>
-              <p className="im-desc">Every figure on this page is derived from these Celo mainnet contracts (chain 42220) and cross-checked on Dune.</p>
+              <p className="im-desc">Every figure on this page comes from these Celo mainnet contracts (chain 42220).</p>
             </div>
-            <a href={DUNE_URL} target="_blank" rel="noopener noreferrer" className="im-mini-link">Dune Dashboard ↗</a>
+            <a href={DUNE_URL} target="_blank" rel="noopener noreferrer" className="im-mini-link">Historical Dune ↗</a>
           </div>
           <div className="im-ledger">
             {CONTRACTS.map((c) => (
@@ -731,79 +793,141 @@ export default function ImpactPage() {
         </section>
       </main>
 
+      <SourceModal spec={activeSpec} onClose={() => setActiveSpecId(null)} />
       {isDesktop && <AppBottomNav wide />}
 
       <style>{`
-        .im-root { min-height: 100dvh; background: ${T.bg}; color: ${T.ink}; font-family: ${T.body}; padding-bottom: 36px; }
-        .im-main { max-width: 1160px; margin: 0 auto; padding: 14px 16px 32px; display: flex; flex-direction: column; gap: 14px; }
-        .im-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
-        .im-head h1 { margin: 0; font-size: clamp(26px, 6vw, 38px); line-height: 1.05; color: ${T.ink}; font-weight: 400; }
-        .im-live { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; font-weight: 700; color: ${T.inkMuted}; font-variant-numeric: tabular-nums; }
-        .im-dot { width: 9px; height: 9px; border-radius: 50%; background: ${T.green}; box-shadow: 0 0 0 4px rgba(21,128,61,0.2); flex: none; }
-        .im-ranges { display: inline-flex; background: #fff; border: 1px solid ${T.line}; border-radius: 14px; padding: 3px; gap: 3px; }
-        .im-ranges button { min-width: 46px; min-height: 44px; border: none; border-radius: 10px; background: transparent; color: ${T.inkMuted}; font-weight: 800; font-size: 13px; cursor: pointer; }
-        .im-ranges button.on { background: ${T.accent}; color: #fff; }
-        .im-proof { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 16px; background: #fff; border: 1px solid ${T.line}; }
-        .im-proof a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; background: ${T.soft}; color: ${T.accent}; font-size: 12.5px; font-weight: 800; text-decoration: none; }
-        .im-proof a:hover { background: #e9d5ff; }
-        .im-err { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #fee2e2; color: #991b1b; font-size: 13.5px; font-weight: 700; }
-        .im-err button { min-height: 44px; border: none; border-radius: 10px; padding: 0 16px; background: #991b1b; color: #fff; font-weight: 800; cursor: pointer; }
+        .im-root { min-height: 100dvh; background: ${T.bg}; color: ${T.ink}; font-family: ${T.body}; padding-bottom: 44px; }
+        .im-main { max-width: 1140px; margin: 0 auto; padding: 20px 18px 36px; display: flex; flex-direction: column; gap: 18px; }
 
-        .im-bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-        .im-card-wide { grid-column: 1 / -1; }
-        @media (min-width: 900px) {
-          .im-bento { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-          .im-card-wide { grid-column: auto; }
+        .im-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; }
+        .im-head h1 { margin: 0; font-size: clamp(28px, 5vw, 38px); line-height: 1.05; color: ${T.ink}; font-weight: 400; letter-spacing: -0.01em; }
+        .im-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; font-size: 13px; font-weight: 600; color: ${T.inkMuted}; }
+        .im-meta-row a { color: ${T.accent}; font-weight: 700; text-decoration: none; }
+        .im-meta-row a:hover { text-decoration: underline; }
+        .im-sep { opacity: 0.4; }
+        .im-live { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+        .im-dot { width: 8px; height: 8px; border-radius: 50%; background: ${T.green}; box-shadow: 0 0 0 4px rgba(21,128,61,0.18); flex: none; }
+
+        .im-ranges { display: inline-flex; background: rgba(255,255,255,0.85); border: 1px solid ${T.line}; border-radius: 14px; padding: 4px; gap: 3px; box-shadow: 0 4px 16px -10px rgba(76,29,149,0.25); }
+        .im-ranges button { min-width: 48px; min-height: 40px; border: none; border-radius: 10px; background: transparent; color: ${T.inkMuted}; font-weight: 800; font-size: 13px; cursor: pointer; transition: background 0.15s, color 0.15s; }
+        .im-ranges button.on { background: ${T.accent}; color: #fff; box-shadow: 0 2px 8px -2px rgba(109,40,217,0.5); }
+
+        .im-err { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-radius: 16px; background: #fee2e2; color: #991b1b; font-size: 13.5px; font-weight: 700; }
+        .im-err button { min-height: 40px; border: none; border-radius: 10px; padding: 0 16px; background: #991b1b; color: #fff; font-weight: 800; cursor: pointer; }
+
+        /* Row 1: Asymmetric 2-Card Hero */
+        .im-hero-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+        @media (min-width: 820px) { .im-hero-grid { grid-template-columns: 1.15fr 1fr; } }
+
+        .im-hero-dark {
+          border-radius: 22px; padding: 22px; color: #fff; display: flex; flex-direction: column; gap: 14px;
+          background: radial-gradient(120% 140% at 0% 0%, #6d28d9 0%, #3b1086 58%, #22094f 100%);
+          box-shadow: 0 18px 40px -20px rgba(46, 16, 101, 0.65);
         }
-        .im-card { background: #fff; border: 1px solid ${T.line}; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+        .im-k-dark { font-size: 11px; font-weight: 800; letter-spacing: 0.13em; color: rgba(255,255,255,0.75); }
+        .im-src-dark {
+          min-height: 36px; padding: 0 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22);
+          background: rgba(255,255,255,0.1); color: #fff; font-size: 11.5px; font-weight: 800; cursor: pointer;
+        }
+        .im-src-dark:hover { background: rgba(255,255,255,0.18); }
+        .im-hero-val { font-size: clamp(34px, 6vw, 46px); font-weight: 900; line-height: 1.02; color: #fff; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+        .im-hero-val small { font-size: 14px; font-weight: 700; color: rgba(255,255,255,0.76); }
+        .im-ubi-bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+        .im-ubi-bar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #fde68a, #f59e0b); }
+        .im-hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 4px; }
+        .im-hero-stats.light { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .im-hero-stats b { display: block; font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; }
+        .im-hero-stats span { display: block; font-size: 12px; color: rgba(255,255,255,0.75); margin-top: 2px; line-height: 1.3; }
+        .im-hero-stats.light span { color: ${T.inkMuted}; }
+
+        .im-hero-light { justify-content: space-between; }
+        .im-val-lg { font-size: clamp(34px, 6vw, 46px); font-weight: 900; line-height: 1.02; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+        .im-val-lg small { font-size: 14px; font-weight: 700; color: ${T.inkMuted}; }
+        .im-ver-bar { height: 8px; border-radius: 999px; background: #f3effc; overflow: hidden; display: flex; gap: 2px; }
+        .im-ver-bar i { display: block; height: 100%; border-radius: 999px; }
+
+        /* Row 2: 3 Secondary Stat Tiles */
+        .im-tri { display: grid; grid-template-columns: 1fr; gap: 14px; }
+        @media (min-width: 720px) { .im-tri { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+        .im-card {
+          background: #fff; border: 1px solid ${T.line}; border-radius: 22px; padding: 20px;
+          display: flex; flex-direction: column; gap: 10px; min-width: 0;
+          box-shadow: 0 1px 2px rgba(28, 14, 66, 0.04), 0 14px 32px -22px rgba(76, 29, 149, 0.25);
+        }
         .im-card h2 { margin: 0; font-size: 19px; font-weight: 400; color: ${T.ink}; }
-        .im-desc { margin: 3px 0 0; font-size: 12.5px; line-height: 1.4; color: ${T.inkMuted}; }
-        .im-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-        .im-k { font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em; color: ${T.inkMuted}; }
-        .im-src { flex: none; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid ${T.line}; background: ${T.soft}; color: ${T.accent}; font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; }
-        .im-val { font-size: clamp(24px, 5vw, 32px); font-weight: 900; line-height: 1.05; color: ${T.ink}; font-variant-numeric: tabular-nums; }
+        .im-desc { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: ${T.inkMuted}; }
+        .im-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+        .im-k { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: ${T.inkMuted}; }
+        .im-src {
+          flex: none; min-height: 34px; padding: 0 11px; border-radius: 999px; border: 1px solid ${T.line};
+          background: ${T.soft}; color: ${T.accent}; font-size: 11.5px; font-weight: 800; cursor: pointer;
+          display: inline-flex; align-items: center; transition: background 0.15s;
+        }
+        .im-src:hover { background: #e9d5ff; }
+        .im-val { font-size: clamp(28px, 4.5vw, 34px); font-weight: 900; line-height: 1.05; color: ${T.ink}; font-variant-numeric: tabular-nums; }
         .im-val small { font-size: 13px; font-weight: 700; color: ${T.inkMuted}; }
-        .im-sub-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; color: ${T.inkMuted}; font-variant-numeric: tabular-nums; }
+        .im-sub-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; color: ${T.inkMuted}; font-variant-numeric: tabular-nums; }
         .im-sub-row b { color: ${T.ink}; }
-        .im-pill { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
+        .im-pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; }
         .im-pill.good { background: #dcfce7; color: #166534; }
-        .im-pill.warn { background: #fef3c7; color: #92400e; }
         .im-pill.brand { background: #f3e8ff; color: ${T.accent}; }
-        .im-pill.ubi { background: ${T.accent}; color: #fff; }
 
-        .im-tray { margin-top: 6px; padding: 12px; border-radius: 14px; background: #faf7ff; border: 1px solid ${T.line}; display: flex; flex-direction: column; gap: 6px; }
-        .im-tray-def, .im-tray-form { margin: 0; font-size: 12.5px; line-height: 1.45; color: ${T.ink}; }
-        .im-tray-form code { font-family: ${T.mono}; font-size: 11.5px; color: ${T.accent}; word-break: break-word; }
-        .im-tray-sql { margin: 4px 0 0; padding: 10px; border-radius: 10px; background: #1b0d42; color: #e9d5ff; font-family: ${T.mono}; font-size: 11.5px; line-height: 1.45; overflow-x: auto; white-space: pre; }
-        .im-tray-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
-        .im-mini-btn { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid ${T.line}; background: #fff; color: ${T.ink}; font-size: 12.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; }
-        .im-mini-link { min-height: 44px; padding: 0 6px; font-size: 12.5px; font-weight: 800; color: ${T.accent}; text-decoration: none; display: inline-flex; align-items: center; }
-
-        .im-charts { display: grid; grid-template-columns: 1fr; gap: 12px; }
+        .im-charts { display: grid; grid-template-columns: 1fr; gap: 16px; }
         @media (min-width: 820px) { .im-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-        .im-split { display: grid; grid-template-columns: 1fr; gap: 12px; }
+        .im-split { display: grid; grid-template-columns: 1fr; gap: 16px; }
         @media (min-width: 860px) { .im-split { grid-template-columns: 1.35fr 1fr; } }
 
         .im-table-wrap { width: 100%; overflow-x: auto; }
-        .im-cohort { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .im-cohort { width: 100%; border-collapse: separate; border-spacing: 5px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
         .im-cohort th { font-size: 11px; font-weight: 800; color: ${T.inkMuted}; text-align: center; padding: 4px 2px; }
         .im-cohort th:first-child { text-align: left; }
         .im-c-date { font-weight: 700; color: ${T.ink}; white-space: nowrap; }
         .im-c-n { font-weight: 800; color: ${T.inkMuted}; text-align: center; }
-        .im-c-cell { min-width: 44px; height: 32px; border-radius: 8px; text-align: center; font-weight: 800; }
+        .im-c-cell { min-width: 44px; height: 34px; border-radius: 9px; text-align: center; font-weight: 800; }
         .im-empty { margin: 8px 0 0; font-size: 13.5px; color: ${T.inkMuted}; }
 
-        .im-vote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 20px; border-radius: 20px; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 60%, #3b0f8f 100%); color: #fff; }
+        .im-vote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 22px 24px; border-radius: 22px; background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 60%, #3b0f8f 100%); color: #fff; box-shadow: 0 16px 36px -20px rgba(76, 29, 149, 0.65); }
         .im-vote-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-        .im-vote-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 20px; border-radius: 14px; background: #fde68a; color: #3b0764; font-size: 17px; text-decoration: none; box-shadow: 0 4px 0 rgba(0,0,0,0.2); }
+        .im-vote-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 14px; background: #fde68a; color: #3b0764; font-size: 17px; text-decoration: none; box-shadow: 0 4px 0 rgba(0,0,0,0.2); }
         .im-vote-sec { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 16px; border-radius: 14px; border: 1.5px solid rgba(255,255,255,0.45); color: #fff; font-size: 13.5px; font-weight: 800; text-decoration: none; }
 
         .im-ledger { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-        .im-ledger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #faf7ff; border: 1px solid ${T.line}; }
+        .im-ledger-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 14px; border-radius: 14px; background: #faf7ff; border: 1px solid ${T.line}; }
         .im-ledger-name { font-size: 13px; font-weight: 800; color: ${T.ink}; }
         .im-ledger-right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .im-ledger-right code { font-family: ${T.mono}; font-size: 12px; color: ${T.inkMuted}; }
+        .im-mini-btn { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid ${T.line}; background: #fff; color: ${T.ink}; font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; }
+        .im-mini-link { min-height: 36px; padding: 0 6px; font-size: 12.5px; font-weight: 800; color: ${T.accent}; text-decoration: none; display: inline-flex; align-items: center; }
+
+        /* Clean SQL Inspector Modal */
+        .im-modal-bg {
+          position: fixed; inset: 0; z-index: 900; display: flex; align-items: flex-end; justify-content: center;
+          background: rgba(20, 8, 48, 0.56); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 16px;
+        }
+        @media (min-width: 640px) { .im-modal-bg { align-items: center; } }
+        .im-modal {
+          width: 100%; max-width: 560px; max-height: 88dvh; overflow-y: auto;
+          background: #fff; color: ${T.ink}; border-radius: 24px; padding: 22px;
+          box-shadow: 0 28px 70px -20px rgba(20, 8, 48, 0.65); display: flex; flex-direction: column; gap: 14px;
+        }
+        .im-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+        .im-modal-head h3 { margin: 4px 0 0; font-size: 22px; font-weight: 400; color: ${T.ink}; }
+        .im-modal-x { width: 40px; height: 40px; border-radius: 12px; border: 1px solid ${T.line}; background: ${T.soft}; color: ${T.ink}; font-size: 16px; font-weight: 800; cursor: pointer; flex: none; }
+        .im-modal-def { margin: 0; font-size: 14.5px; line-height: 1.55; color: ${T.ink}; }
+        .im-modal-formula { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: ${T.soft}; border: 1px solid ${T.line}; }
+        .im-modal-formula span { font-size: 10px; font-weight: 800; letter-spacing: 0.12em; color: ${T.inkMuted}; }
+        .im-modal-formula code { font-family: ${T.mono}; font-size: 12.5px; color: ${T.accent}; word-break: break-word; }
+        .im-modal-sql { margin: 0; padding: 14px; border-radius: 14px; background: #160a38; color: #e9d5ff; font-family: ${T.mono}; font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre; }
+        .im-modal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 2px; }
+        .im-btn-dark { min-height: 44px; padding: 0 18px; border: none; border-radius: 12px; background: ${T.accent}; color: #fff; font-size: 13.5px; font-weight: 800; cursor: pointer; }
+        .im-btn-link { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1.5px solid ${T.line}; color: ${T.accent}; font-size: 13.5px; font-weight: 800; text-decoration: none; display: inline-flex; align-items: center; }
+
+        @media (max-width: 640px) {
+          .im-src, .im-src-dark, .im-mini-btn, .im-mini-link, .im-ranges button { min-height: 44px; }
+        }
       `}</style>
     </div>
   );
