@@ -37,7 +37,7 @@ interface SelfVerificationContextType {
   fvLink: string | null;
   popupBlocked: boolean;
   verifyIdentity: () => Promise<void>;
-  claimG$: () => Promise<void>;
+  claimG$: () => Promise<{ ok: boolean; txHash?: string; amountG?: number }>;
   entitlement: bigint;
   cancelVerification: () => void;
   checkVerificationStatus: () => Promise<boolean>;
@@ -448,22 +448,34 @@ export function SelfVerificationProvider({ children }: { children: React.ReactNo
     }
   }, [buildClaimSDK]);
 
-  const claimG$ = useCallback(async () => {
+  const claimG$ = useCallback(async (): Promise<{ ok: boolean; txHash?: string; amountG?: number }> => {
     const claimSDK = buildClaimSDK();
     if (!claimSDK) {
       toast.error('Wallet not ready. Please try again.');
-      return;
+      return { ok: false };
     }
+    const amountG = entitlement && entitlement > 0n ? Math.round((Number(entitlement) / 1e18) * 100) / 100 : undefined;
     const toastId = toast.loading('Checking eligibility and claiming...');
     try {
-      await claimSDK.claim();
+      const receipt = (await claimSDK.claim()) as unknown;
+      const obj = typeof receipt === 'object' && receipt !== null ? (receipt as { transactionHash?: unknown; hash?: unknown }) : null;
+      const txHash =
+        typeof receipt === 'string' && /^0x[0-9a-fA-F]{64}$/.test(receipt)
+          ? receipt
+          : typeof obj?.transactionHash === 'string'
+            ? obj.transactionHash
+            : typeof obj?.hash === 'string'
+              ? obj.hash
+              : undefined;
       toast.success('G$ claimed successfully!', { id: toastId });
       void checkEntitlement();
+      return { ok: true, txHash, amountG };
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Failed to claim G$';
       toast.error(msg, { id: toastId });
+      return { ok: false };
     }
-  }, [buildClaimSDK, checkEntitlement]);
+  }, [buildClaimSDK, checkEntitlement, entitlement]);
 
   // Entitlement refresh only matters once the player is actually verified.
   useEffect(() => {

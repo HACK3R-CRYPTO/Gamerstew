@@ -21,4 +21,8 @@ export function registerProgressionRoutes(app: Application, p: Progression, gate
   app.get('/api/user/:address', send((q) => r.user(addr(q))));
   app.post('/api/record-claim', gates.requireSecret, send((q) => r.recordClaim(body(q))));
   app.get('/api/streak/:address', send((q) => r.streak(addr(q))));
+  app.get('/api/daily-drop', send(() => r.dailyDrop()));
+  app.get('/api/daily-drop/:address', send((q) => r.dailyDrop(addr(q))));
+  app.get('/api/level-rewards/:address', send((q) => r.levelRewards(addr(q))));
+  app.post('/api/level-rewards/claim', gates.requireSecret, gates.limiter, send((q) => r.claimLevelReward(body(q))));
 }

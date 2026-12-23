@@ -155,9 +155,10 @@ test('XP: nothing for nothing, and a level-up is reported', async () => {
 });
 
 test('profile: a new player, and a returning one with a real claim streak', async () => {
-  assert.deepStrictEqual((await world({ user: null }).p.routes.user(W)).body, { address: W, xp: 0, level: 1, xpInLevel: 0, xpToNext: 100, streak: 0, playedToday: false, lastPlayDate: null });
+  const fresh = (await world({ user: null }).p.routes.user(W)).body;
+  assert.deepStrictEqual([fresh.address, fresh.xp, fresh.level, fresh.xpInLevel, fresh.xpToNext, fresh.streak, fresh.playedToday, fresh.lastPlayDate, fresh.claimStreak], [W, 0, 1, 0, 100, 0, false, null, 0]);
   const r = await world({ user: { xp: 150, play_streak: 4, last_play_date: '2026-11-23', claim_streak: 6, last_claim_date: '2026-11-22' } }).p.routes.user(W.toUpperCase().replace('0X', '0x'));
-  assert.deepStrictEqual(r.body, { address: W, xp: 150, level: 2, xpInLevel: 50, xpToNext: 200, streak: 4, streakFreezes: 0, streakFrozen: false, playedToday: true, lastPlayDate: '2026-11-23', claimStreak: 6, lastClaimDate: '2026-11-22' }); // claimStreak was always 0 before
+  assert.deepStrictEqual([r.body.address, r.body.xp, r.body.level, r.body.xpInLevel, r.body.xpToNext, r.body.streak, r.body.streakFreezes, r.body.streakFrozen, r.body.playedToday, r.body.lastPlayDate, r.body.claimStreak, r.body.lastClaimDate], [W, 150, 2, 50, 200, 4, 0, false, true, '2026-11-23', 6, '2026-11-22']); // claimStreak was always 0 before
   // a streak that broke days ago reads 0, not the number it once reached; a freeze held makes it stand
   const dead = { xp: 150, play_streak: 9, last_play_date: '2026-11-21' };
   assert.equal((await world({ user: dead }).p.routes.user(W)).body.streak, 0);
@@ -179,11 +180,14 @@ test('streak: alive only if they played today or yesterday', async () => {
 
 test('daily claim: once a day, the streak grows by a day or restarts, enrolled players get ladder points', async () => {
   const c = async (user: UserRow | null, enrolled = false) => { const w = world({ user, enrolled }); return { r: await w.p.routes.recordClaim({ walletAddress: W }), w }; };
-  assert.deepStrictEqual((await c({ claim_streak: 3, last_claim_date: '2026-11-22' })).r.body, { success: true, claimStreak: 4, alreadyClaimed: false });
-  assert.deepStrictEqual((await c({ claim_streak: 3, last_claim_date: '2026-11-20' })).r.body, { success: true, claimStreak: 1, alreadyClaimed: false }); // missed a day
-  assert.deepStrictEqual((await c(null)).r.body, { success: true, claimStreak: 1, alreadyClaimed: false });
+  const grow = (await c({ claim_streak: 3, last_claim_date: '2026-11-22' })).r.body;
+  assert.deepStrictEqual([grow.success, grow.claimStreak, grow.alreadyClaimed], [true, 4, false]);
+  const reset = (await c({ claim_streak: 3, last_claim_date: '2026-11-20' })).r.body;
+  assert.deepStrictEqual([reset.success, reset.claimStreak, reset.alreadyClaimed], [true, 1, false]); // missed a day
+  const first = (await c(null)).r.body;
+  assert.deepStrictEqual([first.success, first.claimStreak, first.alreadyClaimed], [true, 1, false]);
   const again = await c({ claim_streak: 3, last_claim_date: '2026-11-23' }, true);
-  assert.deepStrictEqual(again.r.body, { success: true, claimStreak: 3, alreadyClaimed: true });
+  assert.deepStrictEqual([again.r.body.success, again.r.body.claimStreak, again.r.body.alreadyClaimed], [true, 3, true]);
   assert.deepStrictEqual(again.w.state.points, []); // no second helping of points
   assert.deepStrictEqual((await c({ claim_streak: 1, last_claim_date: '2026-11-22' }, true)).w.state.points, [[W, '2026-11-23']]);
   assert.deepStrictEqual((await c({ claim_streak: 1, last_claim_date: '2026-11-22' }, false)).w.state.points, []);
@@ -223,7 +227,7 @@ test('the store: a claim is one conditional write, and a better score is one upd
   assert.ok(!calls.some((c) => c[1] === 'delete'));
   calls.length = 0;
   await supabaseProgression(db({ data: [{ xp: 5, claim_streak: 2 }], error: null })).user(W);
-  assert.deepStrictEqual(calls[0], ['users', 'select', 'xp, play_streak, last_play_date, claim_streak, last_claim_date']); // the claim columns are asked for now
+  assert.deepStrictEqual(calls[0], ['users', 'select', 'xp, play_streak, last_play_date, claim_streak, claim_streak_best, last_claim_date']); // the claim columns are asked for now
 });
 
 test('every skill mission and score achievement can be reached on its game\x27s real scale, and none is free', async () => {

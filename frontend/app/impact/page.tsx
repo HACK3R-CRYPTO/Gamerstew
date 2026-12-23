@@ -64,6 +64,20 @@ interface PublicMetrics {
     readToBlock: number | null;
     readAt: string | null;
   };
+  claimStreak?: {
+    totalUniqueClaimers: number;
+    goalUniqueClaimers: number;
+    active7dStreak: number;
+    ever7dStreak: number;
+    goal7dStreak: number;
+    claimedToday: number;
+    claims7d: number;
+    claims30d: number;
+    topStreak: number;
+    milestones: { day3: number; day7: number; day14: number; day30: number };
+    bonusGPending: number;
+    bonusGPaid: number;
+  };
   games: GameRow[];
   retention: RetentionRow[];
   series: SeriesRow[];
@@ -550,6 +564,50 @@ export default function ImpactPage() {
             <span>{err}</span>
             <button type="button" onClick={() => void load(days)}>Retry</button>
           </div>
+        )}
+
+        {/* GoodBuilders Season 5 · Build Milestone 2 Progress (Daily G$ Claim Streak) */}
+        {data?.claimStreak && (
+          <section
+            aria-label="Build Milestone 2 Daily G$ Claim Streak Progress"
+            style={{
+              background: "#ffffff",
+              border: `1px solid ${T.line}`,
+              borderRadius: 20,
+              padding: "16px 18px",
+              marginBottom: 14,
+              boxShadow: "0 10px 26px -18px rgba(76,29,149,0.28)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase", color: T.accent }}>
+                🔥 SEASON 5 · BUILD MILESTONE 2 · DAILY G$ CLAIM STREAK
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: T.inkMuted }}>
+                Today: <b style={{ color: T.ink }}>{data.claimStreak.claimedToday}</b> claims · Top streak: <b style={{ color: T.ink }}>{data.claimStreak.topStreak}d</b>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 700, color: T.ink }}>
+                  <span>Unique In-App G$ Claimers</span>
+                  <span>{data.claimStreak.totalUniqueClaimers} / {data.claimStreak.goalUniqueClaimers}</span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: T.soft, marginTop: 6, overflow: "hidden" }}>
+                  <div style={{ height: "100%", borderRadius: 999, background: "linear-gradient(90deg, #7c3aed, #a855f7)", width: `${Math.min(100, Math.round((data.claimStreak.totalUniqueClaimers / Math.max(1, data.claimStreak.goalUniqueClaimers)) * 100))}%` }} />
+                </div>
+              </div>
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 700, color: T.ink }}>
+                  <span>7-Day Streak Holders</span>
+                  <span>{data.claimStreak.ever7dStreak} / {data.claimStreak.goal7dStreak} <small style={{ color: T.inkMuted, fontWeight: 600 }}>({data.claimStreak.active7dStreak} active)</small></span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: T.soft, marginTop: 6, overflow: "hidden" }}>
+                  <div style={{ height: "100%", borderRadius: 999, background: "linear-gradient(90deg, #16a34a, #4ade80)", width: `${Math.min(100, Math.round((data.claimStreak.ever7dStreak / Math.max(1, data.claimStreak.goal7dStreak)) * 100))}%` }} />
+                </div>
+              </div>
+            </div>
+          </section>
         )}
 
         {/* Row 1 · Asymmetric 2-Card Hero Row */}

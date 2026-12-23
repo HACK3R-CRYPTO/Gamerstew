@@ -279,6 +279,7 @@ core.platform.registerBoardRoutes(core.app, {
   ledgerBoard: core.platform.supabaseLedgerBoard(core.supabase),
   results: core.results,
   streaks: core.platform.supabaseStreaks(core.supabase),
+  claimStreaks: core.platform.supabaseClaimStreaks(core.supabase),
   recentPlays: core.platform.supabaseRecentPlays(core.supabase),
   own: { ...core.platform.supabaseOwnTotals(core.supabase), subgraphHeadSec: async () => {
     // The subgraph names its last block but not that block's time, so the time

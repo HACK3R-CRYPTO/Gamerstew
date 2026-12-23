@@ -16,6 +16,7 @@ import { useSelfVerification } from "@/contexts/SelfVerificationContext";
 import { HabitatBackground } from "@/components/HabitatBackground";
 import AppHeader from "@/components/AppHeader";
 import AppBottomNav from "@/components/AppBottomNav";
+import LevelRewardsRoad from "@/components/LevelRewardsRoad";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3005";
 
@@ -553,6 +554,9 @@ export default function ProfilePage() {
             </div>
           </div>
         )}
+
+        {/* 5,000 G$ LEVEL-UNLOCK TROPHY ROAD (LV 5/10/20/35/50 · retroactive for veterans) */}
+        {connected && address && <LevelRewardsRoad />}
 
         {/* PASSPORT · the public, shareable face of this profile. Promoted
             here (not just the account sheet) because the profile is where

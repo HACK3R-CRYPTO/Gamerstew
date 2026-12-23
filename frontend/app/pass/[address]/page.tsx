@@ -98,10 +98,11 @@ export default async function PassportPage({ params }: { params: Promise<{ addre
         </div>
 
         {/* headline stats · rank leads (the boast) */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
           <Stat label="ALL-TIME RANK" value={p.rank ? `#${p.rank}` : "—"} tone={GOLD} />
           <Stat label="GAMES PLAYED" value={String(p.gamesPlayed)} />
-          <Stat label="DAY STREAK" value={p.streak > 0 ? `🔥 ${p.streak}` : "0"} />
+          <Stat label="PLAY STREAK" value={p.streak > 0 ? `🔥 ${p.streak}d` : "0"} />
+          <Stat label="G$ CLAIM STREAK" value={p.claimStreak >= 30 ? `🏆 ${p.claimStreak}d` : p.claimStreak > 0 ? `💰 ${p.claimStreak}d` : "0"} tone={p.claimStreak >= 7 ? "#15803d" : undefined} />
         </div>
 
         {/* best scores */}

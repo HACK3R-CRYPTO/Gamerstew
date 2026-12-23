@@ -39,6 +39,8 @@ export interface BoardDeps {
   recentPlays?(limit: number, player: string | null): Promise<{ ok: boolean; rows: BoardRow[] }>;
   /** wallet (lowercase) → play streak, for the wallets given */
   streaks(wallets: string[]): Promise<Map<string, number>>;
+  /** wallet (lowercase) → live G$ claim streak, for the wallets given */
+  claimStreaks?(wallets: string[]): Promise<Map<string, number>>;
   resolveUsername(wallet: string): Promise<string | null | undefined>;
   treasuryBalance(): Promise<string>;
   cache: { get(key: string): unknown; set(key: string, value: unknown, ttlMs: number): void };
@@ -108,9 +110,23 @@ export function createBoardService(deps: BoardDeps) {
 
     // one small read for the whole page, not one per row
     const wallets = slice.map((e) => e.wallet_address.toLowerCase());
-    const streakOf = wallets.length > 0 ? await deps.streaks(wallets) : new Map<string, number>();
+    const [streakOf, claimStreakOf] = await Promise.all([
+      wallets.length > 0 ? deps.streaks(wallets) : Promise.resolve(new Map<string, number>()),
+      wallets.length > 0 && deps.claimStreaks ? deps.claimStreaks(wallets).catch(() => new Map<string, number>()) : Promise.resolve(new Map<string, number>()),
+    ]);
 
-    const rows = slice.map((e) => ({ player: e.wallet_address, score: e.score, timestamp: unix(e.created_at), tx_hash: e.tx_hash, username: e.username, streak: streakOf.get(e.wallet_address.toLowerCase()) || 0 }));
+    const rows = slice.map((e) => {
+      const w = e.wallet_address.toLowerCase();
+      return {
+        player: e.wallet_address,
+        score: e.score,
+        timestamp: unix(e.created_at),
+        tx_hash: e.tx_hash,
+        username: e.username,
+        streak: streakOf.get(w) || 0,
+        claimStreak: claimStreakOf.get(w) || 0,
+      };
+    });
     const listTotal = Math.max(0, total - (offset > 0 ? offset : 0));
     return ok({ leaderboard: rows, total, page, limit, pages: Math.ceil(listTotal / limit) });
   }

@@ -8,6 +8,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useSelfVerification } from "@/contexts/SelfVerificationContext";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { claimMission, claimMissionMiniPay } from "@/app/actions/missions";
+import { recordDailyClaim, recordDailyClaimMiniPay } from "@/app/actions/claim";
+import LevelRewardsRoad from "@/components/LevelRewardsRoad";
 import { playClick } from "@/hooks/useAppAudio";
 
 export type DailyModalTab = "claim" | "missions";
@@ -76,7 +78,38 @@ export default function DailyRewardsModal({
   const [missions, setMissions] = useState<ApiMission[] | null>(null);
   const [resetSec, setResetSec] = useState(0);
   const [claimingMissionId, setClaimingMissionId] = useState<number | null>(null);
+  const [claimInfo, setClaimInfo] = useState<{
+    claimStreak: number;
+    claimStreakBest: number;
+    claimedToday: boolean;
+    claimStreakAtRisk: boolean;
+    hoursUntilClaimStreakExpires: number;
+    claimStreakLegend: boolean;
+    claimMilestones: { day: number; rewardG: number; label: string; unlocked: boolean; status: string | null }[];
+    nextClaimMilestone: { day: number; daysLeft: number; rewardG: number; label: string; isVeteranLoop: boolean } | null;
+  } | null>(null);
+  const [bonusBanner, setBonusBanner] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+
+  const fetchClaimInfo = () => {
+    if (!address) { setClaimInfo(null); return; }
+    fetch(`${MISSIONS_BACKEND_URL}/api/user/${address}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setClaimInfo({
+          claimStreak: Number(d.claimStreak ?? 0),
+          claimStreakBest: Number(d.claimStreakBest ?? 0),
+          claimedToday: Boolean(d.claimedToday),
+          claimStreakAtRisk: Boolean(d.claimStreakAtRisk),
+          hoursUntilClaimStreakExpires: Number(d.hoursUntilClaimStreakExpires ?? 0),
+          claimStreakLegend: Boolean(d.claimStreakLegend),
+          claimMilestones: Array.isArray(d.claimMilestones) ? d.claimMilestones : [],
+          nextClaimMilestone: d.nextClaimMilestone ?? null,
+        });
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -102,7 +135,10 @@ export default function DailyRewardsModal({
   };
 
   useEffect(() => {
-    if (connected && open) fetchMissions();
+    if (connected && open) {
+      fetchMissions();
+      fetchClaimInfo();
+    }
   }, [connected, address, open]);
 
   // Live countdown
@@ -130,10 +166,32 @@ export default function DailyRewardsModal({
   const handleClaimG = async () => {
     if (claimingG) return;
     setClaimingG(true);
+    setBonusBanner(null);
     playClick();
     try {
-      await claimG$();
-      setClaimedJustNow(true);
+      const res = await claimG$();
+      if (res?.ok && address) {
+        setClaimedJustNow(true);
+        let rec: Awaited<ReturnType<typeof recordDailyClaim>> | null = null;
+        try {
+          if (isMiniPay) {
+            const message = `GameArena|daily-claim|${Date.now()}`;
+            const sig = await signMessageAsync({ message });
+            rec = await recordDailyClaimMiniPay(sig, message, address, res.txHash, res.amountG);
+          } else {
+            const token = await getAccessToken();
+            if (token) rec = await recordDailyClaim(token, address, res.txHash, res.amountG);
+          }
+        } catch (err) {
+          console.warn("Record daily claim streak failed:", err);
+        }
+        if (rec?.unlockedMilestone) {
+          setBonusBanner(`🎉 Day ${rec.unlockedMilestone.day} milestone unlocked! +${rec.unlockedMilestone.rewardG} G$ bonus queued for your wallet.`);
+        } else if (rec?.veteranBonus) {
+          setBonusBanner(`🏆 Day ${rec.veteranBonus.day} Legend Loop! +${rec.veteranBonus.xpAwarded} XP${rec.veteranBonus.freezeGranted ? " + 1 Free Streak Freeze" : ""} awarded.`);
+        }
+        fetchClaimInfo();
+      }
     } catch (err) {
       console.error("G$ claim error:", err);
     } finally {
@@ -322,11 +380,116 @@ export default function DailyRewardsModal({
                   <div className="drm-ways-to-use">
                     <div className="drm-ways-title">WAYS TO USE YOUR G$:</div>
                     <ul>
-                      <li>⚡ <b>Enter matches & tournaments</b> to win the community pot</li>
-                      <li>💎 <b>Buy in-game perks</b> in the Perk Shop</li>
+                      <li>⚡ <b>Grab Today&apos;s Daily Drop</b> — 1 rotating item priced around 1 day of G$</li>
+                      <li>💎 <b>Buy in-game perks</b> in the Perk Shop (20% goes to GoodDollar UBI)</li>
                       <li>🏦 <b>Cash out to Naira bank accounts</b> with GoodCash</li>
                     </ul>
                   </div>
+                </div>
+              )}
+
+              {/* ── Daily G$ Claim Streak Card (Day 3/7/14/30 + Day 30+ Legend Loop) ── */}
+              {connected && claimInfo && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: "14px 14px",
+                    borderRadius: 18,
+                    background: "linear-gradient(180deg, #faf5ff 0%, #f3e8ff 100%)",
+                    border: "1px solid rgba(109,40,217,0.18)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontSize: 22 }}>{claimInfo.claimStreakLegend ? "🏆" : "🔥"}</span>
+                      <div>
+                        <div style={{ fontFamily: DISPLAY, fontSize: 17, color: "#22104f", lineHeight: 1.1 }}>
+                          {claimInfo.claimStreak > 0 ? `${claimInfo.claimStreak}-Day G$ Claim Streak` : "Start your G$ Claim Streak"}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: "rgba(34,16,79,0.68)", marginTop: 2 }}>
+                          {claimInfo.claimStreakLegend
+                            ? "30+ Legend · +500 XP + Free Freeze every 30 days"
+                            : claimInfo.nextClaimMilestone
+                              ? `${claimInfo.nextClaimMilestone.daysLeft === 0 ? "Unlocked!" : `${claimInfo.nextClaimMilestone.daysLeft}d to Day ${claimInfo.nextClaimMilestone.day}`} (+${claimInfo.nextClaimMilestone.rewardG} G$ verified bonus)`
+                              : "Claim daily in GameArena to earn verified G$ bonuses"}
+                        </div>
+                      </div>
+                    </div>
+                    {claimInfo.claimStreakAtRisk && claimInfo.hoursUntilClaimStreakExpires > 0 && (
+                      <span style={{ fontSize: 11, fontWeight: 800, padding: "4px 8px", borderRadius: 999, background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", whiteSpace: "nowrap" }}>
+                        ⏳ {claimInfo.hoursUntilClaimStreakExpires}h left
+                      </span>
+                    )}
+                  </div>
+
+                  {bonusBanner && (
+                    <div style={{ marginTop: 10, padding: "8px 10px", borderRadius: 12, background: "#dcfce7", border: "1px solid #86efac", color: "#14532d", fontSize: 12, fontWeight: 700 }}>
+                      {bonusBanner}
+                    </div>
+                  )}
+
+                  {/* Day 3 / 7 / 14 / 30 milestone pips */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 10 }}>
+                    {(claimInfo.claimMilestones.length > 0
+                      ? claimInfo.claimMilestones
+                      : [
+                          { day: 3, rewardG: 50, label: "3d", unlocked: false, status: null },
+                          { day: 7, rewardG: 150, label: "7d", unlocked: false, status: null },
+                          { day: 14, rewardG: 350, label: "14d", unlocked: false, status: null },
+                          { day: 30, rewardG: 1000, label: "30d", unlocked: false, status: null },
+                        ]
+                    ).map((m) => {
+                      const reached = m.unlocked || claimInfo.claimStreak >= m.day;
+                      return (
+                        <div
+                          key={m.day}
+                          style={{
+                            padding: "7px 4px",
+                            borderRadius: 12,
+                            textAlign: "center",
+                            background: reached ? "linear-gradient(180deg, #dcfce7, #bbf7d0)" : "#ffffff",
+                            border: `1px solid ${reached ? "#4ade80" : "rgba(76,29,149,0.14)"}`,
+                          }}
+                        >
+                          <div style={{ fontSize: 11, fontWeight: 800, color: reached ? "#14532d" : "#4c1d95" }}>
+                            {reached ? "✓ " : ""}Day {m.day}
+                          </div>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: reached ? "#15803d" : "#b45309", marginTop: 1 }}>
+                            +{m.rewardG} G$
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <Link
+                    href="/shop"
+                    onClick={() => onClose()}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      marginTop: 10,
+                      padding: "9px 12px",
+                      borderRadius: 12,
+                      background: "#ffffff",
+                      border: "1px solid rgba(109,40,217,0.2)",
+                      textDecoration: "none",
+                      color: "#4c1d95",
+                      fontSize: 12.5,
+                      fontWeight: 800,
+                    }}
+                  >
+                    <span>⚡ Spend today&apos;s G$ on the Daily Drop</span>
+                    <span>Shop →</span>
+                  </Link>
+                </div>
+              )}
+
+              {/* ── 5,000 G$ Level-Unlock Trophy Road (compact inside Daily Rewards) ── */}
+              {connected && address && (
+                <div style={{ marginTop: 12 }}>
+                  <LevelRewardsRoad compact onNavigate={onClose} />
                 </div>
               )}
             </div>

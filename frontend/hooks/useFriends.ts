@@ -5,7 +5,7 @@
 // things they can do (ask, accept, remove, invite into a room). Guests get an
 // empty list and `signedIn: false`.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount } from "wagmi";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
@@ -38,15 +38,18 @@ export function useFriends() {
   const [friends, setFriends] = useState<Friend[]>([]); const [incoming, setIncoming] = useState<Friend[]>([]); const [outgoing, setOutgoing] = useState<Friend[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "guest" | "error">("loading");
 
+  const getTokenRef = useRef(getAccessToken);
+  getTokenRef.current = getAccessToken;
+
   const call = useCallback(async (action: string, body?: unknown): Promise<Record<string, unknown>> => {
     if (!address) throw new Error("sign_in");
-    const who: Record<string, string> = miniPay ? { "x-room-wallet": address, "x-room-minipay": "1" } : { "x-room-wallet": address, "x-room-auth": (await getAccessToken().catch(() => null)) || "" };
+    const who: Record<string, string> = miniPay ? { "x-room-wallet": address, "x-room-minipay": "1" } : { "x-room-wallet": address, "x-room-auth": (await getTokenRef.current().catch(() => null)) || "" };
     let r: Response;
     try { r = await fetch(`/api/friends/${action}`, body === undefined ? { cache: "no-store", headers: who } : { method: "POST", headers: { "content-type": "application/json", ...who }, body: JSON.stringify(body) }); } catch { throw new Error("unreachable"); }
     const data = await r.json().catch(() => ({ error: "unreachable" }));
     if (!r.ok || data?.error) throw new Error(data?.error || "unreachable");
     return data;
-  }, [address, getAccessToken, miniPay]);
+  }, [address, miniPay]);
 
   const refresh = useCallback(async () => {
     try { const d = await call("list"); setFriends((d.friends as Friend[]) ?? []); setIncoming((d.incoming as Friend[]) ?? []); setOutgoing((d.outgoing as Friend[]) ?? []); setState("ready"); }

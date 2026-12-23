@@ -60,7 +60,7 @@ test('leaderboard: this season, one page, streaks joined in one read', async () 
   assert.deepStrictEqual([r.body.total, r.body.page, r.body.limit, r.body.pages], [45, 2, 20, 3]);
   const rows = r.body.leaderboard as Record<string, unknown>[];
   assert.strictEqual(rows.length, 20);
-  assert.deepStrictEqual(rows[0], { player: board[20]!.wallet_address, score: 980, timestamp: T, tx_hash: '0xtx20', username: 'p20', streak: 7 }); // address as the chain has it
+  assert.deepStrictEqual(rows[0], { player: board[20]!.wallet_address, score: 980, timestamp: T, tx_hash: '0xtx20', username: 'p20', streak: 7, claimStreak: 0 }); // address as the chain has it
   assert.strictEqual(rows[1]!.streak, 0);
   assert.deepStrictEqual(w.calls[0], ['leaderboard', 2, 1042, undefined]); // stack's on-chain type, this season's start, no cap
   assert.deepStrictEqual(w.calls[1], ['streaks', board.slice(20, 40).map((b) => b.wallet_address.toLowerCase())]); // one read, lower-cased
