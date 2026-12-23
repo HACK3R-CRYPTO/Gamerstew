@@ -251,9 +251,22 @@ function pivotSeries(rows: SeriesRow[], from: string, to: string): Map<string, P
     if (!m) { m = new Map(); byMetric.set(r.metric, m); }
     m.set(r.day, r.value);
   }
+  const CARRY_FORWARD = new Set(["registered_total", "verified_total"]);
   const out = new Map<string, Point[]>();
   for (const [metric, map] of byMetric) {
-    out.set(metric, days.map((day) => ({ day, value: map.get(day) ?? 0 })));
+    if (CARRY_FORWARD.has(metric)) {
+      let last = 0;
+      out.set(
+        metric,
+        days.map((day) => {
+          const v = map.get(day);
+          if (v !== undefined) last = v;
+          return { day, value: last };
+        }),
+      );
+    } else {
+      out.set(metric, days.map((day) => ({ day, value: map.get(day) ?? 0 })));
+    }
   }
   return out;
 }

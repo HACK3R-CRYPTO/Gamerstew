@@ -6,7 +6,7 @@ import StreakFlame from "@/components/StreakFlame";
 import { FestiveHeaderLights, SantaCapBadge } from "@/components/DecemberDecor";
 import { petForLevel, restingMood } from "@/lib/pets";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLogin } from "@privy-io/react-auth";
 import { useAuth } from "@/hooks/useAuth";
 import SignInSheet from "@/components/SignInSheet";
@@ -107,11 +107,20 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
   // AccountSheet) so the rich top-up flow stays in one place.
   const { status: gasStatus } = useGasStatus();
   const [signInOpen, setSignInOpen] = useState(false);
+  // Only redirect to onboarding when the user explicitly clicked Sign in —
+  // never on background Privy session restore while browsing /impact or other pages.
+  const explicitSignInRef = useRef(false);
   const { login: privyLogin } = useLogin({
     onComplete: () => {
+      if (!explicitSignInRef.current) return;
+      explicitSignInRef.current = false;
       router.push("/home?ob=1");
     },
   });
+  const startPrivyLogin = () => {
+    explicitSignInRef.current = true;
+    privyLogin();
+  };
   const handleSignInClick = () => {
     playClick();
     if (authenticated && address) {
@@ -122,7 +131,7 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
       setSignInOpen(true);
       return;
     }
-    privyLogin();
+    startPrivyLogin();
   };
   useEffect(() => {
     const onOpenSignIn = () => handleSignInClick();
@@ -537,7 +546,7 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
       <SignInSheet
         open={signInOpen}
         onClose={() => setSignInOpen(false)}
-        onPrivyLogin={() => privyLogin()}
+        onPrivyLogin={startPrivyLogin}
         onMagicSuccess={() => router.push("/home?ob=1")}
       />
       <FestiveHeaderLights />
