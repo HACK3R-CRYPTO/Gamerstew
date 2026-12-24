@@ -13,7 +13,7 @@ test("effects decode, respond to mute and pause in the background",async t=>{
   await page.route("**/*",route=>{
     const path=new URL(route.request().url()).pathname;
     if(path==="/")return route.fulfill({contentType:"text/html",body:"<button>Play</button>"});
-    if(["/world/audio/oshodi.mp3","/world/audio/up.mp3","/world/audio/bump.mp3","/world/audio/arc.mp3","/bowling/audio/rubber.mp3","/world/audio/road-ambient.mp3","/world/audio/market.mp3","/world/audio/step.mp3","/world/audio/surge.mp3","/world/audio/plug.mp3","/world/audio/breaker.mp3","/world/audio/generator.mp3","/bowling/audio/landing.mp3"].includes(path))
+    if(["/world/audio/mud-throw.mp3","/world/audio/mud-splat.mp3","/world/audio/oshodi.mp3","/world/audio/up.mp3","/world/audio/bump.mp3","/world/audio/arc.mp3","/bowling/audio/rubber.mp3","/world/audio/road-ambient.mp3","/world/audio/market.mp3","/world/audio/step.mp3","/world/audio/surge.mp3","/world/audio/plug.mp3","/world/audio/breaker.mp3","/world/audio/generator.mp3","/bowling/audio/landing.mp3"].includes(path))
       return route.fulfill({path:"public"+path});
     return route.abort();
   });
@@ -50,7 +50,7 @@ test("effects decode, respond to mute and pause in the background",async t=>{
     return clips.filter(a=>a.src.endsWith("/oshodi.mp3")&&!a.loop).length;
   }),1);
   await page.waitForFunction(()=>window.sources.some(s=>s.buffer?.duration>4));
-  await page.waitForFunction(()=>["arc","bump","road-ambient","step","plug","surge","breaker"].every(id=>window.clips.some(a=>a.src.endsWith(id+".mp3")&&a.readyState>=2)));
+  await page.waitForFunction(()=>["mud-throw","mud-splat","arc","bump","road-ambient","step","plug","surge","breaker"].every(id=>window.clips.some(a=>a.src.endsWith(id+".mp3")&&a.readyState>=2)));
   await page.waitForFunction(()=>{
     const offset=window.sources.length;
     window.game.bowl.thud();
@@ -58,6 +58,17 @@ test("effects decode, respond to mute and pause in the background",async t=>{
     return new Set(window.sources.slice(offset).map(s=>s.buffer).filter(Boolean)).size===2;
   });
   await page.waitForFunction(()=>clips.some(a=>a.src.endsWith("road-ambient.mp3")&&a.currentTime>0));
+  const mud=await page.evaluate(()=>{
+    const {world}=game;
+    const sound=name=>clips.find(a=>a.src.endsWith(name+".mp3"));
+    world.playMudThrow();
+    world.playMudLanding(false,4);
+    const near=sound("mud-splat").volume;
+    const plays=!sound("mud-throw").paused&&!sound("mud-splat").paused;
+    world.playMudLanding(true,0);
+    return plays && sound("mud-splat").volume>near;
+  });
+  assert.ok(mud);
   const road=await page.evaluate(()=>{
     game.world.armWorldAudio();
     const recordings=clips.filter(a=>a.src.endsWith("road-ambient.mp3"));
@@ -74,6 +85,7 @@ test("effects decode, respond to mute and pause in the background",async t=>{
     const {world,bowl}=window.game;
     world.mixGenerator(1,.7,0);
     world.setWorldAudioMuted(true);
+    world.playMudThrow();world.playMudLanding(true,0);
     await new Promise(r=>setTimeout(r,60));
     const silent=clips.every(c=>c.paused)&&contexts[0].state==="suspended";
     world.setWorldAudioMuted(false);

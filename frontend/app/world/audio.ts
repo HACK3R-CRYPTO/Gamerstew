@@ -11,6 +11,8 @@
 // or missing file can never break the world. A mute flag stops/ducks everything.
 
 let garage: HTMLAudioElement | null = null;
+let throwClip: HTMLAudioElement | null = null;
+let splatClip: HTMLAudioElement | null = null;
 let bump: HTMLAudioElement | null = null;
 let arc: HTMLAudioElement | null = null;
 let sole: HTMLAudioElement | null = null;
@@ -103,6 +105,8 @@ function startBed() {
 /** Create the audio elements (idempotent). */
 export function initWorldAudio() {
   if (!garage) garage = makeVoice("/world/audio/oshodi.mp3", .76);
+  if (!throwClip) throwClip = make("/world/audio/mud-throw.mp3", {volume:.55});
+  if (!splatClip) splatClip = make("/world/audio/mud-splat.mp3", {volume:.55});
   if (!bump) bump = make("/world/audio/bump.mp3", {volume:.72});
   if (!arc) arc = make("/world/audio/arc.mp3", {volume:.49});
   if (!sole) sole = make("/world/audio/step.mp3", { volume: .22 });
@@ -335,6 +339,17 @@ export function playHit(perfect: boolean, combo = 0, pan = 0, step = -1) {
     );
     tone(ctx, { type: "sine", f0: 2400 * mul, at: t + 0.05, dur: 0.09, peak: 0.07, pan }); // sparkle
   }
+}
+
+export function playMudThrow() {
+  playCue(throwClip);
+}
+
+export function playMudLanding(hit:boolean, distance:number) {
+  if (!splatClip || distance>9) return;
+  splatClip.volume=hit ? .64 : .32*Math.max(.15,1-distance/10);
+  playCue(splatClip);
+  if(hit) haptic(28);
 }
 
 export function playCollision() {
@@ -641,7 +656,7 @@ function updatePlayback() {
   if (silent) {
     activeCall = null;
     cancelAnimationFrame(bedFade);
-    for (const clip of [garage, bump, arc, sole, plug, surge, breaker,cutClip,upClip,comotClip,bed,roadBed]) clip?.pause();
+    for (const clip of [throwClip, splatClip, garage, bump, arc, sole, plug, surge, breaker,cutClip,upClip,comotClip,bed,roadBed]) clip?.pause();
     window.speechSynthesis?.cancel();
     void actx?.suspend().catch(() => {});
   } else if (armed && mounted) {
@@ -673,7 +688,7 @@ export function setWorldAudioEnabled(v: boolean) {
   else document.removeEventListener("visibilitychange", updatePlayback);
   if (!v) {
     if (typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(bedFade);
-    for (const a of [garage, bump, arc, sole, plug, surge, breaker, cutClip, upClip, bed, roadBed, comotClip ?? null]) {
+    for (const a of [throwClip, splatClip, garage, bump, arc, sole, plug, surge, breaker, cutClip, upClip, bed, roadBed, comotClip ?? null]) {
       try { a?.pause(); } catch { /* ignore */ }
     }
     try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }

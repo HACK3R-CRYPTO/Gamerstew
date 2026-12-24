@@ -1,12 +1,21 @@
-// Static street dressing. Only a thrown clod causes a reaction.
+// Mud affects footing. Only a direct throw can interrupt movement.
 export const spills=[-1,1].flatMap(side=>[
   {x:side*9.72,z:-1.44,side},
   {x:side*16.5,z:1.55,side},
 ]);
 export const mudRadius=1.11;
+// The rim blends into dry pavement. Recovery protection also restores
+// traction, so a clod or cart cannot trap a player in the same crossing.
+export function traction(x:number,z:number,invuln:number){
+  if(invuln>0 || Math.abs(x)<8 || Math.abs(z)>3) return 1;
+  for(const p of spills){
+    const d2=((x-p.x)**2+(z-p.z)**2)/(mudRadius*mudRadius);
+    if(d2<1) return .75+.25*Math.max(0,(d2-.49)/.51);
+  }
+  return 1;
+}
 export function muddy(x:number,z:number){
-  if(Math.abs(x)<8 || Math.abs(z)>3) return false;
-  return spills.some(p=>(x-p.x)**2+(z-p.z)**2<mudRadius**2);
+  return traction(x,z,0)<1;
 }
 
 export const WINDUP=.82;

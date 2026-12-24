@@ -2,7 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { buildSync } = require("esbuild");
-const { cartAt, cartYaw, touchesCart, POWER_POINTS } = new Function("module", buildSync({
+const { arrowOffset, cartHint, cartAt, cartYaw, touchesCart, POWER_POINTS } = new Function("module", buildSync({
   stdin: { resolveDir: process.cwd(), contents: `
     export * from "./app/world/cartCrossing";
     export { POWER_POINTS } from "./app/world/restore";
@@ -82,5 +82,28 @@ test("entrance carts cross faster, then rest periods shorten without teleporting
       previous=c;
     }
     assert.ok(starts>=7);
+  }
+});
+
+test("cart prompts clear after the porter passes and yield to mud warnings",()=>{
+  for (const i of [0,1,2,3]) {
+    const start=[0,6,3,9][i];
+    const cart=cartAt(start+3,i);
+    const {x,z,dir}=cart;
+    assert.match(cartHint(cartAt(start,i),x+2,0,false),/Wait/);
+    assert.match(cartHint(cart,x,z+dir,false),/Step off/);
+    assert.match(cartHint(cart,x,z-1.35*dir,false),/Step off/);
+    assert.equal(cartHint(cart,x,z-1.71*dir,false),null);
+    assert.equal(cartHint(cart,x,z+dir,true),null);
+    assert.equal(cartHint(cart,x+3.6,z,false),null);
+    assert.equal(cartHint(cartAt(start+8,i),x,0,false),null);
+  }
+});
+
+test("reduced motion fixes the lane markers without changing the crossing",()=>{
+  for (const dir of [-1,1]) {
+    assert.equal(arrowOffset(1,dir,true),0);
+    assert.equal(arrowOffset(1.4,dir,true),0);
+    assert.ok((arrowOffset(1.4,dir,false)-arrowOffset(1,dir,false))*dir>0);
   }
 });
