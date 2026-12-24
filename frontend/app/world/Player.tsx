@@ -67,6 +67,12 @@ function shortestAngle(from: number, to: number) {
   return d;
 }
 
+// Hold the final frame of the mixer action until recovery takes over.
+function configureReaction(action: THREE.AnimationAction) {
+  action.setLoop(THREE.LoopOnce, 1);
+  action.clampWhenFinished = true;
+}
+
 export default function Player() {
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
   const group = useRef<THREE.Group>(null);
@@ -220,10 +226,7 @@ export default function Player() {
     shockKey.current = keys.find((k) => /shock/i.test(k));
     for (const k of [hitKey.current, shockKey.current]) {
       const a = k ? actions[k] : undefined;
-      if (a) {
-        a.setLoop(THREE.LoopOnce, 1);
-        a.clampWhenFinished = true;
-      }
+      if (a) configureReaction(a);
     }
     const idle = idleKey.current ? actions[idleKey.current] : undefined;
     idle?.reset().play();

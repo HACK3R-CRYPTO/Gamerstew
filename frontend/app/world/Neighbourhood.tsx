@@ -9,7 +9,7 @@ import { facadeMaterial } from "./facade";
 // The timed games share the crossroads. Restore lets players enter both branches.
 // Leave the live side streets and their physics to the free-roam map.
 export default function Neighbourhood({ roaming }: { roaming: boolean }) {
-  const roof = flat("#944832"), rail = flat("#413e42");
+  const rail = flat("#413e42");
   const road = flat(WORLD.road, {map: asphaltMap(), roughness:.87});
   const paving=flat("#b69987",{roughness:.94});
   const paint=flat("#e8dbb4");
