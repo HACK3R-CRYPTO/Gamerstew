@@ -1,12 +1,6 @@
 "use client";
 
-// ─── Gamified 5,000 G$ Level-Unlock Trophy Road ──────────────────────────────
-// LV 5 (250 G$) · LV 10 (500 G$) · LV 20 (1,000 G$) · LV 35 (1,250 G$) · LV 50 (2,000 G$).
-// Retroactive-friendly: players who already passed any of these levels see
-// pulsing golden chests ready to claim immediately (GoodDollar-verified +
-// GamePass holders only, one-time per verified human identity).
-
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAccount, useSignMessage } from "wagmi";
 import { useAuth } from "@/hooks/useAuth";
@@ -14,301 +8,258 @@ import { useIsMiniPay } from "@/hooks/useMiniPay";
 import { useSelfVerification } from "@/contexts/SelfVerificationContext";
 import { claimLevelReward, claimLevelRewardMiniPay } from "@/app/actions/claim";
 import { playClick } from "@/hooks/useAppAudio";
+import styles from "./LevelRewardsRoad.module.css";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3005";
-const DISPLAY = '"Melon Pop", "Fredoka", system-ui, sans-serif';
-const BODY = 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif';
 
-interface RoadTier {
+interface Tier {
   level: number;
-  requiredStreak: number;
-  requiredGames: number;
   rewardG: number;
-  title: string;
-  emoji: string;
   status: "claimed" | "claimable" | "needs_activity" | "locked";
   payoutStatus: string | null;
   levelsAway: number;
-  streakDaysAway: number;
   gamesAway: number;
+  streakDaysAway: number;
+  requiredStreak: number;
 }
 
-interface RoadData {
-  playerLevel: number;
-  bestClaimStreak: number;
-  gamesPlayedSinceLaunch: number;
-  totalPossibleG: number;
-  claimedG: number;
-  claimableG: number;
-  claimableCount: number;
-  needsActivityCount: number;
-  allClaimed: boolean;
-  prestigeUnlocked: boolean;
-  progressPct: number;
-  nextTier: { level: number; requiredStreak: number; requiredGames: number; rewardG: number; title: string; emoji: string; levelsAway: number; streakDaysAway: number; gamesAway: number } | null;
-  tiers: RoadTier[];
+interface Rewards {
+  road: { playerLevel: number; bestClaimStreak: number; tiers: Tier[] };
+  treasuryAvailableG: number | null;
 }
 
-export default function LevelRewardsRoad({
-  compact = false,
-  onNavigate,
-}: {
+interface Props {
   compact?: boolean;
+  hasPass?: boolean;
   onNavigate?: () => void;
-}) {
-  const router = useRouter();
+  onDaily?: () => void;
+  refreshKey?: number;
+}
+
+function payout(status: string | null) {
+  switch (status) {
+    case "paid": return "Paid";
+    case "pending": return "Payout queued";
+    case "capped": return "Payout capped";
+    case "failed": return "Payout failed. Contact support with your level and wallet address.";
+    default: return "Claim recorded";
+  }
+}
+
+export default function LevelRewardsRoad(props: Props) {
   const { address } = useAccount();
+  // A new wallet must never inherit a selection, response or receipt.
+  return address ? <WalletRoad key={address} {...props} address={address} /> : null;
+}
+
+function WalletRoad({ address, compact, hasPass, onNavigate, onDaily, refreshKey }: Props & { address: string }) {
+  const router = useRouter();
+  const trailId = useId();
+  const viewport = useRef<HTMLDivElement>(null);
   const isMiniPay = useIsMiniPay();
   const { getAccessToken } = useAuth();
   const { signMessageAsync } = useSignMessage();
   const { isVerified, isVerificationResolved } = useSelfVerification();
+  const [data, setData] = useState<Rewards>();
+  const [selection, select] = useState<number>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [revision, reload] = useState(0);
+  const [receipts, setReceipts] = useState<number[]>([]);
 
-  const [road, setRoad] = useState<RoadData | null>(null);
-  const [treasuryAvail, setTreasuryAvail] = useState<number | null>(null);
-  const [claimingLevel, setClaimingLevel] = useState<number | null>(null);
-  const [justClaimed, setJustClaimed] = useState<{ level: number; rewardG: number } | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const loadRoad = useCallback(() => {
-    if (!address) { setRoad(null); return; }
-    fetch(`${BACKEND_URL}/api/level-rewards/${address}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.road) setRoad(d.road as RoadData);
-        setTreasuryAvail(typeof d?.treasuryAvailableG === "number" ? d.treasuryAvailableG : null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    let current = true;
+    setFailed(false);
+    fetch(`${BACKEND_URL}/api/level-rewards/${address}`, { signal: controller.signal, cache: "no-store" })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const result: Rewards = await response.json();
+        if (!Array.isArray(result?.road?.tiers) || !result.road.tiers.length) throw new Error();
+        if (current) setData(result);
       })
-      .catch(() => {});
-  }, [address]);
+      .catch(() => { if (current) setFailed(true); })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      current = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [address, refreshKey, revision]);
 
-  useEffect(() => { loadRoad(); }, [loadRoad]);
+  const retry = () => reload(value => value + 1);
+  const refresh = <button className={styles.retry} type="button" onClick={retry}>Refresh</button>;
+  // Only pan the road. Never scroll the profile or the surrounding dialog.
+  useEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const reveal = () => {
+      const stop = el.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+      if (stop) el.scrollLeft = stop.offsetLeft - el.clientWidth / 2;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [data, selection]);
 
-  if (!address || !road) return null;
+  if (!data) return (
+    <div className={styles.notice} role="status">
+      {failed ? <>Rewards unavailable. {refresh}</> : "Loading rewards…"}
+    </div>
+  );
 
-  const handleClaim = async (tier: RoadTier) => {
-    if (claimingLevel !== null) return;
+  const { road, treasuryAvailableG } = data;
+  // The claim endpoint can succeed before the read endpoint reflects the payout.
+  const tiers = road.tiers.map(t => receipts.includes(t.level) && t.status !== "claimed"
+    ? { ...t, status: "claimed" as const, payoutStatus: "pending" } : t);
+  const tier = tiers.find(t => t.level === selection)
+    ?? tiers.find(t => t.status === "claimable")
+    ?? tiers.find(t => t.status !== "claimed")
+    ?? tiers[tiers.length - 1];
+  const claimed = tier.status === "claimed";
+  const ready = tier.status === "claimable";
+  const lowPool = ready && treasuryAvailableG != null && treasuryAvailableG < tier.rewardG;
+  const play = tier.gamesAway > 0 || tier.levelsAway > 0;
+  const goals = [
+    tier.levelsAway > 0 && `Reach level ${tier.level}`,
+    tier.gamesAway > 0 && `${tier.gamesAway} more win${tier.gamesAway === 1 ? "" : "s"}`,
+    tier.streakDaysAway > 0 && `Best daily G$ streak ${road.bestClaimStreak}/${tier.requiredStreak} days`,
+  ].filter(Boolean).join(" · ");
+  const needsPass = compact && hasPass === false;
+  const checking = !isVerificationResolved || (compact && hasPass === undefined);
+  const eligibility = checking ? "Checking eligibility…" : needsPass ? "GamePass required"
+    : !isVerified ? "Verification required" : "Ready to claim";
+  const action = !ready ? (play ? "Play games" : "Daily G$")
+    : busy ? "Claiming…" : checking ? "Checking…" : needsPass ? "Finish setup"
+    : isVerified ? "Claim reward" : "Verify to claim";
+
+  function navigate(path: string) {
+    onNavigate?.();
+    router.push(path);
+  }
+
+  async function activate() {
+    if (busy || claimed || lowPool) return;
     playClick();
-    setErrorMsg(null);
-    if (isVerificationResolved && !isVerified) {
-      onNavigate?.();
-      router.push(`/verify?next=${encodeURIComponent("/profile")}`);
-      return;
+    if (!ready) {
+      if (!play && onDaily) return onDaily();
+      return navigate(play ? "/dashboard" : "/dashboard?claim=1");
     }
-    setClaimingLevel(tier.level);
+    if (checking) return;
+    if (needsPass) return navigate("/home?ob=1");
+    if (!isVerified) return navigate("/verify?next=%2Fprofile");
+    setBusy(true);
+    setError("");
     try {
-      let res;
+      let result;
       if (isMiniPay) {
         const message = `GameArena|level-reward|${tier.level}|${Date.now()}`;
-        const sig = await signMessageAsync({ message });
-        res = await claimLevelRewardMiniPay(sig, message, address, tier.level);
+        const signature = await signMessageAsync({ message });
+        result = await claimLevelRewardMiniPay(signature, message, address, tier.level);
       } else {
         const token = await getAccessToken();
-        if (!token) { setErrorMsg("Please sign in again to claim."); setClaimingLevel(null); return; }
-        res = await claimLevelReward(token, address, tier.level);
+        if (!token) return setError("Please sign in again to claim.");
+        result = await claimLevelReward(token, address, tier.level);
       }
-      if (res?.ok) {
-        setJustClaimed({ level: tier.level, rewardG: tier.rewardG });
-        loadRoad();
-        setTimeout(() => setJustClaimed(null), 4000);
-      } else {
-        setErrorMsg(res?.error || "Could not claim reward right now.");
-      }
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Could not claim reward.");
+      if (!result.ok) return setError(result.error || "Couldn’t claim. Try again.");
+      select(tier.level);
+      setReceipts(previous => [...previous, tier.level]);
+      retry();
+    } catch {
+      setError("Claim interrupted. Check your rewards before trying again.");
+      retry();
     } finally {
-      setClaimingLevel(null);
+      setBusy(false);
     }
-  };
+  }
+
+  // The road and its buttons share the same coordinates. Browsing a future
+  // chest never changes how far the player has travelled.
+  const stops = tiers.map((item, index) => ({
+    ...item, x: (index + 0.5) * 100 / tiers.length, y: index % 2 ? 42 : 64,
+  }));
+  const path = stops.map(({ x, y }, i) => {
+    if (!i) return `M-5 47 C0 47 2 ${y} ${x} ${y}`;
+    const previous = stops[i - 1];
+    const mid = (previous.x + x) / 2;
+    return `C${mid} ${previous.y} ${mid} ${y} ${x} ${y}`;
+  }).join(" ");
+  const next = stops.findIndex(t => t.level > road.playerLevel);
+  const from = stops[next - 1] ?? { x: 0, level: 0 };
+  const progress = next < 0 ? 100 : from.x + (stops[next].x - from.x)
+    * (road.playerLevel - from.level) / (stops[next].level - from.level);
+
+  const index = tiers.indexOf(tier);
+  function choose(level: number) {
+    playClick();
+    select(level);
+    setError("");
+  }
 
   return (
-    <section
-      aria-label="Level-Unlock G$ Rewards"
-      style={{
-        borderRadius: compact ? 18 : 22,
-        padding: compact ? "14px 14px" : "18px 18px",
-        background: "linear-gradient(180deg, #ffffff 0%, #faf5ff 100%)",
-        border: "1px solid rgba(109,40,217,0.18)",
-        boxShadow: "0 12px 28px -18px rgba(76,29,149,0.38)",
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      <style>{`
-        @keyframes lrPulse {
-          0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 4px 14px rgba(245,158,11,0.32); }
-          50% { transform: translateY(-2px) scale(1.02); box-shadow: 0 8px 22px rgba(245,158,11,0.52); }
-        }
-        @keyframes lrPop {
-          0% { transform: scale(0.85); opacity: 0; }
-          60% { transform: scale(1.04); opacity: 1; }
-          100% { transform: scale(1); opacity: 1; }
-        }
-      `}</style>
-
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <div>
-          <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: "#6d28d9", fontFamily: BODY }}>
-            🏆 5,000 G$ LEVEL ROAD · VERIFIED GAMEPASS
-          </div>
-          <div style={{ fontFamily: DISPLAY, fontSize: compact ? 17 : 20, color: "#22104f", marginTop: 2, lineHeight: 1.15 }}>
-            {road.prestigeUnlocked
-              ? "👑 All 5,000 G$ Level Tiers Claimed!"
-              : road.claimableCount > 0
-                ? `${road.claimableG.toLocaleString()} G$ Ready to Claim!`
-                : road.needsActivityCount > 0 && road.nextTier
-                  ? `LV ${road.nextTier.level} ✓ · Play & claim daily to open ${road.nextTier.rewardG.toLocaleString()} G$`
-                  : road.nextTier
-                    ? `${road.nextTier.levelsAway} LV to unlock ${road.nextTier.rewardG.toLocaleString()} G$`
-                    : "Level up to earn 5,000 G$"}
+    <section className={styles.road} aria-label="Reward Road">
+      <div className={styles.layout}>
+        <div className={styles.heading}>
+          <h2>Reward Road</h2>
+          <div className={styles.arrows}>
+            <button type="button" aria-label="Previous reward" disabled={busy || index === 0}
+              onClick={() => choose(tiers[index - 1].level)}>‹</button>
+            <button type="button" aria-label="Next reward" disabled={busy || index === tiers.length - 1}
+              onClick={() => choose(tiers[index + 1].level)}>›</button>
           </div>
         </div>
-
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px", borderRadius: 999, background: "#fef3c7", border: "1px solid #fcd34d", color: "#92400e", fontSize: 12, fontWeight: 800, fontFamily: BODY }}>
-          <span>💰 {road.claimedG.toLocaleString()} / {road.totalPossibleG.toLocaleString()} G$</span>
-        </div>
-      </div>
-
-      {/* Animated level progress rail */}
-      <div style={{ marginTop: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, fontWeight: 700, color: "rgba(34,16,79,0.66)", fontFamily: BODY, marginBottom: 5 }}>
-          <span>You are <b style={{ color: "#22104f" }}>LV {road.playerLevel}</b></span>
-          <span>{road.nextTier ? `Next chest: LV ${road.nextTier.level} (${road.nextTier.rewardG.toLocaleString()} G$)` : "Max reward tier reached"}</span>
-        </div>
-        <div style={{ height: 9, borderRadius: 999, background: "#ede9fe", overflow: "hidden", position: "relative" }}>
-          <div
-            style={{
-              height: "100%",
-              width: `${Math.max(4, road.progressPct)}%`,
-              borderRadius: 999,
-              background: "linear-gradient(90deg, #7c3aed 0%, #a855f7 55%, #f59e0b 100%)",
-              transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Celebration banner on claim */}
-      {justClaimed && (
-        <div style={{ marginTop: 10, padding: "9px 12px", borderRadius: 12, background: "linear-gradient(90deg, #dcfce7, #fef9c3)", border: "1px solid #4ade80", color: "#14532d", fontSize: 12.5, fontWeight: 800, fontFamily: BODY, animation: "lrPop 0.35s ease-out" }}>
-          🎉 LV {justClaimed.level} chest opened! +{justClaimed.rewardG.toLocaleString()} G$ queued for your verified wallet.
-        </div>
-      )}
-
-      {errorMsg && (
-        <div style={{ marginTop: 10, padding: "8px 11px", borderRadius: 12, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 12, fontWeight: 700, fontFamily: BODY }}>
-          {errorMsg}
-        </div>
-      )}
-
-      {/* 5-node Trophy Road */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(92px, 1fr))",
-          gap: 8,
-          marginTop: 12,
-        }}
-      >
-        {road.tiers.map((tier) => {
-          const isClaimable = tier.status === "claimable";
-          const isClaimed = tier.status === "claimed";
-          const needsActivity = tier.status === "needs_activity";
-          const isBusy = claimingLevel === tier.level;
-          const vaultShort = treasuryAvail !== null && treasuryAvail < tier.rewardG;
-
-          return (
-            <div
-              key={tier.level}
-              style={{
-                borderRadius: 16,
-                padding: "10px 8px",
-                textAlign: "center",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 6,
-                background: isClaimed
-                  ? "linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%)"
-                  : isClaimable && !vaultShort
-                    ? "linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)"
-                    : needsActivity
-                      ? "linear-gradient(180deg, #f5f3ff 0%, #ede9fe 100%)"
-                      : "#ffffff",
-                border: isClaimed
-                  ? "1.5px solid #34d399"
-                  : isClaimable && !vaultShort
-                    ? "1.5px solid #f59e0b"
-                    : needsActivity
-                      ? "1.5px solid rgba(109,40,217,0.35)"
-                      : "1px solid rgba(76,29,149,0.12)",
-                animation: isClaimable && !vaultShort ? "lrPulse 2.2s ease-in-out infinite" : undefined,
-                transition: "transform 0.15s ease",
-              }}
-            >
-              <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.06em", color: isClaimed ? "#065f46" : isClaimable ? "#92400e" : "#6d28d9", fontFamily: BODY }}>
-                LV {tier.level}{needsActivity ? " ✓" : ""}
-              </div>
-              <div style={{ fontSize: 22, lineHeight: 1, filter: tier.status === "locked" ? "grayscale(0.6) opacity(0.7)" : "none" }}>
-                {isClaimed ? "✅" : tier.emoji}
-              </div>
-              <div style={{ fontFamily: DISPLAY, fontSize: 14.5, color: "#22104f", lineHeight: 1.1 }}>
-                {tier.rewardG.toLocaleString()} G$
-              </div>
-
-              {isClaimed ? (
-                <span style={{ fontSize: 10, fontWeight: 800, color: "#047857", fontFamily: BODY }}>
-                  {tier.payoutStatus === "paid" ? "Paid ✓" : "Claimed ✓"}
-                </span>
-              ) : isClaimable ? (
-                vaultShort ? (
-                  <span style={{ fontSize: 9.5, fontWeight: 800, color: "#92400e", background: "#fef3c7", padding: "3px 6px", borderRadius: 8, fontFamily: BODY }}>
-                    ⏳ Refilling
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void handleClaim(tier)}
-                    style={{
-                      width: "100%",
-                      padding: "6px 6px",
-                      borderRadius: 10,
-                      border: "none",
-                      cursor: isBusy ? "wait" : "pointer",
-                      background: "linear-gradient(180deg, #7c3aed, #6d28d9)",
-                      color: "#ffffff",
-                      fontFamily: BODY,
-                      fontSize: 11,
-                      fontWeight: 800,
-                      boxShadow: "0 2px 0 #4c1d95",
-                    }}
-                  >
-                    {isBusy ? "…" : isVerificationResolved && !isVerified ? "Verify" : "Claim"}
+        <div className={styles.viewport} ref={viewport}>
+            <div className={styles.steps} role="group" aria-label="Reward levels">
+              <svg className={styles.trail} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <path d={path} className={styles.edge} />
+                <path d={path} className={styles.paving} />
+                <defs>
+                  <clipPath id={trailId}>
+                    <rect x="-10" width={progress + 10} height="100" />
+                  </clipPath>
+                </defs>
+                <path d={path} className={styles.lit} clipPath={`url(#${trailId})`} />
+                <path d={path} className={styles.dashes} />
+              </svg>
+              {stops.map(t => {
+                const opened = t.status === "claimed";
+                const available = t.status === "claimable";
+                const chest = opened ? "opened" : available ? "ready" : "locked";
+                const state = opened ? payout(t.payoutStatus) : available ? "Ready to claim"
+                  : t.status === "needs_activity" ? "Level reached" : "Level locked";
+                return (
+                  <button key={t.level} type="button" aria-pressed={tier.level === t.level}
+                    style={{ left: `${t.x}%`, top: `${t.y}%` }}
+                    aria-label={`Level ${t.level}, ${t.rewardG} G$, ${state}`}
+                    title={state} disabled={busy} data-state={t.status}
+                    onClick={() => choose(t.level)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={`/rewards/chest-${chest}.png`} alt="" />
+                    <span>{opened && "✓ "}LV {t.level}</span>
                   </button>
-                )
-              ) : needsActivity ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 9.5, fontWeight: 800, color: "#5b21b6", fontFamily: BODY }}>
-                  <span>🔥 {Math.min(road.bestClaimStreak, tier.requiredStreak)}/{tier.requiredStreak}d G$</span>
-                  <span>🏅 {Math.min(road.gamesPlayedSinceLaunch, tier.requiredGames)}/{tier.requiredGames} wins</span>
-                </div>
-              ) : (
-                <span style={{ fontSize: 9.5, fontWeight: 700, color: "rgba(34,16,79,0.55)", fontFamily: BODY }}>
-                  🔒 +{tier.levelsAway} LV · {tier.requiredStreak}d
-                </span>
-              )}
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
-
-      {/* Footer note explaining streak + real wins + verification requirement */}
-      <div style={{ marginTop: 10, fontSize: 11, color: "rgba(34,16,79,0.62)", fontFamily: BODY, lineHeight: 1.4 }}>
-        {road.needsActivityCount > 0
-          ? "Already passed these levels? Verify with GoodDollar, score real wins (3–25, play-and-exit doesn’t count), and build your daily G$ streak (1d–30d) to open each chest."
-          : "Verify with GoodDollar, win games (real scores only), and claim G$ daily to open all 5 chests (5,000 G$ total)."}
+        </div>
+        <div className={styles.controls}>
+          <div className={styles.footer}>
+            <div role="status" aria-atomic="true">
+              <strong>Level {tier.level} · {tier.rewardG.toLocaleString("en-US")} G$</strong>
+              <span>{claimed ? payout(tier.payoutStatus) : lowPool ? "Pool refilling. Your reward is saved."
+                : ready ? eligibility : goals}</span>
+            </div>
+            {claimed || lowPool ? (!failed && tier.payoutStatus !== "paid" && refresh) : (
+              <button type="button" className={styles.action} disabled={busy || (ready && checking)}
+                onClick={activate}>{action}</button>
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {failed && <div role="alert">Couldn’t update rewards. {refresh}</div>}
+        </div>
       </div>
     </section>
   );
 }
-

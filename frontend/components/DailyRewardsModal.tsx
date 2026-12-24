@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAccount, useSignMessage } from "wagmi";
@@ -50,19 +50,29 @@ export default function DailyRewardsModal({
   onClose,
   initialTab = "claim",
   connected,
+  hasPass,
   onConnect,
 }: {
   open: boolean;
   onClose: () => void;
   initialTab?: DailyModalTab;
   connected: boolean;
+  hasPass?: boolean;
   onConnect: () => void;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<DailyModalTab>(initialTab);
   const { isVerified, isVerificationResolved, hasLapsed, entitlement, claimG$ } = useSelfVerification();
   const [claimingG, setClaimingG] = useState(false);
-  const [claimedJustNow, setClaimedJustNow] = useState(false);
+  const [claimedDate, setClaimedDate] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const claimPaneRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const focusClaim = () => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    const pane = claimPaneRef.current;
+    (pane?.querySelector<HTMLButtonElement>(".drm-hero-box button:not(:disabled)") ?? pane)?.focus({ preventScroll: true });
+  };
 
   const { address: realAddress } = useAccount();
   const devWallet =
@@ -91,12 +101,14 @@ export default function DailyRewardsModal({
   const [bonusBanner, setBonusBanner] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
 
+  const claimInfoRequest = useRef(0);
   const fetchClaimInfo = () => {
+    const request = ++claimInfoRequest.current;
     if (!address) { setClaimInfo(null); return; }
     fetch(`${MISSIONS_BACKEND_URL}/api/user/${address}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!d) return;
+        if (!d || request !== claimInfoRequest.current) return;
         setClaimInfo({
           claimStreak: Number(d.claimStreak ?? 0),
           claimStreakBest: Number(d.claimStreakBest ?? 0),
@@ -148,11 +160,31 @@ export default function DailyRewardsModal({
     return () => clearInterval(t);
   }, [open, resetSec]);
 
-  // ESC key and body lock
+  // Keep focus stable when dashboard data changes and onClose is recreated.
+  const dismiss = useEffectEvent(onClose);
   useEffect(() => {
-    if (!open) return;
+    const sheet = modalRef.current;
+    if (!open || !sheet) return;
+    const opener = document.activeElement;
+    sheet.querySelector<HTMLButtonElement>(".drm-close")?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      const active = document.activeElement;
+      // A wallet prompt can temporarily take over keyboard navigation.
+      if (e.defaultPrevented || (active !== document.body && !sheet.contains(active))) return;
+      if (e.key === "Escape") {
+        dismiss();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const controls = Array.from(sheet.querySelectorAll<HTMLElement>(
+        "a[href], button, input, select, textarea, summary, [tabindex]",
+      )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || active === document.body || active === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
@@ -160,8 +192,9 @@ export default function DailyRewardsModal({
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const handleClaimG = async () => {
     if (claimingG) return;
@@ -171,7 +204,7 @@ export default function DailyRewardsModal({
     try {
       const res = await claimG$();
       if (res?.ok && address) {
-        setClaimedJustNow(true);
+        setClaimedDate(new Date().toISOString().slice(0, 10));
         let rec: Awaited<ReturnType<typeof recordDailyClaim>> | null = null;
         try {
           if (isMiniPay) {
@@ -185,9 +218,15 @@ export default function DailyRewardsModal({
         } catch (err) {
           console.warn("Record daily claim streak failed:", err);
         }
-        if (rec?.unlockedMilestone) {
-          setBonusBanner(`🎉 Day ${rec.unlockedMilestone.day} milestone unlocked! +${rec.unlockedMilestone.rewardG} G$ bonus queued for your wallet.`);
-        } else if (rec?.veteranBonus) {
+        if (rec?.ok) setRefreshKey((previous) => previous + 1);
+        if (!rec?.ok) {
+          setBonusBanner("G$ claimed. We couldn’t confirm your streak update.");
+        } else if (rec.unlockedMilestone) {
+          const { day, rewardG, status } = rec.unlockedMilestone;
+          setBonusBanner(status === "pending"
+            ? `Day ${day} reached. ${rewardG} G$ bonus queued for your wallet.`
+            : `Day ${day} reached. The reward pool couldn’t fund the ${rewardG} G$ bonus.`);
+        } else if (rec.veteranBonus) {
           setBonusBanner(`🏆 Day ${rec.veteranBonus.day} Legend Loop! +${rec.veteranBonus.xpAwarded} XP${rec.veteranBonus.freezeGranted ? " + 1 Free Streak Freeze" : ""} awarded.`);
         }
         fetchClaimInfo();
@@ -226,8 +265,10 @@ export default function DailyRewardsModal({
       ? (Number(entitlement) / 1e18).toLocaleString(undefined, { maximumFractionDigits: 2 })
       : "0";
 
-  const gReady = connected && isVerificationResolved && isVerified && entitlement !== null && entitlement > 0n;
-  const gDone = isVerificationResolved && isVerified && entitlement === 0n;
+  // A zero balance can also mean the wallet SDK is still fetching the entitlement.
+  const claimedHere = claimedDate === new Date().toISOString().slice(0, 10);
+  const gReady = connected && isVerificationResolved && isVerified && entitlement > 0n && !claimedHere;
+  const gDone = connected && isVerificationResolved && isVerified && !gReady && (claimedHere || claimInfo?.claimedToday);
 
   const missionsReadyCount =
     missions?.filter((m) => m.completed && !m.claimed).length ?? 0;
@@ -309,10 +350,10 @@ export default function DailyRewardsModal({
         </div>
 
         {/* Body content */}
-        <div className="drm-body">
+        <div className="drm-body" ref={bodyRef}>
           {/* TAB 1: DAILY G$ CLAIM */}
           {tab === "claim" && (
-            <div className="drm-claim-pane">
+            <div className="drm-claim-pane" ref={claimPaneRef} tabIndex={-1} role="group" aria-label="Daily G$ claim">
               {!connected ? (
                 <div className="drm-hero-box guest">
                   <div className="drm-coin-graphic">🎁</div>
@@ -345,13 +386,13 @@ export default function DailyRewardsModal({
                     className="drm-action-btn green"
                     onClick={() => {
                       onClose();
-                      router.push(`/verify?next=${encodeURIComponent("/dashboard")}`);
+                      router.push(`/verify?next=${encodeURIComponent("/dashboard?claim=1")}`);
                     }}
                   >
                     {hasLapsed ? "Re-verify Now" : "Verify Face to Unlock"}
                   </button>
                 </div>
-              ) : gReady || claimedJustNow ? (
+              ) : gReady ? (
                 <div className="drm-hero-box ready">
                   <div className="drm-coin-sparkle">
                     <span className="drm-big-coin">💰</span>
@@ -364,27 +405,22 @@ export default function DailyRewardsModal({
                   <button
                     className="drm-action-btn claim"
                     onClick={handleClaimG}
-                    disabled={claimingG || claimedJustNow}
+                    disabled={claimingG}
                   >
-                    {claimingG ? "Claiming G$…" : claimedJustNow ? "✓ Claimed Successfully!" : `Claim ${gAmountStr} G$ Now`}
+                    {claimingG ? "Claiming G$…" : `Claim ${gAmountStr} G$ Now`}
                   </button>
                 </div>
               ) : (
                 <div className="drm-hero-box done">
-                  <div className="drm-check-circle">✓</div>
-                  <h3 style={{ fontFamily: DISPLAY }}>Claimed Today</h3>
-                  <p>
-                    You have claimed your daily GoodDollar allocation for today. The next
-                    claim distribution will be available in 24 hours.
-                  </p>
-                  <div className="drm-ways-to-use">
-                    <div className="drm-ways-title">WAYS TO USE YOUR G$:</div>
-                    <ul>
-                      <li>⚡ <b>Grab Today&apos;s Daily Drop</b> — 1 rotating item priced around 1 day of G$</li>
-                      <li>💎 <b>Buy in-game perks</b> in the Perk Shop (20% goes to GoodDollar UBI)</li>
-                      <li>🏦 <b>Cash out to Naira bank accounts</b> with GoodCash</li>
-                    </ul>
-                  </div>
+                  {gDone && <div className="drm-check-circle">✓</div>}
+                  <h3 style={{ fontFamily: DISPLAY }}>{gDone ? "Claimed today" : "Daily G$"}</h3>
+                  <p>{gDone ? "Come back tomorrow to keep your streak going." : "No claim available right now."}</p>
+                </div>
+              )}
+
+              {bonusBanner && (
+                <div role="status" style={{ marginTop: 10, padding: "8px 10px", borderRadius: 12, background: "#f3eeff", color: "#391873", fontSize: 12, fontWeight: 700 }}>
+                  {bonusBanner}
                 </div>
               )}
 
@@ -422,12 +458,6 @@ export default function DailyRewardsModal({
                     )}
                   </div>
 
-                  {bonusBanner && (
-                    <div style={{ marginTop: 10, padding: "8px 10px", borderRadius: 12, background: "#dcfce7", border: "1px solid #86efac", color: "#14532d", fontSize: 12, fontWeight: 700 }}>
-                      {bonusBanner}
-                    </div>
-                  )}
-
                   {/* Day 3 / 7 / 14 / 30 milestone pips */}
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 10 }}>
                     {(claimInfo.claimMilestones.length > 0
@@ -455,7 +485,7 @@ export default function DailyRewardsModal({
                             {reached ? "✓ " : ""}Day {m.day}
                           </div>
                           <div style={{ fontSize: 11, fontWeight: 700, color: reached ? "#15803d" : "#b45309", marginTop: 1 }}>
-                            +{m.rewardG} G$
+                            {m.status === "capped" ? "Unfunded" : `+${m.rewardG} G$`}
                           </div>
                         </div>
                       );
@@ -489,7 +519,7 @@ export default function DailyRewardsModal({
               {/* ── 5,000 G$ Level-Unlock Trophy Road (compact inside Daily Rewards) ── */}
               {connected && address && (
                 <div style={{ marginTop: 12 }}>
-                  <LevelRewardsRoad compact onNavigate={onClose} />
+                  <LevelRewardsRoad compact hasPass={hasPass} onNavigate={onClose} onDaily={focusClaim} refreshKey={refreshKey} />
                 </div>
               )}
             </div>
@@ -779,21 +809,6 @@ export default function DailyRewardsModal({
           background: #dcfce7; color: #15803d;
           font-size: 24px; font-weight: 900;
           display: grid; place-items: center;
-        }
-
-        .drm-ways-to-use {
-          width: 100%; margin-top: 10px; padding-top: 12px;
-          border-top: 1px solid rgba(22, 163, 74, 0.2);
-          text-align: left;
-        }
-        .drm-ways-title {
-          font-size: 10px; font-weight: 800; letter-spacing: 0.14em;
-          color: #15803d; margin-bottom: 6px;
-        }
-        .drm-ways-to-use ul {
-          margin: 0; padding-left: 18px;
-          display: flex; flex-direction: column; gap: 5px;
-          font-size: 12.5px; color: rgba(30, 16, 63, 0.78);
         }
 
         /* Missions list */

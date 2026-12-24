@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" fill="none">
+ <defs>
+  <linearGradient id="rim" x2="0" y2="1">
+   <stop stop-color="#bfa0fa"/><stop offset="1" stop-color="#7254c9"/>
+  </linearGradient>
+  <linearGradient id="grass" x2="0" y2="1">
+   <stop stop-color="#fff"/><stop offset="1" stop-color="#e8ddff"/>
+  </linearGradient>
+  <path id="star" d="M0-10Q1-1 8 0Q1 1 0 10Q-1 1-8 0Q-1-1 0-10" fill="#fff"/>
+  <g id="gem"><path d="M0 0l-8-20 6-10 9 8Z" fill="#a18bff"/><path d="M0 0l-2-30 9 8Z" fill="#7153d2"/><path d="M-8-20l6-10 9 8Z" fill="#eee8ff"/></g>
+ </defs>
+ <ellipse cx="164" cy="158" rx="101" ry="9" fill="#6c42b6" opacity=".14"/>
+ <path d="M39 115Q47 160 164 160T289 115" fill="url(#rim)"/>
+ <ellipse cx="164" cy="117" rx="125" ry="29" fill="#d5bfff"/>
+ <ellipse cx="164" cy="113" rx="125" ry="28" fill="url(#grass)" stroke="white" stroke-width="3"/>
+ <ellipse cx="164" cy="116" rx="87" ry="14" fill="#63419a" opacity=".19"/>
+ <use href="#gem" transform="translate(57 115) rotate(-18)"/>
+ <use href="#gem" transform="translate(62 116) rotate(24) scale(.7)"/>
+ <use href="#gem" transform="translate(264 119) rotate(28) scale(1.25)"/>
+ <use href="#gem" transform="translate(259 120) rotate(-7) scale(.72)"/>
+ <use href="#star" x="48" y="60"/><use href="#star" x="262" y="36"/>
+ <use href="#star" transform="translate(284 62) scale(.55)"/>
+ <use href="#star" transform="translate(72 30) scale(.55)"/>
+</svg>
