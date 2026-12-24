@@ -10,6 +10,8 @@ test("market crossing warns, pauses and knocks the player aside without taking a
     import {Canvas,useFrame} from '@react-three/fiber';
     import Neighbourhood from './app/world/Neighbourhood';
     import MarketStalls from "./app/world/MarketStalls";
+    import DirtVolley from './app/world/DirtVolley';
+    import {mudAim} from './app/world/mud';
     import MarketCrossings from './app/world/MarketCrossings';
     import {mapCarts,worldControls as wc} from './app/world/controls';
     import {crossingClock,useRestoreStore as game} from './app/world/restore';
@@ -22,8 +24,10 @@ test("market crossing warns, pauses and knocks the player aside without taking a
           setFrameloop("never");
           game.getState().start();
           crossingClock.seconds=seconds;
-          wc.playerPos.set(-17.8,0,0);
+          wc.playerPos.set(-14,0,0);wc.invuln=0;
         };
+        window.enterCart=()=>wc.playerPos.set(-17.8,0,0);
+        window.stepAside=()=>wc.playerPos.z+=1.65;
         window.enterMud=()=>{
           wc.playerPos.set(-9.72,0,-1.44);
           wc.playerSpeed=2;
@@ -31,19 +35,20 @@ test("market crossing warns, pauses and knocks the player aside without taking a
         window.tick=(n,hold=false)=>{
           game.setState({hold});
           for(let i=0;i<n;i++){if(!hold)crossingClock.seconds+=.05;advance(clock.elapsedTime+.05,true);}
-          return {spray:scene.getObjectByName("Mud spray").visible,cart:mapCarts[0],hearts:game.getState().lives,
+          return {aim:{...mudAim},flying:scene.getObjectByName("Flying dirt").visible,spray:scene.getObjectByName("Mud spray").visible,cart:mapCarts[0],hearts:game.getState().lives,
             stun:wc.stun,react:wc.react,end:wc.respawn,
             visible:scene.getObjectByName("Market crossing 0").visible};
         };
       });
       return null;
     }
+
     createRoot(document.querySelector("main")).render(<Canvas dpr={1} gl={{preserveDrawingBuffer:true}} camera={{fov:58}}>
       <hemisphereLight intensity={1.6}/><directionalLight position={[-1,4,3]} intensity={2.1}/>
       <color attach="background" args={["#b0d4df"]}/>
       <Neighbourhood roaming={false}/>
       <mesh rotation={[-Math.PI/2,0,0]} position={[0,-.02,0]}><planeGeometry args={[80,80]}/><meshStandardMaterial color="#494746"/></mesh>
-      <MarketStalls/><MarketCrossings/><Probe/>
+      <MarketStalls/><MarketCrossings/><DirtVolley/><Probe/>
     </Canvas>);
   `},bundle:true,write:false,jsx:"automatic",define:{"process.env.NODE_ENV":'"development"'}});
   const browser=await chromium.launch({executablePath:process.env.CHROME,args:["--enable-unsafe-swiftshader"]});
@@ -63,7 +68,8 @@ test("market crossing warns, pauses and knocks the player aside without taking a
     const warning=window.tick(20);
     const paused=window.tick(60,true);
     const resumed=window.tick(1);
-    const contact=window.tick(62);
+    window.tick(50);window.enterCart();
+    const contact=window.tick(12);
     const later=window.tick(12);
     return {warning,paused,resumed,contact,later};
   });
@@ -88,14 +94,28 @@ test("market crossing warns, pauses and knocks the player aside without taking a
   assert.equal(late.hidden.cart,undefined);
   assert.equal(late.warning.cart.warning,true);
   assert.equal(late.warning.visible,true);
-  const splash=await page.evaluate(()=>{
+  const shot=await page.evaluate(()=>{
     window.start();
     window.enterMud();
-    const wet=window.tick(1);
-    const paused=window.tick(1,true);
+    const warning=window.tick(10);
+    const flight=window.tick(12);
+    const pause=window.tick(20,true);
+    window.stepAside();
+    const miss=window.tick(13);
     window.start();
-    return [wet.spray,paused.spray,window.tick(1).spray];
+    window.enterMud();
+    const hit=window.tick(35);
+    window.start();
+    return {warning,flight,pause,miss,hit,reset:window.tick(1)};
   });
-  assert.deepEqual(splash,[true,false,false]);
+  assert.equal(shot.warning.aim.active,true);
+  assert.equal(shot.warning.stun,0);
+  assert.ok(shot.flight.flying);
+  assert.ok(!shot.pause.flying);
+  assert.equal(shot.miss.stun,0);
+  assert.ok(shot.miss.spray && shot.hit.spray);
+  assert.ok(shot.hit.stun>0);
+  assert.equal(shot.hit.hearts,shot.warning.hearts);
+  assert.ok(!shot.reset.spray && !shot.reset.aim.active);
   assert.deepEqual(errors,[]);
 });

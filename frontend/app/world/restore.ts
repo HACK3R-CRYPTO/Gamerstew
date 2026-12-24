@@ -14,6 +14,7 @@
 // HOT per-frame state (activated/flash) lives here and is read in useFrame; the
 // HUD numbers live in the zustand store, pushed a few times a second.
 
+import { mudAim } from "./mud";
 import { normalAt } from "./district";
 import { worldControls } from "./controls";
 import { create } from "zustand";
@@ -304,6 +305,8 @@ export const useRestoreStore = create<RestoreStore>((set) => ({
     resetTiming();
     restoreRound++;
     crossingClock.seconds=0;
+    mudAim.active=false;
+    mudAim.hitAt=-10;
     worldControls.playerPos.set(ENTRY_X, 0, ENTRY_Z);
     worldControls.input.x = worldControls.input.z = 0;
     worldControls.stun = worldControls.invuln = worldControls.shake = 0;

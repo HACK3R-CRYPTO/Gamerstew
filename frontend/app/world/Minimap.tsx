@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { spills, mudRadius } from "./mud";
+import { mudAim, SPLASH_RADIUS } from "./mud";
 import { marketRows, rowHalfWidth, rowTip } from "./district";
 import { mapCarts, mapTraffic, worldControls } from "./controls";
 import { DEVICES, STATION, live } from "./game";
@@ -63,9 +63,9 @@ export default function Minimap({ mode }: { mode: "restore" | "charge" }) {
       if(mode==="restore"){
         c.fillStyle="#302637";
         for(const {x,gap} of marketRows) c.fillRect(x-rowHalfWidth,-gap*5.6,2*rowHalfWidth,gap*(5.6+rowTip));
-        for (const spill of spills) {
-          dot(spill.x,spill.z,mudRadius,"#ffc784");
-          dot(spill.x,spill.z,.81,"#77412f");
+        if(mudAim.active){
+          dot(mudAim.x,mudAim.z,SPLASH_RADIUS+.35,"#fff2c4");
+          dot(mudAim.x,mudAim.z,SPLASH_RADIUS,"#f44526");
         }
         for (const cart of mapCarts) {
           if (!cart || (!cart.warning && !cart.moving)) continue;

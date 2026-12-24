@@ -1,12 +1,8 @@
 "use client";
 
-import {useMemo,useRef} from "react";
-import {useFrame} from "@react-three/fiber";
+import {useMemo} from "react";
 import * as THREE from "three";
-import {worldControls as wc} from "./controls";
-import {muddy,mudRadius,spills} from "./mud";
-import {useShout} from "./shout";
-import {useRestoreStore,restoreRound} from "./restore";
+import {mudRadius,spills} from "./mud";
 import {paintedParts} from "./StreetLamps";
 
 function roadside(){
@@ -53,45 +49,5 @@ function roadside(){
 
 export default function MarketMud(){
   const surface=useMemo(()=>roadside(),[]);
-  const spray=useRef<THREE.InstancedMesh>(null);
-  const state=useRef({age:1,inside:false,round:-1,hinted:false});
-  const transform=useMemo(()=>new THREE.Matrix4(),[]);
-  useFrame((_,dt)=>{
-    const mesh=spray.current;
-    if(!mesh)return;
-    const t=state.current;
-    const game=useRestoreStore.getState();
-    if(t.round!==restoreRound){
-      t.round=restoreRound;t.inside=false;t.age=1;t.hinted=false;
-    }
-    if(game.mode!=="playing" || game.hold){mesh.visible=false;return;}
-    const {x,z}=wc.playerPos;
-    const wet=muddy(x,z) && wc.stun<=0;
-    if(wet && wc.playerSpeed>.25 && (!t.inside || t.age>.38)){
-      mesh.position.set(x,.04,z);
-      t.age=0;
-      if(!t.hinted){
-        useShout.getState().shout("Mud slows you down!","bad");
-        t.hinted=true;
-      }
-    }
-    t.inside=wet;
-    mesh.visible=t.age<.34;
-    if(!mesh.visible)return;
-    const f=t.age/.34;
-    for(let i=0;i<mesh.count;i++){
-      const a=i*2.4,r=(.38+.1*(i%4))*f;
-      transform.makeScale(.05*(1-f),.085*(1-f),.05*(1-f));
-      transform.setPosition(Math.cos(a)*r,(.85+.25*(i%3))*f*(1-f),Math.sin(a)*r);
-      mesh.setMatrixAt(i,transform);
-    }
-    mesh.instanceMatrix.needsUpdate=true;
-    t.age+=dt;
-  });
-  return <>
-    <mesh name="Market runoff" geometry={surface}><meshStandardMaterial vertexColors roughness={.42}/></mesh>
-    <instancedMesh ref={spray} name="Mud spray" args={[undefined,undefined,12]} frustumCulled={false} visible={false}>
-      <octahedronGeometry/><meshBasicMaterial color="#cc8c4d"/>
-    </instancedMesh>
-  </>;
+  return <mesh name="Market runoff" geometry={surface}><meshStandardMaterial vertexColors roughness={.42}/></mesh>;
 }

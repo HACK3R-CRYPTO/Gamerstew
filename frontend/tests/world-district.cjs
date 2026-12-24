@@ -87,13 +87,15 @@ test("a single diagonal cannot slip through all three rows or collect both break
   }
 });
 
-test("cutting across either muddy bend loses speed, dry shoes recover immediately",()=>{
-  assert.equal(api.spills.length,4);
+test("a throw locks in the aisle, rewards sidestepping and leaves the entry safe",()=>{
+  assert.equal(api.aisle(api.ENTRY_X),0);
+  for(const [x] of POWER_POINTS)assert.equal(api.aisle(x),0);
   for(const {x,z} of api.spills){
-    assert.equal(api.traction(x,z),.46);
-    assert.equal(api.traction(x,z+api.mudRadius+.01),1);
-    for(const [u,v] of POWER_POINTS)
-      assert.ok(Math.hypot(x-u,z-v)>api.mudRadius+2.3);
+    const lane=api.aisle(x);
+    assert.ok(lane);
+    const aim=api.aimPoint(x,z,3,0,lane);
+    assert.equal(api.aisle(aim.x),lane);
+    assert.ok(api.hitsPlayer(aim.x,aim.z,aim.x,aim.z));
+    assert.ok(!api.hitsPlayer(aim.x,aim.z+1,aim.x,aim.z));
   }
-  assert.equal(api.traction(api.ENTRY_X,api.ENTRY_Z),1);
 });

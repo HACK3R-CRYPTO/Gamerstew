@@ -1,5 +1,5 @@
 "use client";
-import { traction } from "./mud";
+import { FLINCH, mudAim } from "./mud";
 import { clearBoom, normalAt, restrictToStreet, separateCabinets } from "./district";
 import { HIT_SECONDS, impactClip } from "./impact";
 import { workerLight } from "./workLight";
@@ -28,7 +28,7 @@ import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { useGLTF, useAnimations } from "@react-three/drei";
 import * as THREE from "three";
 import { DEVICES, hands, live, STATION } from "./game";
-import { timing, POWER_POINTS, ENTRY_X, ENTRY_Z, restoreRound } from "./restore";
+import { timing, POWER_POINTS, ENTRY_X, ENTRY_Z, crossingClock, restoreRound } from "./restore";
 import { fieldPose, flipDuration } from "./fieldPose";
 import { useAppStore } from "./appStore";
 import { worldControls, cameraMode } from "./controls";
@@ -381,8 +381,7 @@ export default function Player() {
 
     // Ease the velocity toward the target (accelerate under input, coast to a
     // stop with friction when you let go) so motion has weight, then move.
-    const grip=useAppStore.getState().mode==="restore"?traction(g.position.x,g.position.z):1;
-    desiredVel.current.copy(move.current).multiplyScalar(hasInput ? MOVE_SPEED * worldControls.speedMul * grip : 0);
+    desiredVel.current.copy(move.current).multiplyScalar(hasInput ? MOVE_SPEED * worldControls.speedMul : 0);
     vel.current.lerp(desiredVel.current, 1 - Math.exp(-(hasInput ? ACCEL : DECEL) * dt));
     // The arms work independently of locomotion. Only reactions lock input.
     if (reacting.current || worldControls.react) vel.current.set(0, 0, 0);
@@ -419,7 +418,10 @@ export default function Player() {
     // Forward body lean proportional to speed — gives the run weight.
     const targetLean = Math.min(1, speed / MOVE_SPEED) * LEAN_MAX;
     leanX.current += (targetLean - leanX.current) * Math.min(1, dt * 9);
-    if (leanRef.current) leanRef.current.rotation.x = leanX.current;
+    const recoil=(crossingClock.seconds-mudAim.hitAt)/FLINCH;
+    const splattered=useAppStore.getState().mode==="restore" && recoil>=0 && recoil<1;
+    if (leanRef.current) leanRef.current.rotation.x = leanX.current -
+      (splattered && !reducedMotion.matches ? .23*Math.sin(Math.PI*Math.sqrt(recoil)) : 0);
 
     const idle = idleKey.current ? actions[idleKey.current] : undefined;
     const run = runKey.current ? actions[runKey.current] : undefined;

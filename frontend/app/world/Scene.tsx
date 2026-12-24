@@ -30,13 +30,14 @@ import Cars from "./Cars";
 const FreeRoam = lazy(() => import("./FreeRoam"));
 const PostFX = lazy(() => import("./PostFX"));
 const MarketCrossings = lazy(() => import("./MarketCrossings"));
+const DirtVolley = lazy(() => import("./DirtVolley"));
 
 // Optional scenery must never take the whole game down on an asset error.
-class MarketBoundary extends Component {
+class MarketBoundary extends Component<{dirt?:boolean}> {
   state = { unavailable:false };
   static getDerivedStateFromError() { return { unavailable:true }; }
   render() {
-    return this.state.unavailable ? null : <Suspense fallback={null}><MarketCrossings /></Suspense>;
+    return this.state.unavailable ? null : <Suspense fallback={null}>{this.props.dirt ? <DirtVolley/> : <MarketCrossings />}</Suspense>;
   }
 }
 import MarketStalls from "./MarketStalls";
@@ -196,6 +197,7 @@ const Scene = memo(function Scene({
           <RestoreDirector />
           <MarketStalls/>
           <MarketBoundary/>
+          <MarketBoundary dirt/>
           <PowerPoints />
           <Traffic />
           <Pickups />

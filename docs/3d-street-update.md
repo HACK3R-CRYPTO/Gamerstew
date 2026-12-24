@@ -54,7 +54,9 @@ The four moving vehicle types use Blender-built shells and rotating wheels. The 
 
 ## Market runoff, taxi cabin and adaptive detail
 
-Mud reduces the target walking speed to 46% while the player stands in it. Splashes mark contact. The marked route follows dry ground past all four spills. Refuse bags beyond the kerb are scenery. Crossing the mud remains an option when dodging a cart.
+Throwers aim briefly at a runner in either market aisle. The ring and map mark the landing point. The aim locks half a second before release, leaving time to sidestep. After a 0.78 second flight the dirt splashes in a 0.92 metre radius. A hit causes a 0.68 second flinch without taking a heart. The stains and litter are scenery.
+
+The first unmuted interaction when audio is armed plays the new Oshodi call once. The original road recording loops behind the action and yields to foreground calls. A fallback market loop covers an unavailable road file. The cart and dirt tests simulate the moving hazards separately from the guided route simulations.
 
 The taxi now has an open interior mesh with seat cushions, dashboard, steering wheel and trim. Passengers remain seated in static poses.
 
