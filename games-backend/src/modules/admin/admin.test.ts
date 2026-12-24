@@ -212,11 +212,11 @@ test('publicMetrics: strips PII, includes registered_new, caches 5m, deduplicate
   failMoney = false;
   rpcCalls = 0;
 
-  // Concurrent requests share one in-flight RPC batch (6 RPCs total, not 12)
+  // Concurrent requests share one in-flight RPC batch (7 RPCs total, not 14)
   const [r1, r2] = await Promise.all([svc.publicMetrics({ days: '30' }), svc.publicMetrics({ days: '30' })]);
   assert.equal(r1.status, 200);
   assert.equal(r2.status, 200);
-  assert.equal(rpcCalls, 6, 'concurrent calls deduplicate to 1 RPC batch');
+  assert.equal(rpcCalls, 7, 'concurrent calls deduplicate to 1 RPC batch');
 
   // Strict PII stripping: no wallet address or secret metric in serialized JSON
   const serialized = JSON.stringify(r1.body);
@@ -229,7 +229,7 @@ test('publicMetrics: strips PII, includes registered_new, caches 5m, deduplicate
   const r3 = await svc.publicMetrics({ days: '999' }); // clamps invalid days to 30
   assert.equal(r3.status, 200);
   assert.equal(r3.body.days, 30);
-  assert.equal(rpcCalls, 6, 'served from 5m cache');
+  assert.equal(rpcCalls, 7, 'served from 5m cache');
 
   // After 5m, a partial failure falls back to stale cache instead of returning zeros
   clock.t += 6 * 60_000;

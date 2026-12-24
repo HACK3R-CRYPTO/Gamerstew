@@ -31,11 +31,44 @@ function* (core) {
   });
   yield; // every part's shared names exist before any part runs
 
+  // Live on-chain G$ balance check for the reward pool wallet (60s cache).
+  // Automatically uses your existing ARENA_POOL_WALLET (or REWARD_TREASURY_WALLET /
+  // POOL_WALLET if overridden) so rewards are ONLY approved when the pool wallet
+  // actually holds enough free G$ above pending payouts and reserve.
+  const rewardWallet = (process.env.REWARD_TREASURY_WALLET || process.env.ARENA_POOL_WALLET || process.env.POOL_WALLET || '').trim();
+  const G_DOLLAR_ADDR = '0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A';
+  let balCache = { at: 0, val: null };
+  const readTreasuryBalanceG = rewardWallet
+    ? async () => {
+        const nowMs = Date.now();
+        if (nowMs - balCache.at < 60_000 && balCache.val !== null) return balCache.val;
+        try {
+          const { ethers } = require('ethers');
+          const erc20 = new ethers.Contract(G_DOLLAR_ADDR, ['function balanceOf(address) view returns (uint256)'], core.provider);
+          const raw = await erc20.balanceOf(rewardWallet);
+          const num = Number(ethers.formatUnits(raw, 18));
+          balCache = { at: nowMs, val: Number.isFinite(num) ? num : 0 };
+          return balCache.val;
+        } catch (e) {
+          console.warn('Reward treasury G$ balance read failed:', e?.message || e);
+          return 0; // fail closed when wallet check is enabled
+        }
+      }
+    : undefined;
+
   progression = core.platform.createProgression({
     store: core.platform.supabaseProgression(core.supabase),
     badges: (wallet) => core.getBadges(wallet),
     // total games on-chain; null when the contract is not loaded or the call fails
     gamesPlayed: async (wallet) => (core.passContract ? Number(await core.passContract.gamesPlayed(wallet)) : null),
+    isVerified: (wallet) => core.isVerified(wallet),
+    identityRootOf: (wallet) => core.identityRootOf(wallet),
+    hasGamePass: async (wallet) => (core.passContract ? Boolean(await core.passContract.hasMinted(wallet)) : false),
+    dailyClaimBonusCapG: Math.max(0, Number(process.env.CLAIM_STREAK_DAILY_CAP_G) || 5000),
+    dailyLevelRewardCapG: Math.max(0, Number(process.env.LEVEL_REWARD_DAILY_CAP_G) || 2000),
+    treasuryBalanceG: readTreasuryBalanceG,
+    treasuryMinReserveG: Math.max(0, Number(process.env.REWARD_TREASURY_MIN_RESERVE_G) || 0),
+    levelRewardSinceIso: process.env.LEVEL_REWARD_SINCE || '2026-12-23T00:00:00.000Z',
   });
 },
 

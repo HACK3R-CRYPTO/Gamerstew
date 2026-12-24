@@ -88,7 +88,7 @@ export default async function Image({ params }: { params: Promise<{ address: str
               </div>
             )}
             <div style={{ display: "flex", alignItems: "center", background: "rgba(10,2,38,0.78)", border: "2px solid rgba(255,255,255,0.18)", borderRadius: 18, padding: "11px 24px", fontSize: 24, fontWeight: 700, color: "rgba(230,222,255,0.95)" }}>
-              LV {p?.level ?? 1} · {p?.gamesPlayed ?? 0} games{totalBadges > 0 ? ` · 🏅 ${totalBadges}` : ""}
+              LV {p?.level ?? 1} · {p?.gamesPlayed ?? 0} games{p && p.claimStreak > 0 ? ` · 🔥 ${p.claimStreak}d G$ streak` : ""}{totalBadges > 0 ? ` · 🏅 ${totalBadges}` : ""}
             </div>
           </div>
 

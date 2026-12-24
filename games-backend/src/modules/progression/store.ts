@@ -1,5 +1,6 @@
 
-import { FREEZE_ITEM } from './streak';// ─── What progression needs stored, and the Supabase version of it ───────────
+import { FREEZE_ITEM } from './streak';
+import { WIN_THRESHOLD } from './catalog';
 // The service asks for things by intent ("claim this mission"); only this file
 // knows tables and columns.
 
@@ -10,7 +11,9 @@ export interface MissionRow { id: number; wallet: string; date: string; mission_
 export interface ScoreEntry { wallet_address: string; game: string; score: number; game_time?: unknown; season_number?: unknown; wagered?: unknown; wager_id?: unknown; tx_hash?: unknown }
 export interface UnlockRow { achievement_id: string; unlocked_at: string; nft_token_id?: unknown; tx_hash?: unknown }
 export interface FeedRow { id: unknown; wallet_address: string | null; category: unknown; title: unknown; body: unknown; url: unknown; tag: unknown; sent_at: string }
-export interface UserRow { xp?: number | null; play_streak?: number | null; last_play_date?: string | null; claim_streak?: number | null; last_claim_date?: string | null }
+export interface UserRow { xp?: number | null; play_streak?: number | null; last_play_date?: string | null; claim_streak?: number | null; claim_streak_best?: number | null; last_claim_date?: string | null }
+export interface ClaimMilestoneRow { milestone_day: number; reward_g: number; status: string; tx_hash?: string | null; created_at?: string }
+export interface LevelRewardRow { level_tier: number; reward_g: number; status: string; tx_hash?: string | null; created_at?: string }
 
 export interface ProgressionStore {
   /** streak freezes a player holds (a shop item kept in perk_inventory). Absent on an older store: none. */
@@ -20,6 +23,8 @@ export interface ProgressionStore {
   addMissions(rows: { wallet: string; date: string; mission_id: string; target: number; reward_xp: number }[]): Promise<void>;
   missions(wallet: string, date: string, ordered: boolean): Promise<MissionRow[]>;
   gamesPlayedSince(wallet: string, sinceIso: string): Promise<unknown[]>;
+  /** Count only REAL qualifying/won runs (score >= WIN_THRESHOLD[game]) since `sinceIso` — blocks play-and-exit farming. */
+  qualifyingRunsSince?(wallet: string, sinceIso: string): Promise<number>;
   setMissionProgress(id: number, progress: number, completed: boolean): Promise<void>;
   mission(id: unknown, wallet: string): Promise<MissionRow | null>;
   /** Mark claimed ONLY if it is not already. True if this call was the one that claimed it. */
@@ -32,7 +37,25 @@ export interface ProgressionStore {
   // users
   user(wallet: string): Promise<UserRow | null>;
   setXp(wallet: string, xp: number): Promise<void>;
-  setClaimStreak(wallet: string, streak: number, date: string): Promise<void>;
+  setClaimStreak(wallet: string, streak: number, date: string, best?: number): Promise<void>;
+  /** Historical daily G$ claim log (idempotent per wallet + UTC date). */
+  logDailyClaim?(row: { wallet_address: string; claim_date: string; tx_hash: string | null; amount_g: number | null; streak_day: number }): Promise<boolean>;
+  /** Unlocked Day 3/7/14/30 claim streak milestones for a wallet. */
+  claimMilestones?(wallet: string): Promise<ClaimMilestoneRow[]>;
+  /** Total G$ already committed to claim_streak_milestones today (UTC) for daily treasury cap. */
+  claimBonusTotalToday?(date: string): Promise<number>;
+  /** Record a one-time milestone bonus keyed uniquely on (identity_root, milestone_day). Returns false if already earned by this human. */
+  awardClaimMilestone?(row: { wallet_address: string; identity_root: string; milestone_day: number; reward_g: number; status: 'pending' | 'capped' }): Promise<boolean>;
+  /** Grant 1 free Streak Freeze (perk_id 11) for Day 30+ Veteran Loop rewards, capped at maxHeld. */
+  grantStreakFreeze?(wallet: string, maxHeld?: number): Promise<boolean>;
+  /** Claimed LV 5/10/20/35/50 G$ reward rows for a wallet. */
+  levelRewardClaims?(wallet: string): Promise<LevelRewardRow[]>;
+  /** Total G$ committed to level_reward_claims today (UTC) for daily treasury cap. */
+  levelRewardTotalToday?(date: string): Promise<number>;
+  /** Total unpaid 'pending' G$ across claim_streak_milestones + level_reward_claims (for live treasury balance guard). */
+  pendingRewardsTotalG?(): Promise<number>;
+  /** Insert a one-time level-unlock G$ claim keyed uniquely on (identity_root, level_tier). */
+  awardLevelReward?(row: { wallet_address: string; identity_root: string; level_tier: number; reward_g: number; status: 'pending' | 'capped' }): Promise<boolean>;
   // scores
   bestScore(wallet: string, game: string): Promise<{ id: unknown; score: number } | null>;
   insertScore(entry: ScoreEntry): Promise<void>;
@@ -63,6 +86,17 @@ export function supabaseProgression(db: SupabaseLike): ProgressionStore {
     async gamesPlayedSince(wallet, sinceIso) {
       const { data } = await db.from('activity').select('game,created_at').eq('wallet_address', wallet).gte('created_at', sinceIso);
       return ((data || []) as { game: unknown }[]).map((a) => a.game);
+    },
+    async qualifyingRunsSince(wallet, sinceIso) {
+      const { data } = await db.from('activity').select('game, score').eq('wallet_address', wallet).gte('created_at', sinceIso);
+      if (!Array.isArray(data)) return 0;
+      let count = 0;
+      for (const row of data as { game?: string; score?: number }[]) {
+        const g = String(row.game || '').toLowerCase();
+        const min = WIN_THRESHOLD[g];
+        if (min !== undefined && Number(row.score || 0) >= min) count++;
+      }
+      return count;
     },
     async setMissionProgress(id, progress, completed) {
       const { error } = await db.from('daily_missions').update({ progress, completed }).eq('id', id);
@@ -95,14 +129,98 @@ export function supabaseProgression(db: SupabaseLike): ProgressionStore {
       return data && data.length > 0 ? Math.max(0, Number(data[0].balance) || 0) : 0;
     },
     async user(wallet) {
-      const { data } = await db.from('users').select('xp, play_streak, last_play_date, claim_streak, last_claim_date').eq('wallet_address', wallet).limit(1);
+      const { data } = await db.from('users').select('xp, play_streak, last_play_date, claim_streak, claim_streak_best, last_claim_date').eq('wallet_address', wallet).limit(1);
       return data && data.length > 0 ? (data[0] as UserRow) : null;
     },
     async setXp(wallet, xp) {
       await db.from('users').update({ xp }).eq('wallet_address', wallet);
     },
-    async setClaimStreak(wallet, streak, date) {
-      await db.from('users').upsert({ wallet_address: wallet, claim_streak: streak, last_claim_date: date }, { onConflict: 'wallet_address' });
+    async setClaimStreak(wallet, streak, date, best) {
+      const payload: Record<string, unknown> = { wallet_address: wallet, claim_streak: streak, last_claim_date: date };
+      if (typeof best === 'number') payload.claim_streak_best = best;
+      const { error } = await db.from('users').upsert(payload, { onConflict: 'wallet_address' });
+      // Graceful fallback if claim_streak_best column hasn't been migrated yet
+      if (error && typeof best === 'number') {
+        await db.from('users').upsert({ wallet_address: wallet, claim_streak: streak, last_claim_date: date }, { onConflict: 'wallet_address' });
+      }
+    },
+    async logDailyClaim(row) {
+      const { error } = await db.from('daily_g_claims').upsert(row, { onConflict: 'wallet_address,claim_date', ignoreDuplicates: true });
+      return !error;
+    },
+    async claimMilestones(wallet) {
+      const { data, error } = await db
+        .from('claim_streak_milestones')
+        .select('milestone_day, reward_g, status, tx_hash, created_at')
+        .eq('wallet_address', wallet)
+        .order('milestone_day', { ascending: true });
+      if (error || !Array.isArray(data)) return [];
+      return (data as ClaimMilestoneRow[]).map((r) => ({
+        milestone_day: Number(r.milestone_day),
+        reward_g: Number(r.reward_g),
+        status: String(r.status || 'pending'),
+        tx_hash: r.tx_hash ?? null,
+        created_at: r.created_at,
+      }));
+    },
+    async claimBonusTotalToday(date) {
+      const { data, error } = await db
+        .from('claim_streak_milestones')
+        .select('reward_g')
+        .gte('created_at', `${date}T00:00:00.000Z`)
+        .neq('status', 'capped');
+      if (error || !Array.isArray(data)) return 0;
+      return (data as { reward_g: number }[]).reduce((acc, r) => acc + (Number(r.reward_g) || 0), 0);
+    },
+    async awardClaimMilestone(row) {
+      const { error } = await db.from('claim_streak_milestones').insert(row);
+      return !error;
+    },
+    async grantStreakFreeze(wallet, maxHeld = 2) {
+      const { data } = await db.from('perk_inventory').select('balance').eq('wallet', wallet).eq('perk_id', FREEZE_ITEM).limit(1);
+      const cur = data && data.length > 0 ? Math.max(0, Number(data[0].balance) || 0) : 0;
+      if (cur >= maxHeld) return false;
+      const { error } = await db.from('perk_inventory').upsert(
+        { wallet, perk_id: FREEZE_ITEM, balance: cur + 1, updated_at: new Date().toISOString() },
+        { onConflict: 'wallet,perk_id' },
+      );
+      return !error;
+    },
+    async levelRewardClaims(wallet) {
+      const { data, error } = await db
+        .from('level_reward_claims')
+        .select('level_tier, reward_g, status, tx_hash, created_at')
+        .eq('wallet_address', wallet)
+        .order('level_tier', { ascending: true });
+      if (error || !Array.isArray(data)) return [];
+      return (data as LevelRewardRow[]).map((r) => ({
+        level_tier: Number(r.level_tier),
+        reward_g: Number(r.reward_g),
+        status: String(r.status || 'pending'),
+        tx_hash: r.tx_hash ?? null,
+        created_at: r.created_at,
+      }));
+    },
+    async levelRewardTotalToday(date) {
+      const { data, error } = await db
+        .from('level_reward_claims')
+        .select('reward_g')
+        .gte('created_at', `${date}T00:00:00.000Z`)
+        .neq('status', 'capped');
+      if (error || !Array.isArray(data)) return 0;
+      return (data as { reward_g: number }[]).reduce((acc, r) => acc + (Number(r.reward_g) || 0), 0);
+    },
+    async pendingRewardsTotalG() {
+      const [c, l] = await Promise.all([
+        db.from('claim_streak_milestones').select('reward_g').eq('status', 'pending'),
+        db.from('level_reward_claims').select('reward_g').eq('status', 'pending'),
+      ]);
+      const sum = (rows: unknown) => (Array.isArray(rows) ? (rows as { reward_g: number }[]).reduce((a, r) => a + (Number(r.reward_g) || 0), 0) : 0);
+      return sum(c.data) + sum(l.data);
+    },
+    async awardLevelReward(row) {
+      const { error } = await db.from('level_reward_claims').insert(row);
+      return !error;
     },
     async bestScore(wallet, game) {
       const { data } = await db.from('scores').select('id, score').eq('wallet_address', wallet).eq('game', game).order('score', { ascending: false }).limit(1);

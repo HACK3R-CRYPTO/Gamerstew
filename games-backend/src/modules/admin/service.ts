@@ -143,13 +143,14 @@ export function createAdmin(deps: AdminDeps) {
         try {
           const to = new Date(t).toISOString().slice(0, 10);
           const from = new Date(t - (days - 1) * 86_400_000).toISOString().slice(0, 10);
-          const [ov, sr, gm, rt, vr, mo] = await Promise.all([
+          const [ov, sr, gm, rt, vr, mo, cm] = await Promise.all([
             store.rpc('admin_overview', {}),
             store.rpc('admin_series', { from_day: from, to_day: to }),
             store.rpc('admin_games', { from_day: from, to_day: to }),
             store.rpc('admin_retention', { weeks: 8 }),
             store.rpc('admin_verification', {}),
             store.rpc('admin_money', { from_day: from, to_day: to }),
+            store.rpc('admin_claim_streak_metrics', {}).catch(() => ({ data: null, error: 'not_migrated' })),
           ]);
           const failedRpc = [
             ['admin_overview', ov],
@@ -176,12 +177,33 @@ export function createAdmin(deps: AdminDeps) {
           const mPer = (m.period ?? {}) as Record<string, unknown>;
           const mAll = (m.all_time ?? {}) as Record<string, unknown>;
           const chainRaw = (o.chain ?? {}) as Record<string, { block?: number; at?: string }>;
+          const c = (!cm.error && cm.data ? cm.data : {}) as Record<string, unknown>;
+          const cMil = (c.milestones ?? {}) as Record<string, unknown>;
 
           const body: Record<string, unknown> = {
             updatedAt: new Date(t).toISOString(),
             days,
             from,
             to,
+            claimStreak: {
+              totalUniqueClaimers: numOf(c.total_unique_claimers),
+              goalUniqueClaimers: 150,
+              active7dStreak: numOf(c.active_7d_streak),
+              ever7dStreak: numOf(c.ever_7d_streak),
+              goal7dStreak: 50,
+              claimedToday: numOf(c.claimed_today),
+              claims7d: numOf(c.claims_7d),
+              claims30d: numOf(c.claims_30d),
+              topStreak: numOf(c.top_streak),
+              milestones: {
+                day3: numOf(cMil.day3),
+                day7: numOf(cMil.day7),
+                day14: numOf(cMil.day14),
+                day30: numOf(cMil.day30),
+              },
+              bonusGPending: numOf(c.bonus_g_pending),
+              bonusGPaid: numOf(c.bonus_g_paid),
+            },
             overview: {
               historyFrom: typeof o.history_from === 'string' ? o.history_from.slice(0, 10) : null,
               registered: numOf(o.registered),

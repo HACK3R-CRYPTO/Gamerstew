@@ -20,6 +20,20 @@
 // one. Mission claims no longer race, which was the practical way to hit it.
 
 import { standing } from './streak';
+import {
+  CLAIM_MILESTONES,
+  DEFAULT_DAILY_TREASURY_CAP_G,
+  DEFAULT_LEVEL_REWARD_DAILY_CAP_G,
+  DEFAULT_LEVEL_REWARD_SINCE_ISO,
+  VETERAN_LOOP_XP,
+  buildLevelRewardRoad,
+  claimStreakStanding,
+  isVeteranLoopDay,
+  levelRewardTierFor,
+  milestoneForDay,
+  nextClaimMilestone,
+  pickDailyDrop,
+} from './claimStreak';
 import { ACHIEVEMENT_CATALOG, advanceMission, DAY_MS, goldStreak, levelFromXp, MISSION_TEMPLATES, pickDailyMissions, utcDay, VALID_GAMES, xpProgress, type RunContext, missionGame } from './catalog';
 import type { ProgressionStore, ScoreEntry } from './store';
 
@@ -33,6 +47,23 @@ export interface ProgressionDeps {
   badges(wallet: string): Promise<BadgeRow[]>;
   /** total games recorded on-chain for a wallet; null when the chain cannot be asked */
   gamesPlayed(wallet: string): Promise<number | null>;
+  /** GoodDollar IdentityV4 face verification check (required for G$ streak milestone bonuses). */
+  isVerified?(wallet: string): Promise<boolean>;
+  /** GoodDollar whitelisted root address for Sybil dedup across linked wallets. */
+  identityRootOf?(wallet: string): Promise<string | null>;
+  /** On-chain GamePass ownership check (required for LV 5–50 G$ unlock rewards). */
+  hasGamePass?(wallet: string): Promise<boolean>;
+  /** Daily global G$ cap for claim streak milestone bonuses (defaults to 5000 G$/day). */
+  dailyClaimBonusCapG?: number;
+  /** Daily global G$ cap for level-unlock rewards (defaults to 2000 G$/day). */
+  dailyLevelRewardCapG?: number;
+  /** Live on-chain G$ balance of the reward treasury wallet (null = check disabled).
+   *  Rewards are ONLY approved as 'pending' when (treasuryBalanceG - pendingG - reserveG) >= rewardG. */
+  treasuryBalanceG?(): Promise<number | null>;
+  /** Minimum G$ reserve to keep untouched in the treasury wallet (defaults to 0). */
+  treasuryMinReserveG?: number;
+  /** ISO timestamp from which fresh games played count toward Level-Unlock chests. */
+  levelRewardSinceIso?: string;
   now?: () => number;
   logger?: { log(m: string): void; warn(m: string, ...e: unknown[]): void };
 }
@@ -43,6 +74,16 @@ export function createProgression(deps: ProgressionDeps) {
   const logger = deps.logger ?? { log: (m) => console.log(m), warn: (m, ...e) => console.warn(m, ...e) };
   const today = () => utcDay(now());
 
+  /** How much free G$ is actually sitting in the reward wallet after subtracting already-pending payouts and reserve.
+   *  Returns null when no treasury wallet check is configured (e.g. unit tests). */
+  async function availableTreasuryG(): Promise<number | null> {
+    if (!deps.treasuryBalanceG) return null;
+    const bal = await deps.treasuryBalanceG().catch(() => null);
+    if (bal === null || !Number.isFinite(bal)) return 0; // fail closed if wallet check configured but unreadable
+    const pending = store.pendingRewardsTotalG ? await store.pendingRewardsTotalG().catch(() => 0) : 0;
+    const reserve = Math.max(0, deps.treasuryMinReserveG ?? 0);
+    return Math.max(0, bal - pending - reserve);
+  }
   // ── missions ──
   async function ensureTodayMissions(wallet: string, date: string): Promise<void> {
     if ((await store.missionCount(wallet, date)) >= 3) return;
@@ -176,31 +217,170 @@ export function createProgression(deps: ProgressionDeps) {
   async function user(address: string): Promise<Reply> {
     const addr = address.toLowerCase();
     const u = await store.user(addr);
-    if (!u) { const p = xpProgress(0); return ok({ address: addr, xp: 0, level: p.level, xpInLevel: p.xpInLevel, xpToNext: p.xpToNext, streak: 0, playedToday: false, lastPlayDate: null }); }
+    if (!u) {
+      const p = xpProgress(0);
+      return ok({
+        address: addr, xp: 0, level: p.level, xpInLevel: p.xpInLevel, xpToNext: p.xpToNext,
+        streak: 0, playedToday: false, lastPlayDate: null,
+        claimStreak: 0, claimStreakBest: 0, claimedToday: false, lastClaimDate: null,
+        claimStreakAtRisk: false, hoursUntilClaimStreakExpires: 0, claimStreakLegend: false,
+        claimMilestones: CLAIM_MILESTONES.map((m) => ({ day: m.day, rewardG: m.rewardG, label: m.label, unlocked: false, status: null })),
+        nextClaimMilestone: nextClaimMilestone(0, new Set()),
+      });
+    }
     const xp = u.xp || 0;
     const p = xpProgress(xp);
     // freezes are only looked up for a player who has a streak to protect
     const freezes = (u.play_streak || 0) > 0 && store.freezes ? await store.freezes(addr).catch(() => 0) : 0;
     const st = standing({ streak: u.play_streak || 0, lastPlay: u.last_play_date, today: today(), freezes });
-    return ok({ address: addr, xp, level: p.level, xpInLevel: p.xpInLevel, xpToNext: p.xpToNext, streak: st.streak, streakFreezes: freezes, streakFrozen: st.frozen, playedToday: u.last_play_date === today(), lastPlayDate: u.last_play_date || null, claimStreak: u.claim_streak || 0, lastClaimDate: u.last_claim_date || null });
+    const cs = claimStreakStanding({ storedStreak: u.claim_streak || 0, lastClaimDate: u.last_claim_date, nowMs: now() });
+    const claimStreakBest = Math.max(cs.streak, u.claim_streak_best || 0, u.claim_streak || 0);
+    const earnedRows = store.claimMilestones ? await store.claimMilestones(addr).catch(() => []) : [];
+    const earnedByDay = new Map(earnedRows.map((r) => [r.milestone_day, r]));
+    const unlockedSet = new Set(earnedByDay.keys());
+    return ok({
+      address: addr, xp, level: p.level, xpInLevel: p.xpInLevel, xpToNext: p.xpToNext,
+      streak: st.streak, streakFreezes: freezes, streakFrozen: st.frozen,
+      playedToday: u.last_play_date === today(), lastPlayDate: u.last_play_date || null,
+      claimStreak: cs.streak,
+      claimStreakBest,
+      claimedToday: cs.claimedToday,
+      claimStreakAtRisk: cs.atRisk,
+      hoursUntilClaimStreakExpires: cs.hoursUntilExpires,
+      claimStreakLegend: cs.isLegend,
+      lastClaimDate: u.last_claim_date || null,
+      claimMilestones: CLAIM_MILESTONES.map((m) => {
+        const got = earnedByDay.get(m.day);
+        return { day: m.day, rewardG: m.rewardG, label: m.label, unlocked: !!got, status: got?.status ?? null };
+      }),
+      nextClaimMilestone: nextClaimMilestone(cs.streak, unlockedSet),
+    });
   }
 
   async function recordClaim(body: Record<string, unknown>): Promise<Reply> {
-    const { walletAddress } = body;
+    const { walletAddress, txHash, amountG } = body;
     if (!walletAddress || typeof walletAddress !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(walletAddress)) return { status: 400, body: { error: 'Missing or invalid walletAddress' } };
     const addr = walletAddress.toLowerCase();
     const date = today();
     const current = (await store.user(addr)) ?? {};
-    if (current.last_claim_date === date) return ok({ success: true, claimStreak: current.claim_streak || 1, alreadyClaimed: true });
+    const cleanTx = typeof txHash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(txHash) ? txHash : null;
+    const cleanAmount = typeof amountG === 'number' && Number.isFinite(amountG) && amountG >= 0 ? amountG : null;
+
+    if (current.last_claim_date === date) {
+      const curStreak = current.claim_streak || 1;
+      const curBest = Math.max(curStreak, current.claim_streak_best || 0);
+      const earnedRows = store.claimMilestones ? await store.claimMilestones(addr).catch(() => []) : [];
+      return ok({
+        success: true,
+        claimStreak: curStreak,
+        claimStreakBest: curBest,
+        alreadyClaimed: true,
+        claimedToday: true,
+        unlockedMilestone: null,
+        veteranBonus: null,
+        nextMilestone: nextClaimMilestone(curStreak, new Set(earnedRows.map((r) => r.milestone_day))),
+      });
+    }
+
     const streak = current.last_claim_date === utcDay(now() - DAY_MS) ? (current.claim_streak || 0) + 1 : 1;
-    await store.setClaimStreak(addr, streak, date);
+    const best = Math.max(streak, current.claim_streak_best || 0);
+    await store.setClaimStreak(addr, streak, date, best);
+
+    if (store.logDailyClaim) {
+      await store.logDailyClaim({ wallet_address: addr, claim_date: date, tx_hash: cleanTx, amount_g: cleanAmount, streak_day: streak }).catch((e) => {
+        logger.warn('daily_g_claims insert failed:', (e as { message?: unknown })?.message);
+      });
+    }
+
+    // ── Verified-only one-time milestone bonus (Day 3 / 7 / 14 / 30) ────────
+    // Sybil-safe: keyed on GoodDollar identityRootOf(wallet) so one human can
+    // never farm bonuses across linked wallets, and bounded by a daily global G$
+    // treasury cap so the treasury can never be drained.
+    let unlockedMilestone: { day: number; rewardG: number; label: string; status: 'pending' | 'capped' } | null = null;
+    const hit = milestoneForDay(streak);
+    if (hit && store.awardClaimMilestone && deps.isVerified) {
+      try {
+        const verified = await deps.isVerified(addr);
+        if (verified) {
+          const root = ((deps.identityRootOf ? await deps.identityRootOf(addr).catch(() => null) : null) || addr).toLowerCase();
+          const cap = deps.dailyClaimBonusCapG ?? DEFAULT_DAILY_TREASURY_CAP_G;
+          const usedToday = store.claimBonusTotalToday ? await store.claimBonusTotalToday(date).catch(() => 0) : 0;
+          const availG = await availableTreasuryG();
+          const funded = availG === null ? true : availG >= hit.rewardG;
+          const status: 'pending' | 'capped' = funded && usedToday + hit.rewardG <= cap ? 'pending' : 'capped';
+          const inserted = await store.awardClaimMilestone({
+            wallet_address: addr,
+            identity_root: root,
+            milestone_day: hit.day,
+            reward_g: hit.rewardG,
+            status,
+          });
+          if (inserted) {
+            unlockedMilestone = { day: hit.day, rewardG: hit.rewardG, label: hit.label, status };
+            logger.log(`🔥 Claim streak milestone Day ${hit.day} (+${hit.rewardG} G$, ${status}) unlocked by ${addr.slice(0, 8)}…`);
+          }
+        }
+      } catch (e) {
+        logger.warn('claim streak milestone check failed:', (e as { message?: unknown })?.message);
+      }
+    }
+
+    // ── Veteran Loop (Day 60, 90, 120...): endless rewards past Day 30 with 0 G$ treasury cost ──
+    let veteranBonus: { day: number; xpAwarded: number; freezeGranted: boolean } | null = null;
+    if (isVeteranLoopDay(streak)) {
+      try {
+        await awardXp(addr, VETERAN_LOOP_XP, `claim streak veteran day ${streak}`);
+        const freezeGranted = store.grantStreakFreeze ? await store.grantStreakFreeze(addr, 2).catch(() => false) : false;
+        veteranBonus = { day: streak, xpAwarded: VETERAN_LOOP_XP, freezeGranted };
+      } catch (e) {
+        logger.warn('claim streak veteran bonus failed:', (e as { message?: unknown })?.message);
+      }
+    }
+
     // Five ladder points per daily claim for enrolled players. Best effort.
     try {
       if (await store.isEnrolled(addr)) await store.addClaimPoints(addr, date);
     } catch (e) {
       logger.warn('Season 1 points hook (daily_claim) failed:', (e as { message?: unknown })?.message);
     }
-    return ok({ success: true, claimStreak: streak, alreadyClaimed: false });
+
+    const earnedRows = store.claimMilestones ? await store.claimMilestones(addr).catch(() => []) : [];
+    const unlockedSet = new Set(earnedRows.map((r) => r.milestone_day));
+    if (unlockedMilestone) unlockedSet.add(unlockedMilestone.day);
+
+    return ok({
+      success: true,
+      claimStreak: streak,
+      claimStreakBest: best,
+      alreadyClaimed: false,
+      claimedToday: true,
+      unlockedMilestone,
+      veteranBonus,
+      nextMilestone: nextClaimMilestone(streak, unlockedSet),
+    });
+  }
+
+  async function dailyDrop(address?: string): Promise<Reply> {
+    const drop = pickDailyDrop(now());
+    let claimedToday = false;
+    let claimStreak = 0;
+    if (address && /^0x[0-9a-fA-F]{40}$/.test(address)) {
+      const u = await store.user(address.toLowerCase()).catch(() => null);
+      if (u) {
+        const cs = claimStreakStanding({ storedStreak: u.claim_streak || 0, lastClaimDate: u.last_claim_date, nowMs: now() });
+        claimedToday = cs.claimedToday;
+        claimStreak = cs.streak;
+      }
+    }
+    return ok({
+      date: drop.date,
+      secondsUntilReset: drop.secondsUntilReset,
+      item: drop.item,
+      poolSize: drop.poolSize,
+      dayIndex: drop.dayIndex,
+      claimedToday,
+      claimStreak,
+    });
   }
 
   async function streak(address: string): Promise<Reply> {
@@ -212,6 +392,123 @@ export function createProgression(deps: ProgressionDeps) {
     return ok({ streak: st.streak, playedToday: st.playedToday, freezes, frozen: st.frozen });
   }
 
-  return { ensureTodayMissions, updateMissionProgress, checkAndUnlockAchievements, awardXp, saveScore, routes: { badges, notifications, achievements, missionsToday, claimMission, user, recordClaim, streak } };
+  async function levelRewards(address: string): Promise<Reply> {
+    const addr = address.toLowerCase();
+    const u = await store.user(addr);
+    const xp = u?.xp || 0;
+    const p = xpProgress(xp);
+    const bestStreak = Math.max(u?.claim_streak_best || 0, u?.claim_streak || 0);
+    const sinceIso = deps.levelRewardSinceIso || DEFAULT_LEVEL_REWARD_SINCE_ISO;
+    const countQualifying = async () =>
+      store.qualifyingRunsSince
+        ? store.qualifyingRunsSince(addr, sinceIso).catch(() => 0)
+        : store.gamesPlayedSince(addr, sinceIso).then((r) => r.length).catch(() => 0);
+    const [claimed, recentWins, availG] = await Promise.all([
+      store.levelRewardClaims ? store.levelRewardClaims(addr).catch(() => []) : Promise.resolve([]),
+      countQualifying(),
+      availableTreasuryG(),
+    ]);
+    return ok({
+      address: addr,
+      xp,
+      level: p.level,
+      xpInLevel: p.xpInLevel,
+      xpToNext: p.xpToNext,
+      treasuryAvailableG: availG,
+      road: buildLevelRewardRoad(p.level, claimed, bestStreak, recentWins),
+    });
+  }
+
+  async function claimLevelReward(body: Record<string, unknown>): Promise<Reply> {
+    const { wallet, level } = body;
+    if (!wallet || typeof wallet !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(wallet)) {
+      return { status: 400, body: { error: 'Missing or invalid wallet' } };
+    }
+    const tier = levelRewardTierFor(Number(level));
+    if (!tier) return { status: 400, body: { error: 'Invalid level reward tier (must be 5, 10, 20, 35, or 50)' } };
+    const addr = wallet.toLowerCase();
+
+    const u = await store.user(addr);
+    const playerLevel = levelFromXp(u?.xp || 0);
+    if (playerLevel < tier.level) {
+      return { status: 400, body: { error: `Reach LV ${tier.level} to unlock this reward (currently LV ${playerLevel})` } };
+    }
+
+    // Require BOTH: matching G$ claim streak AND fresh games played since launch
+    // (so veterans who already passed a level still verify, play, and claim daily).
+    const bestStreak = Math.max(u?.claim_streak_best || 0, u?.claim_streak || 0);
+    if (bestStreak < tier.requiredStreak) {
+      return {
+        status: 400,
+        body: {
+          error: `LV ${tier.level} reached! Build a ${tier.requiredStreak}-day in-app G$ claim streak to open this chest (${bestStreak}/${tier.requiredStreak} days).`,
+        },
+      };
+    }
+
+    const sinceIso = deps.levelRewardSinceIso || DEFAULT_LEVEL_REWARD_SINCE_ISO;
+    const recentWins = store.qualifyingRunsSince
+      ? await store.qualifyingRunsSince(addr, sinceIso).catch(() => 0)
+      : (await store.gamesPlayedSince(addr, sinceIso).catch(() => [])).length;
+    if (recentWins < tier.requiredGames) {
+      return {
+        status: 400,
+        body: {
+          error: `Win ${tier.requiredGames - recentWins} more game${tier.requiredGames - recentWins === 1 ? '' : 's'} (real score, not play-and-exit) to open your LV ${tier.level} chest (${recentWins}/${tier.requiredGames} wins).`,
+        },
+      };
+    }
+
+    if (deps.isVerified) {
+      const verified = await deps.isVerified(addr).catch(() => false);
+      if (!verified) return { status: 403, body: { error: 'GoodDollar face verification required to claim G$ level rewards' } };
+    }
+    if (deps.hasGamePass) {
+      const minted = await deps.hasGamePass(addr).catch(() => false);
+      if (!minted) return { status: 403, body: { error: 'GamePass NFT required to claim G$ level rewards' } };
+    }
+    if (!store.awardLevelReward) return { status: 503, body: { error: 'Level rewards store not configured' } };
+
+    // Live treasury wallet balance guard: only approve if the reward wallet
+    // actually holds enough free G$ right now (after pending payouts + reserve).
+    const availG = await availableTreasuryG();
+    if (availG !== null && availG < tier.rewardG) {
+      return {
+        status: 429,
+        body: {
+          error: `Reward treasury is refilling right now (${Math.floor(availG).toLocaleString()} G$ available). Your LV ${tier.level} unlock is saved — claim once topped up!`,
+        },
+      };
+    }
+
+    const date = today();
+    const cap = deps.dailyLevelRewardCapG ?? DEFAULT_LEVEL_REWARD_DAILY_CAP_G;
+    const usedToday = store.levelRewardTotalToday ? await store.levelRewardTotalToday(date).catch(() => 0) : 0;
+    if (usedToday + tier.rewardG > cap) {
+      return { status: 429, body: { error: 'Daily level-reward treasury cap reached. Your unlock is saved — try claiming again tomorrow UTC.' } };
+    }
+
+    const root = ((deps.identityRootOf ? await deps.identityRootOf(addr).catch(() => null) : null) || addr).toLowerCase();
+    const inserted = await store.awardLevelReward({
+      wallet_address: addr,
+      identity_root: root,
+      level_tier: tier.level,
+      reward_g: tier.rewardG,
+      status: 'pending',
+    });
+    if (!inserted) {
+      return { status: 409, body: { error: `LV ${tier.level} reward has already been claimed for this verified identity` } };
+    }
+
+    logger.log(`🏆 Level-unlock G$ reward LV ${tier.level} (+${tier.rewardG} G$) claimed by ${addr.slice(0, 8)}…`);
+    const claimed = store.levelRewardClaims ? await store.levelRewardClaims(addr).catch(() => []) : [];
+    return ok({
+      success: true,
+      claimedTier: { level: tier.level, rewardG: tier.rewardG, title: tier.title, status: 'pending' },
+      road: buildLevelRewardRoad(playerLevel, claimed, bestStreak, recentWins),
+    });
+  }
+
+  return { ensureTodayMissions, updateMissionProgress, checkAndUnlockAchievements, awardXp, saveScore, routes: { badges, notifications, achievements, missionsToday, claimMission, user, recordClaim, streak, dailyDrop, levelRewards, claimLevelReward } };
 }
 export type Progression = ReturnType<typeof createProgression>;

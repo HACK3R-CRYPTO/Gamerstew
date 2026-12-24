@@ -183,15 +183,21 @@ function StagePodium({ podium }: { podium: (Entry | undefined)[] }) {
 }
 
 // ─── neon pill row · ranks 4+ ────────────────────────────────────────────
-function PlayerRow({ entry, rank, isMe, accent, meName }: { entry: Entry; rank: number; isMe: boolean; accent: string; meName?: string }) {
+function PlayerRow({ entry, rank, isMe, accent, meName, claimStreak }: { entry: Entry; rank: number; isMe: boolean; accent: string; meName?: string; claimStreak?: number }) {
   return (
     <div style={{
       display: "grid", gridTemplateColumns: "34px 1fr auto", alignItems: "center", gap: 10, padding: "10px 12px 10px 10px", borderRadius: 16,
       background: isMe ? "#f3ecff" : "#fff", boxShadow: isMe ? `0 0 0 1.5px ${accent}` : "0 0 0 1px rgba(76,29,149,0.12)",
     }}>
       <span style={{ width: 30, height: 30, borderRadius: 999, display: "grid", placeItems: "center", background: "#ede9fe", color: "#4c1d95", fontFamily: T.body, fontSize: 12, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{rank}</span>
-      <span style={{ fontFamily: T.body, fontSize: 14, color: T.ink, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-        {isMe && meName?.trim() ? meName.trim() : fmtName(entry.player, entry.username)}{isMe && <span style={{ marginLeft: 8, padding: "2px 7px", borderRadius: 999, background: accent, color: "#fff", fontSize: 11.5, fontWeight: 900, letterSpacing: "0.06em" }}>YOU</span>}
+      <span style={{ display: "flex", alignItems: "center", gap: 6, fontFamily: T.body, fontSize: 14, color: T.ink, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{isMe && meName?.trim() ? meName.trim() : fmtName(entry.player, entry.username)}</span>
+        {isMe && <span style={{ padding: "2px 7px", borderRadius: 999, background: accent, color: "#fff", fontSize: 11.5, fontWeight: 900, letterSpacing: "0.06em", flexShrink: 0 }}>YOU</span>}
+        {claimStreak && claimStreak > 0 ? (
+          <span title={`${claimStreak}-day G$ claim streak`} style={{ padding: "2px 7px", borderRadius: 999, background: claimStreak >= 7 ? "#dcfce7" : "#fef3c7", color: claimStreak >= 7 ? "#15803d" : "#92400e", fontSize: 10.5, fontWeight: 800, flexShrink: 0 }}>
+            {claimStreak >= 30 ? "🏆" : "🔥"} {claimStreak}d G$
+          </span>
+        ) : null}
       </span>
       <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ fontFamily: T.body, fontSize: 15, fontWeight: 900, color: T.ink, fontVariantNumeric: "tabular-nums" }}>{entry.score.toLocaleString()}</span>
@@ -485,8 +491,27 @@ export default function SkillLeaderboardTabs({ gameKind, accent }: { gameKind: G
   // Season metadata + past seals come from backend; live rows come from subgraph.
   const [meta, setMeta] = useState<SeasonsMetadata | null>(null);
   const [liveEntries, setLiveEntries] = useState<Entry[] | null>(null);
+  const [claimStreaks, setClaimStreaks] = useState<Record<string, number>>({});
   const [loadErr, setLoadErr] = useState(false);
   const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${BACKEND_URL}/api/leaderboard?game=${gameKind}&limit=50`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { leaderboard?: { player?: string; claimStreak?: number }[] } | null) => {
+        if (cancelled || !Array.isArray(d?.leaderboard)) return;
+        const map: Record<string, number> = {};
+        for (const row of d.leaderboard) {
+          if (row.player && row.claimStreak && row.claimStreak > 0) {
+            map[row.player.toLowerCase()] = row.claimStreak;
+          }
+        }
+        setClaimStreaks(map);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [gameKind]);
   // The past-season card the player tapped (null when no sheet is open).
   // Drives the PastSeasonDetailSheet mount below.
   const [selectedPastSeason, setSelectedPastSeason] = useState<PastSeason | null>(null);
@@ -604,7 +629,7 @@ export default function SkillLeaderboardTabs({ gameKind, accent }: { gameKind: G
                   {rest.map((e, i) => {
                     const rank = 4 + page * PAGE_SIZE + i;
                     const isMe = !!selfAddr && e.player.toLowerCase() === selfAddr;
-                    return <PlayerRow key={e.player + rank} entry={e} rank={rank} isMe={isMe} meName={isMe ? vatarName : undefined} accent={accent} />;
+                    return <PlayerRow key={e.player + rank} entry={e} rank={rank} isMe={isMe} meName={isMe ? vatarName : undefined} accent={accent} claimStreak={claimStreaks[e.player.toLowerCase()]} />;
                   })}
                 </div>
               )}

@@ -330,33 +330,57 @@ async function sendMissionExpiringPings() {
 
 core.jobs.every('sendMissionExpiringPings', 15 * 60 * 1000, sendMissionExpiringPings);
 
-// ─── Daily G$ claim reminder ─────────────────────────────────────────────────
-// Fires every hour. In the window 9:00-10:00 WAT (= 08:00-09:00 UTC), sends
-// one push per day to all subscribed wallets. Simple "claim your daily G$"
-// nudge — we don't check on-chain entitlement per wallet (expensive) so we
-// send to everyone. Players who aren't verified or already claimed just open
-// the app and see the "Claimed today" state. Once-per-day dedup via
-// notification_log prevents repeat fires.
+// ─── Daily G$ claim reminder (08:00 UTC) + 4h-before-expiry warning (20:00 UTC) ──
+// 1. Morning ping (08:00-09:00 UTC / 9-10am WAT): skips players who already
+//    claimed today or opted out of daily_claim_reminders, personalizes with
+//    their live claim streak, and deep-links to /dashboard?claim=1.
+// 2. 4h-before-expiry ping (20:00-21:00 UTC — 4 hours before UTC midnight):
+//    targets players with an active claim_streak >= 1 from yesterday who have
+//    NOT claimed today yet, warning them before their streak resets.
 async function sendDailyClaimPings() {
   try {
     const hour = new Date().getUTCHours();
-    // Fire once in the 08:00-09:00 UTC window (9-10am WAT / Lagos)
     if (hour !== 8) return;
+
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86400 * 1000).toISOString().slice(0, 10);
 
     const { data: subs } = await core.supabase
       .from('push_subscriptions')
       .select('wallet_address');
     if (!subs || subs.length === 0) return;
 
-    const wallets = [...new Set(subs.map(s => s.wallet_address))];
+    const wallets = [...new Set(subs.map((s) => String(s.wallet_address).toLowerCase()))];
+    const [{ data: users }, { data: prefs }] = await Promise.all([
+      core.supabase.from('users').select('wallet_address, claim_streak, last_claim_date').in('wallet_address', wallets),
+      core.supabase.from('notification_prefs').select('wallet_address, daily_claim_reminders').in('wallet_address', wallets),
+    ]);
+    const userByWallet = new Map((users || []).map((u) => [String(u.wallet_address).toLowerCase(), u]));
+    const optedOut = new Set(
+      (prefs || [])
+        .filter((p) => p.daily_claim_reminders === false)
+        .map((p) => String(p.wallet_address).toLowerCase()),
+    );
+
     let sent = 0;
     for (const w of wallets) {
-      const payload = {
-        title: '💰 Daily G$ ready',
-        body: 'Open GameArena and claim your GoodDollar. It only takes a tap.',
-        tag: 'daily-g-claim',
-        url: '/profile',
-      };
+      if (optedOut.has(w)) continue;
+      const u = userByWallet.get(w);
+      if (u?.last_claim_date === today) continue; // already claimed today
+      const aliveStreak = u?.last_claim_date === yesterday ? Math.max(0, Number(u.claim_streak) || 0) : 0;
+      const payload = aliveStreak > 0
+        ? {
+            title: `💰 Day ${aliveStreak + 1} G$ is ready`,
+            body: `Keep your ${aliveStreak}-day claim streak alive — claim your GoodDollar and check today’s Daily Drop.`,
+            tag: 'daily-g-claim',
+            url: '/dashboard?claim=1',
+          }
+        : {
+            title: '💰 Daily G$ ready',
+            body: 'Claim your daily GoodDollar in GameArena to start a streak and unlock Day 3/7/14/30 G$ bonuses.',
+            tag: 'daily-g-claim',
+            url: '/dashboard?claim=1',
+          };
       const ok = await core.push.sendToWallet(core.supabase, w, 'daily_g_claim', payload);
       if (ok) sent++;
     }
@@ -366,6 +390,57 @@ async function sendDailyClaimPings() {
   }
 }
 core.jobs.every('sendDailyClaimPings', 60 * 60 * 1000, sendDailyClaimPings);
+
+async function sendClaimStreakExpiryPings() {
+  try {
+    const hour = new Date().getUTCHours();
+    // 20:00 UTC = exactly 4 hours before UTC midnight when daily claim streaks expire
+    if (hour !== 20) return;
+
+    const yesterday = new Date(Date.now() - 86400 * 1000).toISOString().slice(0, 10);
+    const { data: atRisk } = await core.supabase
+      .from('users')
+      .select('wallet_address, claim_streak')
+      .eq('last_claim_date', yesterday)
+      .gte('claim_streak', 1)
+      .limit(1000);
+    if (!atRisk || atRisk.length === 0) return;
+
+    const wallets = atRisk.map((u) => String(u.wallet_address).toLowerCase());
+    const [{ data: subs }, { data: prefs }] = await Promise.all([
+      core.supabase.from('push_subscriptions').select('wallet_address').in('wallet_address', wallets),
+      core.supabase.from('notification_prefs').select('wallet_address, daily_claim_reminders, streak_warnings').in('wallet_address', wallets),
+    ]);
+    const subscribed = new Set((subs || []).map((s) => String(s.wallet_address).toLowerCase()));
+    const optedOut = new Set(
+      (prefs || [])
+        .filter((p) => p.daily_claim_reminders === false || p.streak_warnings === false)
+        .map((p) => String(p.wallet_address).toLowerCase()),
+    );
+
+    const nextGoal = (s) => ([3, 7, 14, 30].find((d) => d > s) ?? null);
+    let sent = 0;
+    for (const u of atRisk) {
+      const w = String(u.wallet_address).toLowerCase();
+      if (!subscribed.has(w) || optedOut.has(w)) continue;
+      const streak = Math.max(1, Number(u.claim_streak) || 1);
+      const goal = nextGoal(streak);
+      const tail = goal ? ` Only ${goal - streak} day${goal - streak === 1 ? '' : 's'} away from your Day ${goal} G$ bonus.` : ' Keep your Legend streak alive.';
+      const payload = {
+        title: `⏳ 4 hours left to save your ${streak}-day G$ streak`,
+        body: `Claim your daily GoodDollar before midnight UTC.${tail}`,
+        tag: 'claim-streak-warning',
+        url: '/dashboard?claim=1',
+      };
+      const ok = await core.push.sendToWallet(core.supabase, w, 'claim_streak_warning', payload);
+      if (ok) sent++;
+    }
+    if (sent > 0) console.log(`⏳ 4h claim-streak expiry pings sent to ${sent} wallets`);
+  } catch (e) {
+    console.warn('claim-streak expiry cron failed:', e?.message || e);
+  }
+}
+core.jobs.every('sendClaimStreakExpiryPings', 60 * 60 * 1000, sendClaimStreakExpiryPings);
 },
 
 // ── Re-engagement cron — lapsed-user pings ──

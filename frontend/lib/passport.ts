@@ -59,6 +59,7 @@ export type PassportData = {
   username: string | null;
   level: number;
   streak: number;
+  claimStreak: number;
   gamesPlayed: number;
   bestRhythm: number;
   bestSimon: number;
@@ -174,6 +175,7 @@ export async function getPassport(addressRaw: string): Promise<PassportData | nu
 
   const level = Number((user as { level?: number } | null)?.level ?? 1) || 1;
   const streak = Number((user as { streak?: number } | null)?.streak ?? 0) || 0;
+  const claimStreak = Number((user as { claimStreak?: number } | null)?.claimStreak ?? 0) || 0;
 
   const summary = (badgesRes as { summary?: { totalGold?: number; totalSilver?: number; totalBronze?: number } } | null)?.summary;
   const badges = {
@@ -202,6 +204,7 @@ export async function getPassport(addressRaw: string): Promise<PassportData | nu
     username,
     level,
     streak,
+    claimStreak,
     gamesPlayed,
     bestRhythm: standing?.bestRhythm ?? bestRhythm,
     bestSimon: standing?.bestSimon ?? bestSimon,

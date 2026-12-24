@@ -13,6 +13,7 @@ import AppHeader from "@/components/AppHeader";
 import AppBottomNav from "@/components/AppBottomNav";
 import PerkShelf from "@/components/PerkShelf";
 import PerkHeroBanner from "@/components/PerkHeroBanner";
+import DailyDropCard from "@/components/DailyDropCard";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3005";
 
@@ -135,6 +136,7 @@ export default function ShopPage() {
             <span style={{ fontFamily: T.body, fontSize: 14.5, color: T.inkDim, lineHeight: 1.4 }}>You are looking around as a guest. <b style={{ color: T.ink }}>Sign in to buy</b>, and to see your pet&apos;s habitats.</span>
             <button onClick={() => router.push("/home?signin=1")} style={{ minHeight: 44, padding: "0 20px", borderRadius: 14, border: "none", cursor: "pointer", fontFamily: T.display, fontSize: 16, color: "#fff", background: "linear-gradient(180deg, #7c3aed, #6d28d9)", boxShadow: "0 3px 0 #4c1d95" }}>Sign in</button>
           </div>
+          <DailyDropCard isDesktop={isDesktop} guest />
           <PerkHeroBanner isDesktop={isDesktop} />
           <PerkShelf isDesktop={isDesktop} />
         </div>
@@ -360,6 +362,7 @@ export default function ShopPage() {
             packing 4 across (matching the habitat tile size). */}
         {tab === "perks" && (
           <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
+            <DailyDropCard isDesktop={isDesktop} />
             <PerkHeroBanner isDesktop={isDesktop} />
             <PerkShelf isDesktop={isDesktop} />
           </div>

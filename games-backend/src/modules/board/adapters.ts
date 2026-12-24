@@ -38,6 +38,21 @@ export function supabaseStreaks(db: SupabaseLike) {
   };
 }
 
+/** Live G$ claim streaks for a page of wallets, in one read (0 if last_claim_date is older than yesterday UTC). */
+export function supabaseClaimStreaks(db: SupabaseLike) {
+  return async (wallets: string[]): Promise<Map<string, number>> => {
+    const { data } = await db.from('users').select('wallet_address, claim_streak, last_claim_date').in('wallet_address', wallets);
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const out = new Map<string, number>();
+    for (const r of (data || []) as { wallet_address: string; claim_streak: number | null; last_claim_date: string | null }[]) {
+      const alive = r.last_claim_date === today || r.last_claim_date === yesterday;
+      out.set(r.wallet_address.toLowerCase(), alive ? Math.max(0, r.claim_streak || 0) : 0);
+    }
+    return out;
+  };
+}
+
 /** Wallets with a score since `sinceSec`, from the subgraph (first 500 score rows). */
 export function subgraphSeasonPlayers(gql: (query: string, vars: Record<string, unknown>) => Promise<{ scores?: { player: { id: string } }[] }>) {
   return async (sinceSec: number): Promise<string[]> => {
