@@ -70,11 +70,11 @@ async function tick(queue, rpc, signer, reserve) {
   await queue.paid(row,tx.hash,new Date(block.timestamp*1000).toISOString());
 }
 
-function start(db, wallet) {
+function start(db, wallet, key) {
   const env = process.env;
   assert(env.CELO_RPC_URL && wallet);
   const rpc = new e.JsonRpcProvider(env.CELO_RPC_URL,42220);
-  const signer = new e.Wallet(env.REWARD_TREASURY_KEY || env.ARENA_POOL_KEY,rpc);
+  const signer = new e.Wallet(key,rpc);
   assert.equal(signer.address,e.getAddress(wallet));
   const cap = Number(env.LEVEL_REWARD_DAILY_CAP_G ?? 2000);
   const reserve = e.parseEther(env.REWARD_TREASURY_MIN_RESERVE_G || '0');

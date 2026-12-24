@@ -96,6 +96,16 @@ export const SETTINGS: Record<string, Setting> = {
   AGENT_PLAY_KEY: s('Arena', 'string', 'Scoped key for the agent-play partner. Unset closes those routes.', { secret: true }),
   FEEDBACK_MIN_INTERVAL_MS: s('Arena', 'int', 'Least time between on-chain feedback writes.', { default: '600000' }),
 
+  ARENA_POOL_KEY: s('Rewards', 'privateKey', 'Arena pool signing key for level payouts.', { secret: true }),
+  REWARD_TREASURY_KEY: s('Rewards', 'privateKey', 'Optional dedicated level payout signer.', { secret: true }),
+  REWARD_TREASURY_WALLET: s('Rewards', 'address', 'Optional reward wallet override.'),
+  POOL_WALLET: s('Rewards', 'address', 'Legacy fallback pool address.'),
+  LEVEL_AUTO_PAY: s('Rewards', 'bool', 'Enable after installing the payment migrations.', { default: 'false' }),
+  CLAIM_STREAK_DAILY_CAP_G: s('Rewards', 'number', 'Daily streak bonus cap in G$.', { default: '5000' }),
+  LEVEL_REWARD_DAILY_CAP_G: s('Rewards', 'number', 'Daily level payout cap in G$.', { default: '2000' }),
+  REWARD_TREASURY_MIN_RESERVE_G: s('Rewards', 'number', 'Minimum G$ to keep in the pool.', { default: '0' }),
+  LEVEL_REWARD_SINCE: s('Rewards', 'date', 'Start of qualifying games.', { default: '2026-12-23T00:00:00Z' }),
+
   // ── events ──
   CUP_STARTS_AT: s('Events', 'date', 'Arena Cup start.', { default: '2026-08-07T16:00:00Z' }),
   CUP_ENDS_AT: s('Events', 'date', 'Arena Cup end.', { default: '2026-08-21T16:00:00Z' }),
