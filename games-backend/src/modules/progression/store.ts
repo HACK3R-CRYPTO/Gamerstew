@@ -68,7 +68,7 @@ export interface ProgressionStore {
   addClaimPoints(wallet: string, date: string): Promise<void>;
 }
 
-export function supabaseProgression(db: SupabaseLike): ProgressionStore {
+export function supabaseProgression(db: SupabaseLike, rewardWriter: SupabaseLike = db, automatic = false): ProgressionStore {
   return {
     async missionCount(wallet, date) {
       const { data } = await db.from('daily_missions').select('mission_id').eq('wallet', wallet).eq('date', date);
@@ -219,7 +219,7 @@ export function supabaseProgression(db: SupabaseLike): ProgressionStore {
       return sum(c.data) + sum(l.data);
     },
     async awardLevelReward(row) {
-      const { error } = await db.from('level_reward_claims').insert(row);
+      const { error } = await rewardWriter.from('level_reward_claims').insert(automatic ? { ...row, automatic: true } : row);
       if (error && error.code !== '23505') throw new Error('Cannot save reward request');
       return !error;
     },

@@ -489,7 +489,9 @@ export function createProgression(deps: ProgressionDeps) {
       return { status: 429, body: { error: 'Daily level-reward treasury cap reached. Your unlock is saved — try claiming again tomorrow UTC.' } };
     }
 
-    const root = ((deps.identityRootOf ? await deps.identityRootOf(addr).catch(() => null) : null) || addr).toLowerCase();
+    const identity = deps.identityRootOf ? await deps.identityRootOf(addr).catch(() => null) : addr;
+    if (!identity) return { status: 503, body: { error: 'Cannot verify reward identity. Try again later.' } };
+    const root = identity.toLowerCase();
     const inserted = await store.awardLevelReward({
       wallet_address: addr,
       identity_root: root,

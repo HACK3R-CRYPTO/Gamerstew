@@ -90,6 +90,21 @@ function WalletRoad({ address, compact, hasPass, onNavigate, onDaily, refreshKey
     };
   }, [address, refreshKey, revision]);
 
+  // Check for settlement while the road is visible. Back off to manual refresh
+  // after two minutes so a delayed treasury never causes endless polling.
+  const awaitingPayment = data?.road.tiers.some(t => t.status !== "claimed" &&
+    (t.payoutStatus === "pending" || receipts.includes(t.level)));
+  useEffect(() => {
+    if (!awaitingPayment) return;
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      reload(value => value + 1);
+      if (++attempts >= 8) window.clearInterval(timer);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [awaitingPayment, receipts]);
+
   const retry = () => reload(value => value + 1);
   const refresh = <button className={styles.retry} type="button" onClick={retry}>Refresh</button>;
   // Only pan the road. Never scroll the profile or the surrounding dialog.

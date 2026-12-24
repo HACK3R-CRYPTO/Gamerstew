@@ -32,6 +32,7 @@ async function main() {
   const table = () => db.from('level_reward_claims');
   const {data: row, error} = await table().select('*').eq('id',id).single();
   assert(!error && row, 'Cannot load request');
+  assert(!row.automatic, 'Automatic payment managed by treasury worker');
   const rpc = new e.JsonRpcProvider(env.CELO_RPC_URL);
   try {
     assert.equal((await rpc.getNetwork()).chainId, 42220n);
@@ -51,5 +52,5 @@ async function main() {
     console.log('Recorded payment for request', id);
   } finally { rpc.destroy(); }
 }
-module.exports = {verify};
+module.exports = {verify, token};
 if (require.main === module) main().catch(err => {console.error(err.code === 'ERR_ASSERTION' ? err.message : 'Payment verification failed'); process.exitCode=1;});
