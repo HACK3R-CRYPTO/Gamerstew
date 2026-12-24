@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { marketRows } from "./district";
 import { paintedParts } from "./StreetLamps";
+import MarketMud from "./MarketMud";
 
 // Low market tables keep the timing lanes visible over the produce. All
 // four rows, including their end markers, share one vertex-painted draw.
@@ -71,7 +72,7 @@ function rows(){
 
 export default function MarketStalls(){
   const geometry=useMemo(()=>rows(),[]);
-  return <mesh name="Market tables" geometry={geometry} receiveShadow>
+  return <><MarketMud/><mesh name="Market tables" geometry={geometry} receiveShadow>
     <meshStandardMaterial vertexColors roughness={.87}/>
-  </mesh>;
+  </mesh></>;
 }

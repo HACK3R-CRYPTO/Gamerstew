@@ -1,4 +1,5 @@
 "use client";
+import { traction } from "./mud";
 import { clearBoom, normalAt, restrictToStreet, separateCabinets } from "./district";
 import { HIT_SECONDS, impactClip } from "./impact";
 import { workerLight } from "./workLight";
@@ -380,7 +381,8 @@ export default function Player() {
 
     // Ease the velocity toward the target (accelerate under input, coast to a
     // stop with friction when you let go) so motion has weight, then move.
-    desiredVel.current.copy(move.current).multiplyScalar(hasInput ? MOVE_SPEED * worldControls.speedMul : 0);
+    const grip=useAppStore.getState().mode==="restore"?traction(g.position.x,g.position.z):1;
+    desiredVel.current.copy(move.current).multiplyScalar(hasInput ? MOVE_SPEED * worldControls.speedMul * grip : 0);
     vel.current.lerp(desiredVel.current, 1 - Math.exp(-(hasInput ? ACCEL : DECEL) * dt));
     // The arms work independently of locomotion. Only reactions lock input.
     if (reacting.current || worldControls.react) vel.current.set(0, 0, 0);

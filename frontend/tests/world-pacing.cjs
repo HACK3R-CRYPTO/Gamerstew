@@ -2,7 +2,7 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {buildSync}=require("esbuild");
-const {nextFrame}=new Function("module",
+const {nextFrame,autoCeiling,resolutionGovernor}=new Function("module",
   buildSync({entryPoints:["app/world/pacing.ts"],format:"cjs",write:false}).outputFiles[0].text+
   ";return module.exports;")({});
 test("governor holds target on 60/90/120/144 Hz and resumes without bursts",()=>{
@@ -45,4 +45,49 @@ test("analog walk, run, blocked feet, kerbs and flat junctions",async()=>{
   assert.equal(streetHeight(5,0),0);
   assert.equal(streetHeight(3,8),0);
   assert.ok(streetHeight(-4.35,10)<streetHeight(-4.58,10));
+});
+
+test("Auto spends spare pixels on compact phones and bounds larger screens",()=>{
+  const mobile = (w,h)=>autoCeiling(w,h,true);
+  assert.equal(mobile(390,844),1.875);
+  assert.equal(mobile(844,390),1.875);
+  assert.equal(mobile(1024,1366),1);
+  assert.equal(autoCeiling(1920,1080,false),1.375);
+  assert.equal(autoCeiling(3840,2160,false),1);
+  for (const [w,h] of [[360,800],[390,844],[430,932],[820,1180],[1024,1366]]) {
+    const area = w*h;
+    assert.ok(area * mobile(w,h)**2 <= Math.max(area,1_200_000));
+  }
+});
+
+test("Auto requires six seconds of headroom, rolls back a slow sharpness probe and avoids oscillation",()=>{
+  const phone = resolutionGovernor(60,1.5,1,1.875,3,true,true);
+  const feed = (n, measured) => { for(let i=0;i<n;i++) phone.sample(measured,1000/measured); };
+  feed(2,60);
+  assert.equal(phone.dpr,1.5);
+  feed(1,60);
+  assert.equal(phone.dpr,1.75);
+  feed(3,60);
+  assert.equal(phone.dpr,1.875);
+  assert.equal(phone.sample(45,22),false);
+  assert.equal(phone.dpr,1.5);
+  feed(12,60);
+  assert.equal(phone.dpr,1.75);
+  feed(1,49);
+  feed(12,60);
+  assert.equal(phone.dpr,1.5);
+  feed(6,32);
+  assert.deepEqual([phone.rate,phone.dpr],[30,1]);
+});
+
+test("Auto prioritises frame rate, respects physical resolution and preserves Smooth and Sharp",()=>{
+  const mid = resolutionGovernor(30,1.25,1,2,3,true,true);
+  const smooth = resolutionGovernor(30,1.25,1,2,3,true,false);
+  const sharp = resolutionGovernor(60,2,1.5,1,3,true,false);
+  const laptop = resolutionGovernor(60,1.75,1.25,2,1,false,true);
+  for(const g of [mid,smooth,sharp,laptop]) for(let i=0;i<3;i++) g.sample(g.rate,16.67);
+  assert.deepEqual([mid.rate,mid.dpr],[60,1.25]);
+  assert.deepEqual([smooth.rate,smooth.dpr],[30,1.25]);
+  assert.equal(sharp.dpr,2);
+  assert.equal(laptop.dpr,1);
 });

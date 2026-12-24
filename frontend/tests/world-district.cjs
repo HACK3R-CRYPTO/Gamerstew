@@ -5,6 +5,7 @@ const {buildSync}=require("esbuild");
 const api=new Function("module",buildSync({
   stdin:{resolveDir:process.cwd(),contents:`
     export * from './app/world/district';
+    export * from "./app/world/mud";
     export {POWER_POINTS, ENTRY_X, ENTRY_Z} from './app/world/restore';
   `},bundle:true,format:"cjs",write:false
 }).outputFiles[0].text+";return module.exports;")({});
@@ -12,12 +13,13 @@ const {POWER_POINTS,EDGE,clearBoom,route,separateCabinets,restrictToStreet}=api;
 test("all breaker pairs route through walkable corridors with a consistent distance",()=>{
   for(const [x,z] of POWER_POINTS)for(const [tx,tz] of POWER_POINTS){
     let px=x,pz=z,remaining=route(x,z,tx,tz).distance;
-    for(let k=0;k<14 && remaining>1e-6;k++){
+    for(let k=0;k<20 && remaining>1e-6;k++){
       const w=route(px,pz,tx,tz);
       assert.ok(Math.abs(remaining-w.distance)<1e-6);
       for(let i=0;i<=100;i++){
         const u=px+(w.x-px)*i/100,v=pz+(w.z-pz)*i/100;
         assert.ok(Math.min(Math.abs(u),Math.abs(v))<=EDGE);
+        assert.equal(api.muddy(u,v),false,JSON.stringify({u,v}));
         for(const row of api.marketRows)
           assert.ok(Math.abs(u-row.x)>=api.rowHalfWidth-1e-6 || v*row.gap>=api.rowTip);
       }
@@ -83,4 +85,15 @@ test("a single diagonal cannot slip through all three rows or collect both break
       assert.ok(Math.abs(p.x)<22 && !(inner&&outer),JSON.stringify({start,slope,p,inner,outer}));
     }
   }
+});
+
+test("cutting across either muddy bend loses speed, dry shoes recover immediately",()=>{
+  assert.equal(api.spills.length,4);
+  for(const {x,z} of api.spills){
+    assert.equal(api.traction(x,z),.46);
+    assert.equal(api.traction(x,z+api.mudRadius+.01),1);
+    for(const [u,v] of POWER_POINTS)
+      assert.ok(Math.hypot(x-u,z-v)>api.mudRadius+2.3);
+  }
+  assert.equal(api.traction(api.ENTRY_X,api.ENTRY_Z),1);
 });

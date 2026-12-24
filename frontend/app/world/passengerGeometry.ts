@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export type Pose = "danfo" | "keke" | "okada" | "pillion" | "passenger" | "taxi" | "conductor";
+export type Pose = "danfo" | "keke" | "okada" | "pillion" | "passenger" | "taxi" | "taxiPassenger" | "conductor";
 type Point = [number, number, number];
 const cache = new Map<string, THREE.BufferGeometry>();
 const shirts = ["#d99038", "#287477", "#d7e2e3", "#a63937", "#4164ab", "#8b3f69", "#e5bc6d", "#345551"];
@@ -73,6 +73,17 @@ export function passengerGeometry(pose: Pose, seed: number) {
       rotation,
     );
   }
+  const cab = pose === "taxi" || pose === "taxiPassenger";
+  // Follow a sequence of paired vertices for fabric, brows and the curved lip.
+  function strip(pairs: [Point, Point][], shade: string) {
+    const tint = new THREE.Color(shade);
+    for (const [j, [a, b]] of pairs.entries()) {
+      const k = positions.length / 3;
+      positions.push(...a, ...b);
+      colors.push(tint.r, tint.g, tint.b, tint.r, tint.g, tint.b);
+      if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1);
+    }
+  }
   const bike = pose === "okada" || pose === "pillion",
     standing = pose === "conductor";
   const driver = pose === "okada" || pose === "danfo" || pose === "keke" || pose === "taxi";
@@ -91,11 +102,32 @@ export function passengerGeometry(pose: Pose, seed: number) {
   profile(
     [0, 0, 0],
     [
-      [0.504, 0.113, 0.101, lean],
-      [0.54, 0.085, 0.085, lean],
+      [0.504, 0.119, 0.109, lean],
+      [0.544, 0.084, 0.087, lean],
     ],
     trim,
   );
+  if (cab) {
+    // Webbing runs from the outboard shoulder to the inboard buckle.
+    const s = driver ? 1 : -1;
+    const webbing: Point[] = [
+      [0.19 * s, 0.492, lean - 0.096],
+      [0.155 * s, 0.523, lean + 0.019],
+      [0.131 * s, 0.501, lean + 0.096],
+      [0.112 * s, 0.471, lean + 0.103],
+      [0.062 * s, 0.416, lean * 0.86 + 0.123],
+      [0, 0.338, lean * 0.67 + 0.123],
+      [-0.084 * s, 0.217, lean * 0.35 + 0.107],
+      [-0.155 * s, 0.107, 0.063],
+    ];
+    strip(
+      webbing.map(([x, y, z]) => [
+        [x + 0.022, y, z],
+        [x - 0.022, y, z],
+      ]),
+      "#20232c",
+    );
+  }
   limb([0, 0.52, lean], [0, 0.64, lean + 0.02], 0.067, 0.06, skin);
   // Head turns vary along the bench. Riders look along the road.
   const yaw = new THREE.Quaternion().setFromAxisAngle(up, standing ? 0.58 : driver ? 0 : ((style % 5) - 2) * 0.24);
@@ -104,26 +136,92 @@ export function passengerGeometry(pose: Pose, seed: number) {
     const v = new THREE.Vector3(x, y, z).applyQuaternion(yaw);
     return [head[0] + v.x, head[1] + v.y, head[2] + v.z];
   }
-  profile(
-    head,
-    [
-      [-0.115, 0.048, 0.058, 0.038],
-      [-0.066, 0.088, 0.091, 0.013],
-      [0.01, 0.102, 0.111],
-      [0.085, 0.098, 0.106, -0.006],
-      [0.126, 0.059, 0.07, -0.012],
-    ],
-    skin,
-    8,
-    yaw,
-  );
-  for (const side of [-1, 1]) {
-    oval(face(0.099 * side, -0.009, -0.008), 0.015, 0.032, 0.019, skin, 5, yaw);
-    oval(face(0.041 * side, 0.002, 0.098), 0.018, 0.008, 0.008, hair, 5, yaw);
-    oval(face(0.042 * side, 0.023, 0.093), 0.026, 0.006, 0.011, hair, 5, yaw);
+  if (cab) {
+    // Broad cheekbones, recessed temples and a rounded chin silhouette.
+    profile(
+      head,
+      [
+        [-0.115, 0.04, 0.051, 0.039],
+        [-0.098, 0.065, 0.079, 0.025],
+        [-0.06, 0.083, 0.093, 0.016],
+        [-0.022, 0.098, 0.111, 0.003],
+        [0.005, 0.097, 0.104, 0.002],
+        [0.031, 0.095, 0.106],
+        [0.086, 0.089, 0.094, -0.009],
+        [0.126, 0.055, 0.062, -0.012],
+      ],
+      skin,
+      12,
+      yaw,
+    );
+    for (const side of [-1, 1]) {
+      oval(face(0.098 * side, -0.01, -0.007), 0.016, 0.034, 0.02, skin, 6, yaw);
+      oval(face(0.106 * side, -0.011, 0.004), 0.01, 0.02, 0.011, "#6b382c", 5, yaw);
+      const angle = yaw.clone().multiply(new THREE.Quaternion().setFromAxisAngle(up, side * 0.36));
+      oval(face(0.038 * side, 0.002, 0.099), 0.019, 0.007, 0.006, "#bfa38e", 8, angle);
+      oval(face(0.036 * side, 0.002, 0.105), 0.008, 0.007, 0.004, hair, 7, angle);
+      oval(face(0.034 * side, 0.005, 0.109), 0.002, 0.002, 0.001, "#fff4df", 4, angle);
+      const brow = [
+        [0.014, 0.018, 0.106],
+        [0.041, 0.025, 0.101],
+        [0.058, 0.022, 0.091],
+        [0.072, 0.014, 0.077],
+      ];
+      if (side > 0) brow.reverse();
+      strip(
+        brow.map(([x, y, z]) => [face(side * x, y - 0.005, z + 0.003), face(side * x, y + 0.004, z + 0.004)]),
+        hair,
+      );
+      if (!driver && style % 2) oval(face(0.101 * side, -0.04, -0.001), 0.008, 0.012, 0.009, "#e9bd68", 5, yaw);
+    }
+    profile(
+      face(0, 0, 0.106),
+      [
+        [-0.043, 0.012, 0.009, 0.009],
+        [-0.034, 0.022, 0.016, 0.01],
+        [-0.024, 0.015, 0.018, 0.008],
+        [0.018, 0.008, 0.008],
+      ],
+      skin,
+      7,
+      yaw,
+    );
+    for (const side of [-1, 1]) oval(face(0.011 * side, -0.039, 0.123), 0.005, 0.002, 0.003, "#51291f", 5, yaw);
+    const lips = [-0.032, -0.016, 0, 0.016, 0.032].map((x) => [
+      x,
+      -0.066 + Math.abs(x) * 0.18,
+      0.11 - Math.abs(x) * 0.22,
+    ]);
+    strip(
+      lips.map(([x, y, z]) => [face(x, y + 0.006, z), face(x, y - 0.001, z + 0.002)]),
+      "#592d28",
+    );
+    strip(
+      lips.map(([x, y, z]) => [face(x, y - 0.001, z + 0.002), face(x, y - 0.008, z)]),
+      "#9f5144",
+    );
+  } else {
+    profile(
+      head,
+      [
+        [-0.115, 0.048, 0.058, 0.038],
+        [-0.066, 0.088, 0.091, 0.013],
+        [0.01, 0.102, 0.111],
+        [0.085, 0.098, 0.106, -0.006],
+        [0.126, 0.059, 0.07, -0.012],
+      ],
+      skin,
+      8,
+      yaw,
+    );
+    for (const side of [-1, 1]) {
+      oval(face(0.099 * side, -0.009, -0.008), 0.015, 0.032, 0.019, skin, 5, yaw);
+      oval(face(0.041 * side, 0.002, 0.098), 0.018, 0.008, 0.008, hair, 5, yaw);
+      oval(face(0.042 * side, 0.023, 0.093), 0.026, 0.006, 0.011, hair, 5, yaw);
+    }
+    oval(face(0, -0.023, 0.108), 0.02, 0.033, 0.023, skin, 5, yaw);
+    oval(face(0, -0.067, 0.101), 0.032, 0.008, 0.009, "#572b28", 5, yaw);
   }
-  oval(face(0, -0.023, 0.108), 0.02, 0.033, 0.023, skin, 5, yaw);
-  oval(face(0, -0.067, 0.101), 0.032, 0.008, 0.009, "#572b28", 5, yaw);
   if (bike) {
     // Open-face helmet with ear protection, visor rim and reflective band.
     profile(
@@ -164,7 +262,7 @@ export function passengerGeometry(pose: Pose, seed: number) {
     profile(
       head,
       [
-        [0.032, 0.115, 0.126, -0.006],
+        [0.032, 0.118, 0.134, -0.006],
         [0.105, 0.108, 0.111, -0.01],
         [0.14, 0.064, 0.064],
       ],
@@ -177,7 +275,7 @@ export function passengerGeometry(pose: Pose, seed: number) {
     profile(
       head,
       [
-        [0.018, 0.11, 0.126, -0.018],
+        [0.032, 0.112, 0.134, -0.018],
         [0.09, 0.144, 0.148, -0.03],
         [0.165, 0.131, 0.122, -0.02],
         [0.19, 0.079, 0.082],
@@ -201,7 +299,7 @@ export function passengerGeometry(pose: Pose, seed: number) {
     profile(
       head,
       [
-        [0.035, 0.107, 0.113, -0.012],
+        [0.035, 0.11, 0.126, -0.012],
         [0.111, 0.103, 0.115, -0.014],
         [0.142, 0.064, 0.076, -0.02],
       ],
@@ -209,6 +307,7 @@ export function passengerGeometry(pose: Pose, seed: number) {
       8,
       yaw,
     );
+    if (cab) for (const side of [-1, 1]) oval(face(side * 0.096, 0.026, 0.022), 0.011, 0.034, 0.026, hair, 6, yaw);
     if (style % 4 === 2) oval(face(0, 0.063, -0.125), 0.09, 0.096, 0.081, hair, 7, yaw);
   }
 
@@ -236,7 +335,10 @@ export function passengerGeometry(pose: Pose, seed: number) {
       elbow = [side * (bike ? 0.306 : 0.232), bike ? 0.222 : 0.216, bike ? 0.337 : 0.204];
       if (pose === "okada") hand = [0.3 * side, 0.15, 0.6];
       else if (pose === "keke") hand = [0.3 * side, 0.4, 0.42];
-      else hand = [0.16 * side, 0.34, 0.4];
+      else if (pose === "taxi") {
+        elbow = [side * 0.25, 0.244, 0.219];
+        hand = [0.161 * side, 0.45, 0.4];
+      } else hand = [0.16 * side, 0.34, 0.4];
     } else if (bike) {
       elbow = [0.254 * side, 0.224, 0.274];
       hand = [0.19 * side, 0.202, 0.55];
@@ -255,6 +357,11 @@ export function passengerGeometry(pose: Pose, seed: number) {
     limb(elbow, hand, 0.051, 0.033, skin);
     const glove = bike && driver ? hair : skin;
     oval(hand, 0.043, 0.05, 0.059, glove);
+    if (pose === "taxi") {
+      for (let i = -1; i <= 1; i++) {
+        oval([hand[0] - 0.013 * side, hand[1] + 0.021 * i, hand[2] + 0.043], 0.032, 0.012, 0.019, skin, 5);
+      }
+    }
     if (driver || standing) {
       oval([hand[0] - 0.033 * side, hand[1] + 0.016, hand[2] + 0.023], 0.022, 0.034, 0.023, glove, 5);
     }

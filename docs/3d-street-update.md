@@ -51,3 +51,11 @@ The crossing clock pauses with the round. Late-loading devices skip active cross
 ## Street traffic and sky
 
 The four moving vehicle types use Blender-built shells and rotating wheels. The seated figures use cached static poses. Motorcycle lean and steering respond to turns. A twinjet and a flock of seven birds use two draws. Tilt the camera upward along the street for a clearer view. The parked private cars still use the car kit.
+
+## Market runoff, taxi cabin and adaptive detail
+
+Mud reduces the target walking speed to 46% while the player stands in it. Splashes mark contact. The marked route follows dry ground past all four spills. Refuse bags beyond the kerb are scenery. Crossing the mud remains an option when dodging a cart.
+
+The taxi now has an open interior mesh with seat cushions, dashboard, steering wheel and trim. Passengers remain seated in static poses.
+
+Auto graphics uses the viewport, display density and observed frame times to adjust render resolution. The pacing tests use synthetic frame timings. Device temperature, input latency and sustained performance still require checks on physical hardware.

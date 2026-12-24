@@ -65,3 +65,28 @@ test("taxi heads clear the roof and identical seats reuse geometry", async () =>
     assert.equal(taxi.children[0].geometry, taxiOccupants(seed).children[0].geometry);
   }
 });
+
+test("taxi driver wraps both hands around the rim with both occupants on their cushions", async () => {
+  const { taxiOccupants, Vector3 } = await models();
+  for (let seed = 0; seed < 8; seed++) {
+    const taxi = taxiOccupants(seed);
+    taxi.updateMatrixWorld(true);
+    for (const person of taxi.children) {
+      const hip = person.getWorldPosition(new Vector3());
+      assert.ok(Math.abs(hip.y - 0.58) < 0.001 && Math.abs(Math.abs(hip.x) - 0.36) < 0.001);
+      assert.ok(person.geometry.index.count / 3 < 1750);
+    }
+    const driver = taxi.getObjectByName("driver");
+    const pos = driver.geometry.getAttribute("position");
+    for (const side of [-1, 1]) {
+      const rim = new Vector3(0.36 + side * 0.161, 0.975, 0.42);
+      const palm = [];
+      for (let i = 0; i < pos.count; i++) {
+        const p = new Vector3().fromBufferAttribute(pos, i).applyMatrix4(driver.matrixWorld);
+        if (p.distanceTo(rim) < 0.06) palm.push(p);
+      }
+      assert.ok(palm.some((p) => p.z > rim.z + 0.035) && palm.some((p) => p.z < rim.z - 0.025));
+      assert.ok(palm.some((p) => p.y > rim.y + 0.025) && palm.some((p) => p.y < rim.y - 0.025));
+    }
+  }
+});

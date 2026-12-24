@@ -767,7 +767,7 @@ function useScripted(
       else if (src.name.startsWith("skin")) c.color.set(pick(SKINS));
       else if (src.name === "glass") {
         c.transparent = true;
-        c.opacity = 0.32;
+        c.opacity = url === CAB_URL ? .16 : .32;
         c.depthWrite = false;
         c.side = THREE.DoubleSide;
       }

@@ -5,7 +5,7 @@
 // player, plus the mobile perf governor (AdaptiveDpr + PerformanceMonitor +
 // a hard fps cap driven by a manual render loop).
 
-import { nextFrame } from "./pacing";
+import { autoCeiling, nextFrame, resolutionGovernor } from "./pacing";
 import { quality } from "./quality";
 import { Component, lazy, memo, Suspense, useEffect, useRef } from "react";
 import { useThree, useStore } from "@react-three/fiber";
@@ -73,17 +73,11 @@ import { setObstaclesActive } from "./obstacles";
 // target rate; when `running` is false (tab/canvas hidden) we stop advancing,
 // which fully pauses rendering.
 //
-// It also looks after sharpness. The world starts at the tier's sharpest
-// setting. If this phone then draws well under its target rate for four seconds,
-// the picture is made one step softer. If it runs easily for six seconds, it is
-// made one step sharper, up to the sharpest worth drawing. The frame target
-// moves the same way: a phone at its softest that still cannot reach 60 is
-// held to a steady 30, and a phone guessed at 30 that has room is given 60. A level that proved
-// too much is not tried again, so the picture never flips back and forth. The first seconds are ignored: loading the street stutters on
-// any phone. So a strong phone stays crisp and a weak one stays smooth, without
-// anyone choosing a setting.
+// Use a quantised ceiling so browser chrome resizing by a few pixels
+// doesn't continually restart adaptive resolution.
 function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDecline }: { fps: number; running: boolean; maxDpr: number; minDpr: number; climb: boolean; isMobile: boolean; onDecline: () => void }) {
   const simTime = useRef(0);
+  const ceiling = useThree((s) => climb ? autoCeiling(s.size.width, s.size.height, isMobile) : maxDpr);
   const advance = useThree((s) => s.advance);
   const setDpr = useThree((s) => s.setDpr);
   const onDeclineRef = useRef(onDecline);
@@ -92,19 +86,17 @@ function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDeclin
     if (!running) return;
     let raf = 0;
     let last = 0;
-    let rate = fps;
+    const quality = resolutionGovernor(fps, maxDpr, minDpr, ceiling, window.devicePixelRatio || 1, isMobile, climb);
     let deadline = 0;
-    let ticks = 0, tickMs = 0, lastTick = 0, tried60 = false, windows = 0;
-    const maxClimb = isMobile ? 1.5 : 1.75;
-    const top = climb ? Math.min(maxClimb, window.devicePixelRatio || 1) : Math.min(maxDpr, window.devicePixelRatio || 1);
-    const cap = Math.min(maxDpr, top); const floor = Math.min(minDpr, cap);
-    let dpr = cap; let frames = 0; let since = 0; let slow = 0; let quick = 0; let tooMuch = Infinity; let born = 0;
-    setDpr(dpr);
+    let ticks = 0, tickMs = 0, lastTick = 0, windows = 0;
+    let frames = 0, since = 0, born = 0;
+    setDpr(quality.dpr);
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
       if (lastTick && t - lastTick < 500) { ticks++; tickMs += t - lastTick; }
       lastTick = t;
       if (t + 0.75 >= deadline) {
+        const { rate, dpr } = quality;
         deadline = nextFrame(deadline, t, rate);
         const gap = last ? t - last : 0;
         last = t;
@@ -117,11 +109,10 @@ function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDeclin
             if (process.env.NODE_ENV !== "production") (window as unknown as { __gov?: unknown }).__gov = { got: Math.round(got), rate, dpr, tick: Math.round(tick) };
             windows++;
             if (windows === 10) { if (climb) rememberSettled(dpr, rate); track("device_profile", { ...deviceFacts(), game: "UP NEPA 3D", settled_dpr: dpr, settled_fps: rate, got_fps: Math.round(got) }); }
-            slow = got < rate * 0.72 ? slow + 1 : 0; quick = got > rate * 0.93 ? quick + 1 : 0;
-            if (slow >= 2 && dpr > floor) { tooMuch = dpr; dpr = Math.max(floor, dpr - 0.25); setDpr(dpr); onDeclineRef.current(); slow = 0; quick = 0; }
-            else if (slow >= 2 && rate > 30) { rate = 30; deadline = 0; onDeclineRef.current(); slow = 0; quick = 0; tried60 = true; }
-            else if (quick >= 3 && dpr + 0.25 <= top && dpr + 0.25 < tooMuch) { dpr += 0.25; setDpr(dpr); quick = 0; }
-            else if (climb && quick >= 3 && rate < 60 && !tried60 && tick > 0 && tick < 19) { rate = 60; deadline = 0; quick = 0; tried60 = true; }
+            const decline = quality.sample(got, tick);
+            if (quality.dpr !== dpr) setDpr(quality.dpr);
+            if (quality.rate !== rate) deadline = 0;
+            if (decline) onDeclineRef.current();
           }
         }
         // R3F manual clocks take absolute seconds. Exclude background time.
@@ -131,7 +122,7 @@ function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDeclin
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [advance, fps, running, maxDpr, minDpr, climb, isMobile, setDpr]);
+  }, [advance, fps, running, maxDpr, minDpr, climb, isMobile, ceiling, setDpr]);
   return null;
 }
 

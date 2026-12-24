@@ -51,7 +51,7 @@ export function taxiOccupants(seed = 0) {
   const group = new THREE.Group();
   group.add(
     person("driver", "taxi", seed, [0.36, 0.58, 0.02]),
-    person("pax_0", "passenger", seed + 1, [-0.36, 0.58, 0.02]),
+    person("pax_0", "taxiPassenger", seed + (seed % 4 === 2 ? 3 : 1), [-0.36, 0.58, 0.02]),
   );
   group.scale.y = 0.88;
   group.position.y = 0.58 * (1 - 0.88);

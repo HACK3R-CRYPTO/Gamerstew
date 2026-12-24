@@ -15,7 +15,7 @@ test("market crossing warns, pauses and knocks the player aside without taking a
     import {crossingClock,useRestoreStore as game} from './app/world/restore';
     function Probe(){
       useFrame(({scene,camera,setFrameloop,advance,clock})=>{
-        camera.position.set(-7,3.8,1.4);
+        camera.position.set(-5.8,4.5,.2);
         camera.lookAt(-15,.85,0);
         if (!scene.getObjectByName("Market crossing 0")) return;
         window.start=(seconds=0)=>{
@@ -24,10 +24,14 @@ test("market crossing warns, pauses and knocks the player aside without taking a
           crossingClock.seconds=seconds;
           wc.playerPos.set(-17.8,0,0);
         };
+        window.enterMud=()=>{
+          wc.playerPos.set(-9.72,0,-1.44);
+          wc.playerSpeed=2;
+        };
         window.tick=(n,hold=false)=>{
           game.setState({hold});
           for(let i=0;i<n;i++){if(!hold)crossingClock.seconds+=.05;advance(clock.elapsedTime+.05,true);}
-          return {cart:mapCarts[0],hearts:game.getState().lives,
+          return {spray:scene.getObjectByName("Mud spray").visible,cart:mapCarts[0],hearts:game.getState().lives,
             stun:wc.stun,react:wc.react,end:wc.respawn,
             visible:scene.getObjectByName("Market crossing 0").visible};
         };
@@ -84,5 +88,14 @@ test("market crossing warns, pauses and knocks the player aside without taking a
   assert.equal(late.hidden.cart,undefined);
   assert.equal(late.warning.cart.warning,true);
   assert.equal(late.warning.visible,true);
+  const splash=await page.evaluate(()=>{
+    window.start();
+    window.enterMud();
+    const wet=window.tick(1);
+    const paused=window.tick(1,true);
+    window.start();
+    return [wet.spray,paused.spray,window.tick(1).spray];
+  });
+  assert.deepEqual(splash,[true,false,false]);
   assert.deepEqual(errors,[]);
 });

@@ -15,6 +15,10 @@ export function normalAt(x:number,z:number) {
 // alternates, so neither pavement offers a straight sprint through the market.
 export const marketRows = [-22,-14,-7.6,7.6,14,22].map(x=>({x, gap:Math.abs(x)===14?1:-1}));
 export const rowHalfWidth=.85;
+// Pass the dry edge of each spill before cutting back across the aisle.
+const openings=[...marketRows.map(r=>({...r,half:rowHalfWidth})),
+  ...[-1,1].flatMap(side=>[{x:side*11.55,gap:-1,half:0},{x:side*18.65,gap:1,half:0}])
+].sort((a,b)=>a.x-b.x);
 export const rowTip=2.25;
 export function restrictToStreet(p:{x:number;z:number}, previousX:number){
   p.x=Math.max(-SIDE_END,Math.min(SIDE_END,p.x));
@@ -55,15 +59,15 @@ export function route(x:number,z:number,tx:number,tz:number){
     px=u;pz=v;
   }
   if(onBranch(tx) && Math.abs(z)>EDGE) visit(Math.sign(tx)*3.7,Math.sign(z)*3.7);
-  if(onBranch(x)||onBranch(tx)) for(let i=0;i<marketRows.length;i++){
-    const row=marketRows[step>0?i:marketRows.length-1-i];
-    const start=row.x-step*rowHalfWidth;
-    const end=row.x+step*rowHalfWidth;
+  if(onBranch(x)||onBranch(tx)) for(let i=0;i<openings.length;i++){
+    const row=openings[step>0?i:openings.length-1-i];
+    const start=row.x-step*row.half;
+    const end=row.x+step*row.half;
     if((tx-start)*step<=0 || (end-x)*step<=0) continue;
     const lane=row.gap*3.15;
     if((start-x)*step>0 || ((start-x)*step===0 && z*row.gap<rowTip))
       visit(start,lane);
-    if((tx-end)*step>0) visit(end,lane);
+    if(row.half && (tx-end)*step>0) visit(end,lane);
   }
   if(onBranch(x) && Math.abs(tz)>EDGE) visit(Math.sign(x)*3.7,Math.sign(tz)*3.7);
   visit(tx,tz);
