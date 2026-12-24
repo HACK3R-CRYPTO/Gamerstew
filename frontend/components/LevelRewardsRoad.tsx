@@ -15,7 +15,8 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:300
 interface Tier {
   level: number;
   rewardG: number;
-  status: "claimed" | "claimable" | "needs_activity" | "locked";
+  txHash?: string;
+  status: "pending" | "claimed" | "claimable" | "needs_activity" | "locked";
   payoutStatus: string | null;
   levelsAway: number;
   gamesAway: number;
@@ -39,10 +40,10 @@ interface Props {
 function payout(status: string | null) {
   switch (status) {
     case "paid": return "Paid";
-    case "pending": return "Payout queued";
+    case "pending": return "Payment pending · No transfer confirmed";
     case "capped": return "Payout capped";
     case "failed": return "Payout failed. Contact support with your level and wallet address.";
-    default: return "Claim recorded";
+    default: return "Payment unconfirmed";
   }
 }
 
@@ -113,13 +114,18 @@ function WalletRoad({ address, compact, hasPass, onNavigate, onDaily, refreshKey
 
   const { road, treasuryAvailableG } = data;
   // The claim endpoint can succeed before the read endpoint reflects the payout.
-  const tiers = road.tiers.map(t => receipts.includes(t.level) && t.status !== "claimed"
-    ? { ...t, status: "claimed" as const, payoutStatus: "pending" } : t);
+  const tiers = road.tiers.map((t): Tier => {
+    if (t.status === "claimed" && t.payoutStatus === "paid" && /^0x[0-9a-f]{64}$/i.test(t.txHash ?? "")) return t;
+    if (t.status === "claimed" || t.status === "pending" || receipts.includes(t.level)) {
+      return { ...t, status: "pending", payoutStatus: t.payoutStatus === "paid" ? "unconfirmed" : t.payoutStatus ?? "pending" };
+    }
+    return t;
+  });
   const tier = tiers.find(t => t.level === selection)
     ?? tiers.find(t => t.status === "claimable")
     ?? tiers.find(t => t.status !== "claimed")
     ?? tiers[tiers.length - 1];
-  const claimed = tier.status === "claimed";
+  const requested = tier.status === "claimed" || tier.status === "pending";
   const ready = tier.status === "claimable";
   const lowPool = ready && treasuryAvailableG != null && treasuryAvailableG < tier.rewardG;
   const play = tier.gamesAway > 0 || tier.levelsAway > 0;
@@ -142,7 +148,7 @@ function WalletRoad({ address, compact, hasPass, onNavigate, onDaily, refreshKey
   }
 
   async function activate() {
-    if (busy || claimed || lowPool) return;
+    if (busy || requested || lowPool) return;
     playClick();
     if (!ready) {
       if (!play && onDaily) return onDaily();
@@ -228,7 +234,7 @@ function WalletRoad({ address, compact, hasPass, onNavigate, onDaily, refreshKey
                 const opened = t.status === "claimed";
                 const available = t.status === "claimable";
                 const chest = opened ? "opened" : available ? "ready" : "locked";
-                const state = opened ? payout(t.payoutStatus) : available ? "Ready to claim"
+                const state = opened || t.status === "pending" ? payout(t.payoutStatus) : available ? "Ready to claim"
                   : t.status === "needs_activity" ? "Level reached" : "Level locked";
                 return (
                   <button key={t.level} type="button" aria-pressed={tier.level === t.level}
@@ -238,7 +244,7 @@ function WalletRoad({ address, compact, hasPass, onNavigate, onDaily, refreshKey
                     onClick={() => choose(t.level)}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={`/rewards/chest-${chest}.png`} alt="" />
-                    <span>{opened && "✓ "}LV {t.level}</span>
+                    <span>{opened ? "✓ " : t.status === "pending" ? "◷ " : ""}LV {t.level}</span>
                   </button>
                 );
               })}
@@ -248,10 +254,12 @@ function WalletRoad({ address, compact, hasPass, onNavigate, onDaily, refreshKey
           <div className={styles.footer}>
             <div role="status" aria-atomic="true">
               <strong>Level {tier.level} · {tier.rewardG.toLocaleString("en-US")} G$</strong>
-              <span>{claimed ? payout(tier.payoutStatus) : lowPool ? "Pool refilling. Your reward is saved."
+              <span>{requested ? payout(tier.payoutStatus) : lowPool ? "Pool refilling. Your reward is saved."
                 : ready ? eligibility : goals}</span>
             </div>
-            {claimed || lowPool ? (!failed && tier.payoutStatus !== "paid" && refresh) : (
+            {tier.status === "claimed" ? (
+              <a href={`https://celoscan.io/tx/${tier.txHash}`} target="_blank" rel="noopener noreferrer">View transfer</a>
+            ) : requested || lowPool ? (!failed && refresh) : (
               <button type="button" className={styles.action} disabled={busy || (ready && checking)}
                 onClick={activate}>{action}</button>
             )}

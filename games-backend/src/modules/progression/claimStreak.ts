@@ -217,7 +217,8 @@ export function levelRewardTierFor(level: number): LevelRewardTier | null {
 
 export interface LevelRewardRoadTier extends LevelRewardTier {
   /** 'needs_activity' = player already passed the level, just needs G$ streak and/or fresh games played! */
-  status: 'claimed' | 'claimable' | 'needs_activity' | 'locked';
+  status: 'claimed' | 'pending' | 'claimable' | 'needs_activity' | 'locked';
+  txHash?: string;
   payoutStatus: string | null;
   levelsAway: number;
   streakDaysAway: number;
@@ -242,7 +243,7 @@ export interface LevelRewardRoad {
 
 export function buildLevelRewardRoad(
   playerLevel: number,
-  claimedRows: readonly { level_tier: number; reward_g: number; status: string }[],
+  claimedRows: readonly { level_tier: number; reward_g: number; status: string; tx_hash?: string | null }[],
   bestClaimStreak = 0,
   gamesPlayedSinceLaunch = 0,
 ): LevelRewardRoad {
@@ -257,8 +258,11 @@ export function buildLevelRewardRoad(
   const tiers: LevelRewardRoadTier[] = LEVEL_REWARD_TIERS.map((t) => {
     const got = byLevel.get(t.level);
     if (got) {
+      if (got.status !== 'paid' || !got.tx_hash || !/^0x[0-9a-f]{64}$/i.test(got.tx_hash) || Number(got.reward_g) !== t.rewardG) {
+        return { ...t, status: 'pending', payoutStatus: got.status === 'paid' ? 'unconfirmed' : got.status, levelsAway: 0, streakDaysAway: 0, gamesAway: 0 };
+      }
       claimedG += t.rewardG;
-      return { ...t, status: 'claimed', payoutStatus: got.status, levelsAway: 0, streakDaysAway: 0, gamesAway: 0 };
+      return { ...t, status: 'claimed', txHash: got.tx_hash, payoutStatus: got.status, levelsAway: 0, streakDaysAway: 0, gamesAway: 0 };
     }
     const levelsAway = Math.max(0, t.level - playerLevel);
     const streakDaysAway = Math.max(0, t.requiredStreak - streak);

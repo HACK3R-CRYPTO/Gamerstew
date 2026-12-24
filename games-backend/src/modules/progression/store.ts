@@ -192,7 +192,7 @@ export function supabaseProgression(db: SupabaseLike): ProgressionStore {
         .select('level_tier, reward_g, status, tx_hash, created_at')
         .eq('wallet_address', wallet)
         .order('level_tier', { ascending: true });
-      if (error || !Array.isArray(data)) return [];
+      if (error || !Array.isArray(data)) throw new Error('Cannot load reward history');
       return (data as LevelRewardRow[]).map((r) => ({
         level_tier: Number(r.level_tier),
         reward_g: Number(r.reward_g),
@@ -220,6 +220,7 @@ export function supabaseProgression(db: SupabaseLike): ProgressionStore {
     },
     async awardLevelReward(row) {
       const { error } = await db.from('level_reward_claims').insert(row);
+      if (error && error.code !== '23505') throw new Error('Cannot save reward request');
       return !error;
     },
     async bestScore(wallet, game) {

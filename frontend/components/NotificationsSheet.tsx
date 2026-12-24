@@ -45,9 +45,27 @@ function ago(sec: number): string {
 
 // one place that knows how to ask for this player's token
 function useInboxAuth() {
-  const { getAccessToken } = useAuth();
+  const { getAccessToken, provider, ready } = useAuth();
   const isMiniPay = useIsMiniPay();
-  return useCallback(async () => (isMiniPay ? null : await getAccessToken().catch(() => null)), [isMiniPay, getAccessToken]);
+  // Provider objects can change identity on every render. Keep the newest
+  // getter without treating every freshly rendered row as an auth change.
+  const latest = useRef(getAccessToken);
+  useEffect(() => { latest.current = getAccessToken; }, [getAccessToken]);
+  return useCallback(async () => {
+    if (isMiniPay || (!ready && !provider)) return null;
+    return latest.current();
+  }, [isMiniPay, ready, provider]);
+}
+
+// Server actions cannot be aborted by the component. Stop waiting for a
+// stalled token or action, and ignore its result after closing or retrying.
+async function withDeadline<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Inbox request timed out")), 8000);
+  });
+  try { return await Promise.race([work, timeout]); }
+  finally { clearTimeout(timer); }
 }
 
 // the bell's badge and the open sheet share one event, so deleting in the sheet updates the dot
@@ -69,15 +87,36 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
   const [note, setNote] = useState<string | null>(null);
   const loadingMore = useRef(false);
 
-  const load = useCallback(async () => {
-    if (!address) return;
+  const [retry, setRetry] = useState(0);
+  const session = useRef(0);
+  useEffect(() => {
+    if (!open || !address) return;
+    const current = ++session.current;
+    setConfirmClear(false);
+    setNote(null);
     setState("loading");
-    const page = await inboxList(await token(), address);
-    if (!page.ok || page.unavailable) { setState("unavailable"); return; }
-    setItems(page.items); setUnread(page.unread); setMore(page.more); setState("ready"); announceChange(page.unread);
-  }, [address, token]);
+    loadingMore.current = false;
+    const load = async () => {
+      try {
+        const page = await withDeadline(token().then(t => inboxList(t, address)));
+        if (session.current !== current) return;
+        if (!page.ok || page.unavailable || !Array.isArray(page.items)) {
+          setState("unavailable");
+          return;
+        }
+        setItems(page.items);
+        setUnread(page.unread);
+        setMore(page.more);
+        setState("ready");
+        announceChange(page.unread);
+      } catch {
+        if (session.current === current) setState("unavailable");
+      }
+    };
+    void load();
+    return () => { session.current = current + 1; };
+  }, [open, address, token, retry]);
 
-  useEffect(() => { if (open) { setConfirmClear(false); setNote(null); void load(); } }, [open, load]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -92,7 +131,9 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
   const attempt = async (apply: () => void, undo: () => void, send: (t: string | null) => Promise<boolean>) => {
     if (!address) return;
     apply(); setNote(null);
-    const ok = await send(await token());
+    const current = session.current;
+    const ok = await withDeadline(token()).then(send).catch(() => false);
+    if (session.current !== current) return;
     if (!ok) { undo(); setNote("That did not save. Check your connection and try again."); }
   };
   const setCount = (n: number) => { setUnread(n); announceChange(n); };
@@ -135,9 +176,19 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
   const loadMore = async () => {
     if (!address || loadingMore.current || !items.length) return;
     loadingMore.current = true;
-    const page = await inboxList(await token(), address, items[items.length - 1].sentAt);
-    loadingMore.current = false;
-    if (page.ok) { setItems((xs) => [...xs, ...page.items.filter((p) => !xs.some((x) => x.id === p.id))]); setMore(page.more); }
+    const current = session.current;
+    setNote(null);
+    try {
+      const page = await withDeadline(token().then(t => inboxList(t, address, items[items.length - 1].sentAt)));
+      if (current !== session.current) return;
+      if (!page.ok || page.unavailable || !Array.isArray(page.items)) throw new Error("Inbox unavailable");
+      setItems(xs => [...xs, ...page.items.filter(p => !xs.some(x => x.id === p.id))]);
+      setMore(page.more);
+    } catch {
+      if (current === session.current) setNote("Could not load older notifications. Try again.");
+    } finally {
+      if (current === session.current) loadingMore.current = false;
+    }
   };
 
   if (!open || typeof document === "undefined") return null;
@@ -180,9 +231,9 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
             )}
             {note && <div className="nb-note" role="alert">{note}</div>}
 
-            <div className="nb-list">
+            <div className="nb-list" aria-busy={state === "loading"}>
               {state === "loading" && [0, 1, 2, 3].map((i) => <div key={i} className="nb-skel" style={{ animationDelay: `${i * 90}ms` }} />)}
-              {state === "unavailable" && <div className="nb-empty"><b>Could not load your notifications</b><span>The game server did not answer.</span><button className="nb-cta" onClick={() => void load()}>Try again</button></div>}
+              {state === "unavailable" && <div className="nb-empty"><b>Could not load your notifications</b><span>The game server did not answer.</span><button className="nb-cta" onClick={() => { setState("loading"); setRetry(n => n + 1); }}>Try again</button></div>}
               {state === "ready" && shown.length === 0 && (
                 <div className="nb-empty"><b>{tab === "ours" ? "Nothing from GameArena yet" : "You're all caught up"}</b><span>{tab === "ours" ? "New games, events and news will show here." : "Rewards, rank changes and news will show here."}</span></div>
               )}
@@ -209,7 +260,7 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
         )}
       </aside>
       <style>{`
-        .nb-wrap { position: fixed; inset: 0; z-index: 90; display: flex; justify-content: flex-end; align-items: flex-end; background: rgba(34,16,79,0.42); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: nbFade .2s ease both; }
+        .nb-wrap { position: fixed; inset: 0; z-index: 9999; display: flex; justify-content: flex-end; align-items: flex-end; background: rgba(34,16,79,0.42); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: nbFade .2s ease both; }
         .nb { width: 100%; max-height: 88dvh; display: flex; flex-direction: column; background: #fbf8ff; color: #22104f; border-radius: 26px 26px 0 0; box-shadow: 0 -20px 50px -20px rgba(34,16,79,0.6); font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; animation: nbUp .28s cubic-bezier(.2,.9,.3,1.1) both; padding-bottom: env(safe-area-inset-bottom, 0px); }
         @media (min-width: 900px) { .nb-wrap { align-items: stretch; } .nb { width: 420px; max-height: none; height: 100dvh; border-radius: 0; animation-name: nbIn; } }
         @keyframes nbFade { from { opacity: 0; } } @keyframes nbUp { from { transform: translateY(40px); opacity: 0; } } @keyframes nbIn { from { transform: translateX(40px); opacity: 0; } }
@@ -232,8 +283,8 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
         .nb-acts button { padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(76,29,149,0.16); background: #fff; color: #6d28d9; font-weight: 800; }
         .nb-acts button:disabled { opacity: 0.4; cursor: default; } .nb-acts button.danger { background: #be123c; border-color: #be123c; color: #fff; }
         .nb-note { margin: 0 18px 8px; padding: 9px 12px; border-radius: 12px; background: #fff1f2; color: #be123c; font-size: 12.5px; font-weight: 700; }
-        .nb-list { flex: 1; overflow-y: auto; padding: 2px 12px 16px; display: flex; flex-direction: column; gap: 7px; }
-        .nb-row { display: flex; align-items: stretch; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px rgba(76,29,149,0.1); animation: nbRow .3s ease both; }
+        .nb-list { flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; overflow-y: auto; padding: 2px 12px 16px; display: flex; flex-direction: column; gap: 7px; }
+        .nb-row { flex-shrink: 0; display: flex; align-items: stretch; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px rgba(76,29,149,0.1); animation: nbRow .3s ease both; }
         .nb-row.unread { box-shadow: 0 0 0 1.5px rgba(109,40,217,0.45); background: linear-gradient(90deg, #f3ecff, #fff 40%); }
         @keyframes nbRow { from { opacity: 0; transform: translateY(8px); } }
         .nb-main { flex: 1; min-width: 0; display: flex; gap: 11px; padding: 12px 4px 12px 12px; border: none; background: none; text-align: left; }
@@ -252,7 +303,7 @@ export default function NotificationsSheet({ address: realAddress, open, onClose
         .nb-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 44px 24px; }
         .nb-empty b { font-size: 16px; } .nb-empty span { font-size: 13.5px; line-height: 1.45; color: rgba(34,16,79,0.62); }
         .nb-cta { margin-top: 10px; padding: 11px 24px; border-radius: 14px; border: none; background: #6d28d9; color: #fff !important; font-weight: 900; }
-        .nb-skel { height: 74px; border-radius: 18px; background: linear-gradient(90deg, #f1e9ff, #fff, #f1e9ff); background-size: 200% 100%; animation: nbShim 1.2s linear infinite; }
+        .nb-skel { flex-shrink: 0; height: 74px; border-radius: 18px; background: linear-gradient(90deg, #f1e9ff, #fff, #f1e9ff); background-size: 200% 100%; animation: nbShim 1.2s linear infinite; }
         @keyframes nbShim { to { background-position: -200% 0; } }
         @media (prefers-reduced-motion: reduce) { .nb-wrap, .nb, .nb-row, .nb-skel { animation: none; } }
       `}</style>
@@ -270,9 +321,14 @@ export function useUnreadNotificationsCount(address?: string): number {
     if (!address) { setCount(0); return; }
     let live = true;
     // the dot asks for the number only; the list is fetched when the bell is opened
-    const refresh = async () => { const n = await inboxUnread(await token(), address).catch(() => null); if (live && n != null) setCount(n); };
+    let revision = 0;
+    const refresh = async () => {
+      const request = ++revision;
+      const n = await withDeadline(token().then(t => inboxUnread(t, address))).catch(() => null);
+      if (live && request === revision && n != null) setCount(n);
+    };
     void refresh();
-    const onChanged = (e: Event) => setCount(Number((e as CustomEvent).detail) || 0);
+    const onChanged = (e: Event) => { revision++; setCount(Number((e as CustomEvent).detail) || 0); };
     window.addEventListener("focus", refresh);
     window.addEventListener(CHANGED, onChanged);
     return () => { live = false; window.removeEventListener("focus", refresh); window.removeEventListener(CHANGED, onChanged); };

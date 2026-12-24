@@ -404,10 +404,11 @@ export function createProgression(deps: ProgressionDeps) {
         ? store.qualifyingRunsSince(addr, sinceIso).catch(() => 0)
         : store.gamesPlayedSince(addr, sinceIso).then((r) => r.length).catch(() => 0);
     const [claimed, recentWins, availG] = await Promise.all([
-      store.levelRewardClaims ? store.levelRewardClaims(addr).catch(() => []) : Promise.resolve([]),
+      store.levelRewardClaims ? store.levelRewardClaims(addr).catch(() => null) : null,
       countQualifying(),
       availableTreasuryG(),
     ]);
+    if (!claimed) return { status: 503, body: { error: 'Reward history unavailable' } };
     return ok({
       address: addr,
       xp,
@@ -495,13 +496,17 @@ export function createProgression(deps: ProgressionDeps) {
       level_tier: tier.level,
       reward_g: tier.rewardG,
       status: 'pending',
-    });
+    }).catch(() => null);
+    if (inserted === null) return { status: 503, body: { error: 'Could not confirm your request. Refresh rewards before retrying.' } };
     if (!inserted) {
-      return { status: 409, body: { error: `LV ${tier.level} reward has already been claimed for this verified identity` } };
+      return { status: 409, body: { error: `LV ${tier.level} reward has already been requested for this verified identity` } };
     }
 
-    logger.log(`🏆 Level-unlock G$ reward LV ${tier.level} (+${tier.rewardG} G$) claimed by ${addr.slice(0, 8)}…`);
+    logger.log(`🏆 Level-unlock G$ reward LV ${tier.level} (+${tier.rewardG} G$) requested by ${addr.slice(0, 8)}…`);
     const claimed = store.levelRewardClaims ? await store.levelRewardClaims(addr).catch(() => []) : [];
+    if (!claimed.some(row => row.level_tier === tier.level)) {
+      claimed.push({ level_tier: tier.level, reward_g: tier.rewardG, status: 'pending', tx_hash: null, created_at: new Date().toISOString() });
+    }
     return ok({
       success: true,
       claimedTier: { level: tier.level, rewardG: tier.rewardG, title: tier.title, status: 'pending' },

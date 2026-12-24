@@ -291,3 +291,16 @@ test('Level-Unlock G$ Rewards: streak + fresh games played + live treasury walle
   };
   assert.strictEqual(await supabaseProgression(fakeDb).qualifyingRunsSince!(W1, '2026-12-23T00:00:00.000Z'), 2);
 });
+
+test('a request blocks repeat claims but only a paid receipt counts towards rewards', () => {
+  const row = { level_tier: 5, reward_g: 250, status: 'pending' };
+  for (const status of ['pending', 'capped', 'paid']) {
+    const road = buildLevelRewardRoad(50, [{ ...row, status }], 100, 100);
+    assert.equal(road.claimedG, 0);
+    assert.equal(road.tiers[0]?.status, 'pending');
+  }
+  const tx_hash = '0x' + 'a'.repeat(64);
+  const paid = buildLevelRewardRoad(50, [{ ...row, status: 'paid', tx_hash }]);
+  assert.equal(paid.claimedG, 250);
+  assert.equal(paid.tiers[0]?.txHash, tx_hash);
+});
