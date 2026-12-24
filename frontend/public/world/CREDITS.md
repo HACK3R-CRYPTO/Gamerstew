@@ -64,3 +64,4 @@
 - Socket insertion, transformer surge and shoe impact effects created with OpenAI Sound. Playback follows the device, switch and gait state.
 - The quiet market and road ambience in `audio/market.mp3` was created with OpenAI Sound and looped with a half-second crossfade. The painted shop signs and shutter murals share an original canvas texture.
 - Traffic impact, electrical arc and tyre kerb contact effects in `bump.mp3`, `arc.mp3` and `rubber.mp3` were created with OpenAI Sound.
+- Lagos taxi, keke, okada and danfo models use the repository Blender scripts in `tools/blender` at the repository root. The posed vehicle occupants, flight geometry, market tables and cart bodies are procedural. Porters reuse the existing pedestrian rigs and walk clip.

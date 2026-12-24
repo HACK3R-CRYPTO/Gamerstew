@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { marketRows, rowHalfWidth, rowTip } from "./district";
 import { mapCarts, mapTraffic, worldControls } from "./controls";
 import { DEVICES, STATION, live } from "./game";
 import { POWER_POINTS, pointState } from "./restore";
@@ -59,6 +60,8 @@ export default function Minimap({ mode }: { mode: "restore" | "charge" }) {
         c.fillRect(car.x-.46,car.z+car.dir*.78-.13,.92,.26);
       }
       if(mode==="restore"){
+        c.fillStyle="#302637";
+        for(const {x,gap} of marketRows) c.fillRect(x-rowHalfWidth,-gap*5.6,2*rowHalfWidth,gap*(5.6+rowTip));
         for (const cart of mapCarts) {
           if (!cart || (!cart.warning && !cart.moving)) continue;
           c.fillStyle="#ffbb46";

@@ -11,14 +11,20 @@ const api=new Function("module",buildSync({
 const {POWER_POINTS,EDGE,clearBoom,route,separateCabinets,restrictToStreet}=api;
 test("all breaker pairs route through walkable corridors with a consistent distance",()=>{
   for(const [x,z] of POWER_POINTS)for(const [tx,tz] of POWER_POINTS){
-    const w=route(x,z,tx,tz);
-    const last=route(w.x,w.z,tx,tz);
-    assert.deepEqual([last.x,last.z],[tx,tz]);
-    assert.ok(Math.abs(w.distance-Math.hypot(x-w.x,z-w.z)-last.distance)<1e-6);
-    for(const [a,b] of [[x,z],[tx,tz]]) for(let i=0;i<=100;i++){
-      const px=w.x+(a-w.x)*i/100,pz=w.z+(b-w.z)*i/100;
-      assert.ok(Math.min(Math.abs(px),Math.abs(pz))<=EDGE);
+    let px=x,pz=z,remaining=route(x,z,tx,tz).distance;
+    for(let k=0;k<14 && remaining>1e-6;k++){
+      const w=route(px,pz,tx,tz);
+      assert.ok(Math.abs(remaining-w.distance)<1e-6);
+      for(let i=0;i<=100;i++){
+        const u=px+(w.x-px)*i/100,v=pz+(w.z-pz)*i/100;
+        assert.ok(Math.min(Math.abs(u),Math.abs(v))<=EDGE);
+        for(const row of api.marketRows)
+          assert.ok(Math.abs(u-row.x)>=api.rowHalfWidth-1e-6 || v*row.gap>=api.rowTip);
+      }
+      remaining-=Math.hypot(w.x-px,w.z-pz);
+      px=w.x;pz=w.z;
     }
+    assert.deepEqual([px,pz],[tx,tz]);
   }
 });
 test("cabinet faces stop approaching feet but allow tangential movement and safe spawn",()=>{
@@ -45,5 +51,36 @@ test("desktop and mobile camera rays stop before corners and dead ends",()=>{
     assert.ok(clearBoom(5*i,20*j,i,0,10)<2.4);
     assert.equal(clearBoom(9*i,0,-.6*i,.6*j,18),18);
     assert.equal(clearBoom(0,0,.6*i,.6*j,18),12.25);
+  }
+});
+
+test("neither kerb nor any fixed line can bypass the market",()=>{
+  for(const side of [-1,1])for(let z=-5.6;z<=5.61;z+=.1){
+    const p={x:side*6,z};
+    for(let i=0;i<100;i++){
+      const old=p.x;
+      p.x+=side*.24;
+      restrictToStreet(p,old);
+    }
+    assert.ok(Math.abs(p.x)<22);
+  }
+});
+
+test("a single diagonal cannot slip through all three rows or collect both breakers",()=>{
+  for(const side of [-1,1])for(let start=-5.6;start<5.61;start+=.2){
+    for(let slope=-1;slope<=1;slope+=.025){
+      const p={x:side*6,z:start};
+      let inner=false,outer=false;
+      for(let n=0;n<200;n++){
+        const old=p.x;
+        p.x+=side*.1;
+        p.z+=slope*.1;
+        restrictToStreet(p,old);
+        separateCabinets(p,old,POWER_POINTS);
+        inner ||= Math.hypot(p.x-side*14,p.z-4.3)<2.3;
+        outer ||= Math.hypot(p.x-side*22,p.z+4.3)<2.3;
+      }
+      assert.ok(Math.abs(p.x)<22 && !(inner&&outer),JSON.stringify({start,slope,p,inner,outer}));
+    }
   }
 });

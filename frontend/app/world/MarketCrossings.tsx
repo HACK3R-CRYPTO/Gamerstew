@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import MarketCart from "./MarketCart";
-import { cartAt, cartYaw, touchesCart } from "./cartCrossing";
+import { type CrossingIndex, cartSpeed, cartAt, cartYaw, touchesCart } from "./cartCrossing";
 import { mapCarts, worldControls as wc } from "./controls";
 import { crossingClock, restoreRound, useRestoreStore } from "./restore";
 import { playCollision } from "./audio";
@@ -12,7 +12,7 @@ import { HIT_SECONDS } from "./impact";
 import { streetHeight } from "./stride";
 import { useShout } from "./shout";
 
-function Crossing({ index }: {index: 0 | 1}) {
+function Crossing({ index }: {index: CrossingIndex}) {
   const rig = useRef<Group>(null);
   const warning = useRef<Group>(null);
   const timer = useRef({round:-1, skip:false, rolling:false, alerted:false});
@@ -55,9 +55,9 @@ function Crossing({ index }: {index: 0 | 1}) {
     lane.position.z=cart.dir*((seconds*1.8)%1.8-.9);
     const p=wc.playerPos;
     if (!cart.warning && !cart.moving) t.alerted=false;
-    if (lane.visible && !t.alerted && Math.abs(p.x-cart.x)<6 && wc.stun<=0) {
+    if (lane.visible && !t.alerted && Math.abs(p.x-cart.x)<3.5 && wc.stun<=0) {
       t.alerted=true;
-      useShout.getState().shout("Make way! Market cart", "bad");
+      useShout.getState().shout("Market cart! Watch the arrows", "bad");
     }
     if (wc.stun>0 || wc.invuln>0 || wc.react || !touchesCart(cart,p.x,p.z)) return;
     // A glancing knock costs time only. Stay on this block, clear of the
@@ -72,7 +72,7 @@ function Crossing({ index }: {index: 0 | 1}) {
   });
   return <>
     <group ref={rig} visible={false} name={`Market crossing ${index}`}>
-      <MarketCart moving={moving}/>
+      <MarketCart moving={moving} speed={cartSpeed(index)} express={index>=2}/>
     </group>
     <group ref={warning} visible={false}>
       {[-3,-1,1,3].map(z=> <mesh key={z} rotation={[-Math.PI/2,0,Math.PI]} position={[0,.035,z]}>
@@ -84,5 +84,5 @@ function Crossing({ index }: {index: 0 | 1}) {
 }
 
 export default function MarketCrossings(){
-  return <><Crossing index={0}/><Crossing index={1}/></>;
+  return <><Crossing index={0}/><Crossing index={1}/><Crossing index={2}/><Crossing index={3}/></>;
 }

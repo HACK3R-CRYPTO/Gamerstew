@@ -7,7 +7,8 @@ OUT = sys.argv[sys.argv.index("--") + 1]
 reset(); base_materials(); random.seed(5)
 mat("paint", "#e11d48", 0.4, 0.1); mat("helmet", "#facc15", 0.4)
 R = 0.3
-body = box("body", (0.16, 0.72, 0.2), (0, 0.02, 0.5), "trim", bevel=0.04)                 # engine block
+body = empty("body")  # children use vehicle-space coordinates
+box("base", (0.16, 0.72, 0.2), (0, 0.02, 0.5), "trim", body, bevel=0.04)                 # engine block
 box("tank", (0.3, 0.52, 0.24), (0, -0.2, 0.86), "paint", body, bevel=0.08)
 box("tankStripe", (0.31, 0.3, 0.05), (0, -0.2, 0.86), "stripe", body)
 box("seat", (0.3, 0.86, 0.11), (0, 0.42, 0.86), "seat", body, bevel=0.04)
@@ -31,6 +32,22 @@ box("bars", (0.62, 0.035, 0.035), (0, -0.5, 1.06), "chrome", body)
 box("frontMud", (0.14, 0.44, 0.05), (0, -0.82, 0.62), "paint", body, bevel=0.02)
 cyl("headlamp", 0.1, 0.1, (0, -0.72, 0.98), "lamp", body, rot=(math.pi / 2, 0, 0), seg=12)
 box("cowl", (0.24, 0.08, 0.2), (0, -0.67, 0.98), "paint", body, bevel=0.03)
+# Engine, cooling fins, kick-start cover and rear suspension.
+for i in range(5):
+    box("cylinderFin",(.26,.20,.022),(0,-.21,.5+i*.044),"chrome",body)
+for s in (-1,1):
+    cyl("crankcase",.111,.087,(s*.10,-.04,.51),"rim",body,seg=12)
+    cyl("cover",.066,.092,(s*.10,-.04,.51),"trim",body,seg=10)
+    box("mirrorGlass",(.089,.012,.057),(s*.26,-.487,1.28),"chrome",body)
+    box("indicator",(.085,.05,.045),(s*.16,1.11,.72),"amber",body)
+    box("pillionPeg",(.15,.055,.04),(s*.18,.4,.39),"chrome",body)
+    for i in range(5):
+        cyl("spring",.033,.022,(s*.12,.69+.014*i,.625-.035*i),"paint",body,rot=(-.38,0,0),seg=7)
+    box("rackRail",(.027,.33,.05),(s*.135,.98,.88),"trim",body)
+for i in range(3):
+    box("rackSlat",(.26,.025,.017),(0,.92+.08*i,.863),"trim",body)
+cyl("exhaustTip",.039,.045,(.17,.93,.38),"stripe",body,rot=(math.pi/2,0,0),seg=8)
+cyl("headlampRim",.112,.02,(0,-.756,.98),"chrome",body,rot=(math.pi/2,0,0),seg=16)
 ws = [wheel("wheel_0", 0, -0.82, R, 0.1, seg=16, spokes=6), wheel("wheel_1", 0, 0.78, R, 0.12, seg=16, spokes=6)]
 SEAT = 0.9
 people = [person("driver", 0, 0.1, SEAT, pose="ride", lean=-0.3, helmet="helmet"), person("pax_0", 0, 0.66, SEAT, pose="sit", lean=-0.06)]

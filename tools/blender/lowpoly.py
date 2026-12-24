@@ -1,5 +1,5 @@
 # Shared helpers for the scripted low-poly vehicles. Blender axes: X across, Y along (front = -Y), Z up. Metres.
-import bpy, bmesh, math, random
+import bpy, bmesh, math, random, sys
 from mathutils import Vector
 
 def reset():
@@ -108,6 +108,7 @@ def finish(out, roots, shots, target_z=0.8):
             for p in o.data.polygons: p.use_smooth = False
     print("TRIS", sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == "MESH"), sorted(o.name for o in bpy.data.objects))
     bpy.ops.export_scene.gltf(filepath=out + ".glb", export_format="GLB", export_apply=True, export_yup=True, export_materials="EXPORT", export_normals=True, export_texcoords=False)
+    if "--export-only" in sys.argv: return
     sc = bpy.context.scene
     engines = [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
     sc.render.engine = "BLENDER_EEVEE" if "BLENDER_EEVEE" in engines else "BLENDER_EEVEE_NEXT"

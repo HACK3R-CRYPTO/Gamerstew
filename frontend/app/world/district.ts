@@ -11,9 +11,20 @@ export function normalAt(x:number,z:number) {
   return onBranch(x) ? { nx:0, nz:-Math.sign(z) } : { nx:-Math.sign(x), nz:0 };
 }
 
+// Each stall extends from the closed side past the centreline. The gap
+// alternates, so neither pavement offers a straight sprint through the market.
+export const marketRows = [-22,-14,-7.6,7.6,14,22].map(x=>({x, gap:Math.abs(x)===14?1:-1}));
+export const rowHalfWidth=.85;
+export const rowTip=2.25;
 export function restrictToStreet(p:{x:number;z:number}, previousX:number){
   p.x=Math.max(-SIDE_END,Math.min(SIDE_END,p.x));
   p.z=Math.max(-NORTH_END,Math.min(SOUTH_END,p.z));
+  if(onBranch(p.x)) for(const {x,gap} of marketRows){
+    if(Math.abs(p.x-x)>=rowHalfWidth-1e-6 || p.z*gap>=rowTip) continue;
+    if(Math.abs(previousX-x)>=rowHalfWidth-1e-6)
+      p.x=x+Math.sign(previousX-x)*rowHalfWidth;
+    else p.z=gap*rowTip;
+  }
   if(Math.abs(p.x)<=EDGE || Math.abs(p.z)<=EDGE) return;
   if(onBranch(previousX)) p.z=Math.sign(p.z)*EDGE;
   else p.x=Math.sign(p.x)*EDGE;
@@ -31,16 +42,32 @@ export function separateCabinets(p:{x:number;z:number},previousX:number,points:r
   }
 }
 
-// Route around the inner corner of the block when a straight line would
-// cross a building. The same waypoint drives the map and the 3D arrow.
+// Walk the ordered openings from the player to the target. The minimap
+// and warning budget include the bends, while the arrow shows the next one.
 export function route(x:number,z:number,tx:number,tz:number){
-  const x0=Math.abs(x),z0=Math.abs(z),x1=Math.abs(tx),z1=Math.abs(tz);
-  const direct=Math.hypot(tx-x,tz-z);
-  if ((x0<=EDGE && x1<=EDGE)||(z0<=EDGE && z1<=EDGE))
-    return {x:tx,z:tz,distance:direct};
-  const cx=Math.sign(x0>EDGE?x:tx)*3.7;
-  const cz=Math.sign(z0>EDGE?z:tz)*3.7;
-  return {x:cx,z:cz,distance:Math.hypot(cx-x,cz-z)+Math.hypot(tx-cx,tz-cz)};
+  const step=tx>x?1:-1;
+  let px=x,pz=z,distance=0;
+  let nextX=tx,nextZ=tz;
+  function visit(u:number,v:number){
+    const d=Math.hypot(u-px,v-pz);
+    if(distance===0){ nextX=u;nextZ=v; }
+    distance+=d;
+    px=u;pz=v;
+  }
+  if(onBranch(tx) && Math.abs(z)>EDGE) visit(Math.sign(tx)*3.7,Math.sign(z)*3.7);
+  if(onBranch(x)||onBranch(tx)) for(let i=0;i<marketRows.length;i++){
+    const row=marketRows[step>0?i:marketRows.length-1-i];
+    const start=row.x-step*rowHalfWidth;
+    const end=row.x+step*rowHalfWidth;
+    if((tx-start)*step<=0 || (end-x)*step<=0) continue;
+    const lane=row.gap*3.15;
+    if((start-x)*step>0 || ((start-x)*step===0 && z*row.gap<rowTip))
+      visit(start,lane);
+    if((tx-end)*step>0) visit(end,lane);
+  }
+  if(onBranch(x) && Math.abs(tz)>EDGE) visit(Math.sign(x)*3.7,Math.sign(tz)*3.7);
+  visit(tx,tz);
+  return {x:nextX,z:nextZ,distance};
 }
 
 // Limit a camera boom before the first block corner, including diagonal views.

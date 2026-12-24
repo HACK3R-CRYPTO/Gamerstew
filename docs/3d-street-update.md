@@ -38,10 +38,16 @@ Six transformers sit on the main road. Two more face each side street. The point
 
 A traffic impact sends the player sliding, then kneeling before control returns. The road timer counts stationary time so diagonal crossings no longer cost a life just for taking longer. Moving players remain vulnerable to cars.
 
-The round tests cover 50 random seeds at each of 30 and 60 updates per second. They use assisted timing without traffic and check cabinet boundaries. Test real traffic, hand timing, sustained frame rate and audio on physical phones before making device performance claims.
+The round tests cover 50 random seeds at each of 30 and 60 updates per second. They use assisted timing and look ahead to wait for porters. Road vehicles are tested separately. Test real traffic, hand timing, sustained frame rate and audio on physical phones before making device performance claims.
 
 ## Side street crossings
 
-Each side street has a produce cart between its two transformers. The porters take turns crossing, six seconds apart. Amber road arrows and a matching path on the map give 1.8 seconds of warning. Players can wait, slip behind the porter or take the other branch. A collision costs recovery time and leaves hearts intact. The cart stays clear of switch interaction zones.
+Three rows of market tables alternate across each side street. The minimap marks the blocked sections. The arrow leads around each end. The tables mount independently of the porters so a delayed model download never hides a solid barrier.
 
-The crossing clock pauses with the round. Devices that finish loading during a crossing skip it until the next safe cycle. The cart and porter load together. A failed optional model disables the crossings without taking down the scene.
+Two carts cross each market. The entrance cart gives 1.55 seconds of warning and travels at 3.15 m/s. The outer cart gives 1.8 seconds and travels at 2.6 m/s. After each cart's first two legs the interval between departures drops from twelve to nine seconds. The arrows and map show the crossing direction. A hit costs recovery time and leaves hearts intact.
+
+The crossing clock pauses with the round. Late-loading devices skip active crossings until the next safe cycle. A failed porter asset disables moving carts.
+
+## Street traffic and sky
+
+The four moving vehicle types use Blender-built shells and rotating wheels. The seated figures use cached static poses. Motorcycle lean and steering respond to turns. A twinjet and a flock of seven birds use two draws. Tilt the camera upward along the street for a clearer view. The parked private cars still use the car kit.

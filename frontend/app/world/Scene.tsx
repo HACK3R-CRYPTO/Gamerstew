@@ -39,6 +39,7 @@ class MarketBoundary extends Component {
     return this.state.unavailable ? null : <Suspense fallback={null}><MarketCrossings /></Suspense>;
   }
 }
+import MarketStalls from "./MarketStalls";
 import Traffic from "./Traffic";
 import Pickups from "./Pickups";
 import Billboard from "./Billboard";
@@ -202,6 +203,7 @@ const Scene = memo(function Scene({
       {mode === "restore" && (
         <>
           <RestoreDirector />
+          <MarketStalls/>
           <MarketBoundary/>
           <PowerPoints />
           <Traffic />
@@ -280,7 +282,7 @@ const Scene = memo(function Scene({
           minDistance={isMobile ? 4 : 5}
           maxDistance={isMobile ? 14 : 18}
           minPolarAngle={0.35}
-          maxPolarAngle={1.35}
+          maxPolarAngle={1.53}
           target={[0, 1.1, 0]}
         />
       )}

@@ -9,11 +9,13 @@ import { paintedParts } from "./StreetLamps";
 
 const MODEL = "/world/models/peds/ch06.glb";
 const WALK = "/world/models/anim/walk.glb";
-const SPEED = 2.6;
+const EXPRESS_MODEL = "/world/models/peds/ch20.glb";
+type CartProps = {moving:boolean; speed:number; express:boolean};
 const RADIUS = .35;
-const iron = "#234044", paint = "#008572", gold = "#ffc552", wood = "#b46933";
+const iron = "#234044", gold = "#ffc552", wood = "#b46933";
 
-function barrow() {
+function barrow(express:boolean) {
+  const paint=express?"#b64221":"#008572";
   const { add, box, finish } = paintedParts();
   box(0,.59,0,1.03,.09,1.48,wood);
   for (const side of [-1,1]) {
@@ -33,7 +35,7 @@ function barrow() {
   box(0,.82,0,.91,.36,1.38,"#693e22");
   // Shallow pyramids of citrus and tomatoes, topped with stems.
   for (const side of [-1,1]) {
-    const colors = side===1 ? ["#dc3422","#ed4825","#b92212"] : ["#ffa51a","#eb7a10","#ed9917"];
+    const colors = express ? ["#96b632","#487b23","#cdce38"] : side===1 ? ["#dc3422","#ed4825","#b92212"] : ["#ffa51a","#eb7a10","#ed9917"];
     for(let layer=0;layer<3;layer++){
       for(let i=0;i<5-layer;i++) for(let j=0;j<4-layer;j++){
         const x=(i-2+.5*layer)*.18, z=side*.35+(j-1.5+.5*layer)*.167;
@@ -59,8 +61,8 @@ function wheels() {
   return finish();
 }
 
-function Porter({moving}:{moving:boolean}) {
-  const {scene}=useGLTF(MODEL);
+function Porter({moving,speed,express}:CartProps) {
+  const {scene}=useGLTF(express?EXPRESS_MODEL:MODEL);
   const {animations}=useGLTF(WALK);
   const rig=useMemo(()=>{
     const body=clone(scene);
@@ -107,29 +109,30 @@ function Porter({moving}:{moving:boolean}) {
   },[rig]);
   useFrame((_,dt)=>{
     if(!moving) return;
-    rig.mixer.update(dt*SPEED/1.68);
+    rig.mixer.update(Math.min(.1,dt)*speed/1.68);
     rig.grip();
   });
   return <primitive object={rig.body} position={[0,0,-1.35]} />;
 }
 
-export default function MarketCart({moving}:{moving:boolean}) {
+export default function MarketCart({moving,speed,express}:CartProps) {
   const axle=useRef<THREE.Mesh>(null);
-  const load=useMemo(()=>barrow(),[]);
+  const load=useMemo(()=>barrow(express),[express]);
   const rolling=useMemo(()=>wheels(),[]);
   useFrame((_,dt)=>{
-    if(moving && axle.current) axle.current.rotation.x+=dt*SPEED/RADIUS;
+    if(moving && axle.current) axle.current.rotation.x+=Math.min(.1,dt)*speed/RADIUS;
   });
   return (
     <group>
       <mesh geometry={load} castShadow><meshStandardMaterial vertexColors /></mesh>
       <mesh ref={axle} geometry={rolling} position={[0,RADIUS,0]} castShadow><meshStandardMaterial vertexColors /></mesh>
-      <Porter moving={moving} />
+      <Porter moving={moving} speed={speed} express={express} />
     </group>
   );
 }
 
 if(typeof window!=="undefined"){
   useGLTF.preload(MODEL);
+  useGLTF.preload(EXPRESS_MODEL);
   useGLTF.preload(WALK);
 }

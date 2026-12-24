@@ -10,7 +10,7 @@ const { cartAt, cartYaw, touchesCart, POWER_POINTS } = new Function("module", bu
   bundle: true, format: "cjs", write: false,
 }).outputFiles[0].text + ";return module.exports;")({});
 
-test("each crossing warns for 1.8 s, traverses at 2.6 m/s, rests and reverses", () => {
+test("outer crossing warns for 1.8 s, traverses at 2.6 m/s, rests and reverses", () => {
   for (const i of [0, 1]) {
     const start = i * 6;
     const dir = i ? -1 : 1;
@@ -41,11 +41,11 @@ test("a paused clock holds both cart and porter, with directional collision boun
   }
 });
 
-test("branches alternate with safe crossing windows and clear every breaker approach", () => {
+test("all four porters clear every breaker and leave a safe rest window", () => {
   assert.ok(!cartAt(0, 1).moving && !cartAt(0, 1).warning);
   for (let f = 0; f < 48 * 60; f++) {
-    const carts = [cartAt(f / 60, 0), cartAt(f / 60, 1)];
-    assert.ok(!carts.every(c => c.moving));
+    const carts = [0,1,2,3].map(i=>cartAt(f/60,i));
+    if(f<24*60) assert.ok(!carts[0].moving || !carts[1].moving);
     for (const c of carts) {
       assert.ok(Math.abs(c.z - 1.35 * c.dir) + .35 < 8.1);
       assert.equal(touchesCart(c, c.x, c.z), c.moving);
@@ -63,5 +63,24 @@ test("the porter turns around smoothly only after stopping",()=>{
     assert.equal(yaw(6.4),yaw(0));
     assert.ok(yaw(7.2)>yaw(6.4) && yaw(7.2)<yaw(8));
     assert.ok(Math.abs(Math.cos(yaw(8))-Math.cos(yaw(12)))<1e-6);
+  }
+});
+
+test("entrance carts cross faster, then rest periods shorten without teleporting",()=>{
+  for(let i=0;i<4;i++){
+    let starts=0,rest=0,previous=cartAt(0,i);
+    for(let frame=1;frame<=60*76;frame++){
+      const c=cartAt(frame/60,i);
+      assert.ok(Math.abs(c.z-previous.z)<.054);
+      if(c.moving && !previous.moving){
+        assert.ok(previous.warning);
+        if(starts>0) assert.ok(rest>=4*60);
+        starts++;
+        rest=0;
+      }
+      if(!c.moving)rest++;
+      previous=c;
+    }
+    assert.ok(starts>=7);
   }
 });

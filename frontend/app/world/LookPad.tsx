@@ -7,7 +7,7 @@
 //   • Owns its own `pointerId` via setPointerCapture (100% isolated from
 //     Joystick.tsx on the left 50% of the screen).
 //   • Velocity-accelerated Roblox/PUBG look curve: slow drag = precise aim,
-//     fast flick = crisp 180° turn; pitch clamped [0.16, 1.12] rad so the
+//     fast flick = crisp 180° turn; pitch clamped [0.04, 1.12] rad so the
 //     camera never clips underground or flips over the character's head.
 //   • Preserves quick-tap action (Restore flip) when the finger stays within
 //     the tap deadzone, and supports double-tap to recenter (bypassed while
@@ -20,7 +20,7 @@ import { worldControls } from "./controls";
 import { useAppStore } from "./appStore";
 import { useRestoreStore } from "./restore";
 
-const MIN_PITCH = 0.16; // ~9° above ground — never clips the street
+const MIN_PITCH = 0.04; // ~2° above ground — never clips the street
 const MAX_PITCH = 1.12; // ~64° overhead — never gimbal-flips
 const YAW_SENS = 0.0058;
 const PITCH_SENS = 0.0044;

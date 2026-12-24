@@ -7,6 +7,7 @@
 // the ground fades straight into the dome).
 
 import { cloudMap } from "./surfaces";
+import Flight from "./Flight";
 import { forwardRef, useImperativeHandle, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -135,6 +136,7 @@ const Sky = forwardRef<SkyHandle>(function Sky(_, ref) {
 
   return (
     <group>
+      <Flight night={stars} />
       <mesh ref={dome} renderOrder={900} frustumCulled={false}>
         <sphereGeometry args={[DOME_R, 24, 14]} />
         <shaderMaterial
