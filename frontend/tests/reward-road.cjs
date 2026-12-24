@@ -71,9 +71,11 @@ async function run() {
     await page.keyboard.press("Enter");
     fail=true;
     await button("Claim reward").click();
-    await page.getByText("Payout queued").waitFor();
+    await page.getByText("Payment pending · No transfer confirmed").waitFor();
     await page.getByRole("alert").waitFor();
     assert.equal(await button("Claim reward").count(),0);
+    assert.equal(await steps.first().getAttribute("data-state"),"pending");
+    assert(!(await steps.first().innerText()).includes("✓"));
     assert.equal(await page.evaluate(()=>claims),1);
     const change = wallet=>page.evaluate(w=>{window.wallet=w;show()},wallet);
     await change("B");
@@ -89,7 +91,7 @@ async function run() {
     await page.evaluate(()=>{window.unverified=false;window.mini=true});
     await change("D");
     await button("Claim reward").click();
-    await page.getByText("Payout queued").waitFor();
+    await page.getByText("Payment pending · No transfer confirmed").waitFor();
     assert(await page.evaluate(()=>window.signed));
     tiers.forEach(t=>Object.assign(t,{status:"needs_activity",requiredStreak:7,streakDaysAway:5}));
     await change("E");
@@ -99,7 +101,7 @@ async function run() {
     await button("Daily G$").click();
     assert(await page.evaluate(()=>window.localDaily));
     tiers.forEach((t,i)=>Object.assign(t,{status:i===0?"claimed":i===1?"claimable":i===2?"needs_activity":"locked",
-      payoutStatus:i===0?"paid":null, levelsAway:i>=3?t.level-12:0, gamesAway:i>=2?3:0}));
+      txHash:i===0?"0x"+"a".repeat(64):null,payoutStatus:i===0?"paid":null, levelsAway:i>=3?t.level-12:0, gamesAway:i>=2?3:0}));
     await page.evaluate(()=>{window.wallet="F";show({compact:true,hasPass:false})});
     await button("Finish setup").click();
     assert.equal(await page.evaluate(()=>nav),"/home?ob=1");
@@ -120,6 +122,7 @@ async function run() {
     assert.equal(await page.evaluate(()=>nav),"/dashboard");
     await steps.first().click();
     await page.getByText("Paid",{exact:true}).waitFor();
+    assert.equal(await page.getByText("View transfer").getAttribute("href"),"https://celoscan.io/tx/0x"+"a".repeat(64));
     tiers.forEach((t,i)=>Object.assign(t,{status:i<2?"needs_activity":"locked",levelsAway:Math.max(0,t.level-12),
       gamesAway:3,streakDaysAway:0,payoutStatus:null}));
     await change("G");

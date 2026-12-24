@@ -56,8 +56,13 @@ function* (core) {
       }
     : undefined;
 
+  const automatic = process.env.LEVEL_AUTO_PAY === 'true';
+  if (automatic) {
+    if (!core.supabaseAdmin) throw new Error('Level payments require a service-role database connection');
+    require('../scripts/level-treasury.cjs').start(core.supabaseAdmin, rewardWallet, process.env.REWARD_TREASURY_KEY || process.env.ARENA_POOL_KEY);
+  }
   progression = core.platform.createProgression({
-    store: core.platform.supabaseProgression(core.supabase),
+    store: core.platform.supabaseProgression(core.supabase, core.lockedDb, automatic),
     badges: (wallet) => core.getBadges(wallet),
     // total games on-chain; null when the contract is not loaded or the call fails
     gamesPlayed: async (wallet) => (core.passContract ? Number(await core.passContract.gamesPlayed(wallet)) : null),

@@ -410,7 +410,7 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
             Unread count drives the small accent dot in the top-right
             corner — capped at 9+ so the badge never gets wide enough to
             push the button. */}
-        <button onClick={() => { playClick(); setNotifOpen(true); }} aria-label="Notifications" title="Notifications" style={{
+        <button type="button" aria-haspopup="dialog" aria-expanded={notifOpen} onClick={() => { setNotifOpen(true); playClick(); }} aria-label="Notifications" title="Notifications" style={{
           position: "relative", width: isDesktop ? 38 : 44, height: isDesktop ? 38 : 44, borderRadius: isDesktop ? 12 : 14, flexShrink: 0,
           background: T.chip, border: `1px solid ${T.hairline}`,
           display: "flex", alignItems: "center", justifyContent: "center",
@@ -536,7 +536,7 @@ export default function AppHeader({ tone = "light" }: { tone?: "light" | "dark" 
       {/* Notifications · mounted at header root so the sheet overlays
           the whole viewport regardless of which page the header is
           rendered inside. */}
-      <NotificationsSheet address={address} open={notifOpen} onClose={() => setNotifOpen(false)} />
+      <NotificationsSheet key={address ?? "guest"} address={address} open={notifOpen} onClose={() => setNotifOpen(false)} />
 
       {/* Account hub · opens from the dual-token chip. Includes the player
           identity strip + wallet (G$ tappable for Send/Receive, CELO for

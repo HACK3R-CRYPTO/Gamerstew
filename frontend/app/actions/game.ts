@@ -49,8 +49,9 @@ async function verifyMiniPaySig(
 // Every call to the games-backend goes through this helper so the secret
 // header is applied consistently. Never invoke `fetch(BACKEND_URL/...)` without
 // using this helper — otherwise you forget the header and get 401s.
-async function internalFetch(path: string, body: unknown) {
+async function internalFetch(path: string, body: unknown, signal?: AbortSignal) {
   const res = await fetch(`${BACKEND_URL}${path}`, {
+    signal,
     method: 'POST',
     headers: {
       'Content-Type':     'application/json',
@@ -493,11 +494,22 @@ export type InboxKind = 'announcement' | 'whats_new' | 'reward' | 'rank' | 'remi
 export interface InboxItem { id: string; kind: InboxKind; category: string; title: string; body: string | null; url: string | null; sentAt: number; fromGameArena: boolean; read: boolean }
 export interface InboxPage { ok: boolean; items: InboxItem[]; unread: number; more: boolean; unavailable?: boolean }
 
+// One budget covers verification and the backend request so a stalled
+// badge refresh cannot indefinitely block the next queued server action.
+async function inboxSignal(token: string | null, address: string): Promise<AbortSignal> {
+  const signal = AbortSignal.timeout(6000);
+  const expired = new Promise<false>(resolve => {
+    signal.addEventListener('abort', () => resolve(false), { once: true });
+  });
+  if (!await Promise.race([allowed(token, address), expired])) throw new Error('Inbox unavailable');
+  return signal;
+}
+
 export async function inboxList(accessToken: string | null, address: string, before?: number): Promise<InboxPage> {
   const none: InboxPage = { ok: false, items: [], unread: 0, more: false, unavailable: true };
-  if (!await allowed(accessToken, address)) return none;
   try {
-    const res = await fetch(`${BACKEND_URL}/api/inbox/${address.toLowerCase()}?limit=30${before ? `&before=${Math.floor(before)}` : ''}`, { headers: { 'x-internal-secret': INTERNAL_SECRET! }, cache: 'no-store' });
+    const signal = await inboxSignal(accessToken, address);
+    const res = await fetch(`${BACKEND_URL}/api/inbox/${address.toLowerCase()}?limit=30${before ? `&before=${Math.floor(before)}` : ''}`, { headers: { 'x-internal-secret': INTERNAL_SECRET! }, cache: 'no-store', signal });
     if (!res.ok) return none;
     const d = await res.json();
     return { ok: true, items: d.items ?? [], unread: Number(d.unread ?? 0), more: !!d.more, unavailable: !!d.unavailable };
@@ -508,9 +520,9 @@ export async function inboxList(accessToken: string | null, address: string, bef
 
 /** Only the number for the bell's dot: a few bytes, where the full list is a page of rows. */
 export async function inboxUnread(accessToken: string | null, address: string): Promise<number | null> {
-  if (!await allowed(accessToken, address)) return null;
   try {
-    const res = await fetch(`${BACKEND_URL}/api/inbox/${address.toLowerCase()}/unread`, { headers: { 'x-internal-secret': INTERNAL_SECRET! }, cache: 'no-store' });
+    const signal = await inboxSignal(accessToken, address);
+    const res = await fetch(`${BACKEND_URL}/api/inbox/${address.toLowerCase()}/unread`, { headers: { 'x-internal-secret': INTERNAL_SECRET! }, cache: 'no-store', signal });
     if (!res.ok) return null;
     const d = await res.json();
     return d.unavailable ? null : Number(d.unread ?? 0);
@@ -520,9 +532,9 @@ export async function inboxUnread(accessToken: string | null, address: string): 
 }
 
 async function inboxWrite(accessToken: string | null, address: string, what: 'read' | 'delete', target: { ids: string[] } | { all: true }): Promise<boolean> {
-  if (!await allowed(accessToken, address)) return false;
   try {
-    const { ok } = await internalFetch(`/api/inbox/${address.toLowerCase()}/${what}`, 'all' in target ? { all: true } : { ids: target.ids.map(Number) });
+    const signal = await inboxSignal(accessToken, address);
+    const { ok } = await internalFetch(`/api/inbox/${address.toLowerCase()}/${what}`, 'all' in target ? { all: true } : { ids: target.ids.map(Number) }, signal);
     return ok;
   } catch {
     return false;
