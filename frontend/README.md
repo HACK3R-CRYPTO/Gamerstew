@@ -166,3 +166,9 @@ Addresses and ABIs are in `lib/contracts.ts` (and `lib/abis/`). Celo mainnet:
 ## Note on Next.js
 
 This app targets Next.js 16, which has breaking changes from earlier versions. Check `node_modules/next/dist/docs/` and heed deprecation notices before writing new code (see `AGENTS.md`).
+
+## 3D games
+
+Run `npm run dev` and open `/world` or `/bowling`. For a production preview, run `npm run build` followed by `npm run start`. These routes ship with the Next.js app. Online services require the usual backend configuration.
+
+See the [street design and testing notes](../docs/3d-street-update.md) and [regression checks](tests/README.md).

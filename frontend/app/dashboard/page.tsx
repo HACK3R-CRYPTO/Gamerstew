@@ -1,8 +1,8 @@
 "use client";
 
 import EnergyLine from "@/components/EnergyLine";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import Link from "next/link";
 import HomeGames from "@/components/home/HomeGames";
@@ -28,7 +28,6 @@ import AppBottomNav from "@/components/AppBottomNav";
 import CupCountdown from "@/components/CupCountdown";
 import { cupIsStaleNow } from "@/lib/cup";
 import DailyRewardsModal, { type DailyModalTab } from "@/components/DailyRewardsModal";
-import { playClick } from "@/hooks/useAppAudio";
 
 // ─── tokens (kept in sync with /home + Onboarding) ───────────────────────
 const T = {
@@ -283,6 +282,19 @@ async function fetchGlobalStat() {
 }
 
 // ─── page ───────────────────────────────────────────────────────────────
+function DailyClaimLink({ onOpen }: { onOpen: () => void }) {
+  const params = useSearchParams();
+  useEffect(() => {
+    if (params.get("claim") !== "1") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("claim") !== "1") return;
+    onOpen();
+    url.searchParams.delete("claim");
+    window.history.replaceState(null, "", url.href);
+  }, [params, onOpen]);
+  return null;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { authenticated } = useAuth();
@@ -474,9 +486,17 @@ export default function DashboardPage() {
   const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
   const [rewardsModalTab, setRewardsModalTab] = useState<DailyModalTab>("claim");
 
+  // Manual opens take priority over delayed mission prompts.
+  const openedManually = useRef(false);
+  const openDailyClaim = useCallback(() => {
+    openedManually.current = true;
+    setRewardsModalTab("claim");
+    setRewardsModalOpen(true);
+  }, []);
+
   // Auto-prompt modal when entering game if player has G$ or missions to claim
   useEffect(() => {
-    if (!walletReady || !isVerificationResolved) return;
+    if (openedManually.current || !walletReady || !isVerificationResolved) return;
     const todayStr = new Date().toISOString().slice(0, 10);
     const key = `ga_rewards_prompted_${address?.toLowerCase()}_${todayStr}`;
     try {
@@ -487,6 +507,8 @@ export default function DashboardPage() {
 
     const hasGToClaim = isVerified && entitlement !== null && entitlement !== undefined && entitlement > 0n;
 
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const checkAndPrompt = async () => {
       let hasMissionToClaim = false;
       if (address) {
@@ -502,20 +524,23 @@ export default function DashboardPage() {
         } catch { /* ignore */ }
       }
 
-      if (hasGToClaim || hasMissionToClaim) {
-        const timer = setTimeout(() => {
-          if (document.querySelector('[role="dialog"]')) return;
+      if (!cancelled && (hasGToClaim || hasMissionToClaim)) {
+        timer = setTimeout(() => {
+          if (openedManually.current || document.querySelector('[role="dialog"]')) return;
           setRewardsModalTab(hasGToClaim ? "claim" : "missions");
           setRewardsModalOpen(true);
           try {
             sessionStorage.setItem(key, "1");
           } catch { /* ignore */ }
         }, 1400);
-        return () => clearTimeout(timer);
       }
     };
 
-    checkAndPrompt();
+    void checkAndPrompt();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [walletReady, isVerificationResolved, isVerified, entitlement, address]);
 
   const { address: heroAddress } = useAccount();
@@ -625,7 +650,7 @@ export default function DashboardPage() {
             }}>{label}</button>
           ))}
         </div>
-        {today === "claim" && <ClaimCard connected={walletReady} onConnect={onConnect} router={router} />}
+        {today === "claim" && <ClaimCard connected={walletReady} onConnect={onConnect} onOpen={openDailyClaim} />}
         {today === "missions" && <MissionCard connected={connected} onConnect={onConnect} />}
         {today === "vote" && <VoteCard connected={walletReady} onConnect={onConnect} router={router} />}
         {today === "cup" && <ClimbCard connected={connected} dash={dash} address={address ?? null} onConnect={onConnect} router={router} />}
@@ -652,11 +677,16 @@ export default function DashboardPage() {
       <WhatsNewModal level={userMeta?.level ?? 0} />
 
       {/* Daily Rewards & Missions modal (claim G$ and daily missions) */}
+      <Suspense fallback={null}>
+        <DailyClaimLink onOpen={openDailyClaim} />
+      </Suspense>
       <DailyRewardsModal
+        key={address ?? "guest"}
         open={rewardsModalOpen}
         onClose={() => setRewardsModalOpen(false)}
         initialTab={rewardsModalTab}
         connected={walletReady}
+        hasPass={hasMinted}
         onConnect={onConnect}
       />
 
@@ -712,7 +742,7 @@ function DashRight({ connected, walletReady, dash, address, onConnect, router }:
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <ClaimCard connected={walletReady} onConnect={onConnect} router={router} />
+      <ClaimCard connected={walletReady} onConnect={onConnect} onOpen={() => router.push("/dashboard?claim=1")} />
       <VoteCard connected={walletReady} onConnect={onConnect} router={router} />
       <SectionLabel action={<ViewAll onClick={() => router.push("/leaderboard")} />}>Your cup</SectionLabel>
       <ClimbCard connected={connected} dash={dash} address={address} onConnect={onConnect} router={router} />
@@ -843,8 +873,8 @@ function ViewAll({ onClick }: { onClick: () => void }) {
 //   1. Not signed in  → "Sign in to claim" → /home
 //   2. whitelist still resolving → dimmed "Checking..." placeholder
 //   3. !isVerified    → "Verify to unlock" → /verify
-//   4. entitlement>0  → "Claim X G$" CTA  → triggers claimG$() inline
-//   5. else (verified, no entitlement) → "Claimed today" dimmed
+//   4. entitlement>0  → "Claim X G$" CTA  → opens the streak-aware Daily Rewards flow
+//   5. else (verified, no entitlement) → view daily progress
 // Step 2 exists so a verified player never sees "Verify to unlock" flash
 // before the on-chain read lands. A cache hit (gd_verified_<addr> in
 // localStorage) resolves it before paint for returning players; cold-start
@@ -885,9 +915,8 @@ function VerificationExpiryBanner({ router }: { router: ReturnType<typeof useRou
   );
 }
 
-function ClaimCard({ connected, onConnect, router }: { connected: boolean; onConnect: () => void; router: ReturnType<typeof useRouter> }) {
-  const { isVerified, isVerificationResolved, hasLapsed, entitlement, claimG$ } = useSelfVerification();
-  const [claiming, setClaiming] = useState(false);
+function ClaimCard({ connected, onConnect, onOpen }: { connected: boolean; onConnect: () => void; onOpen: () => void }) {
+  const { isVerified, isVerificationResolved, hasLapsed, entitlement } = useSelfVerification();
 
   if (!connected) {
     return (
@@ -922,7 +951,7 @@ function ClaimCard({ connected, onConnect, router }: { connected: boolean; onCon
 
   if (!isVerified) {
     return (
-      <button onClick={() => router.push(`/verify?next=${encodeURIComponent("/dashboard")}`)} style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: "linear-gradient(135deg, rgba(34,197,94,0.18) 0%, rgba(20,83,45,0.45) 100%)", border: "1px solid rgba(134,239,172,0.4)", cursor: "pointer" }}>
+      <button onClick={onOpen} style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: "linear-gradient(135deg, rgba(34,197,94,0.18) 0%, rgba(20,83,45,0.45) 100%)", border: "1px solid rgba(134,239,172,0.4)", cursor: "pointer" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ width: 30, height: 30, borderRadius: 999, background: "radial-gradient(circle at 35% 35%, #fde68a, #b45309)", boxShadow: "0 0 12px rgba(251,191,36,0.6)" }} />
           <div style={{ flex: 1 }}>
@@ -941,35 +970,29 @@ function ClaimCard({ connected, onConnect, router }: { connected: boolean; onCon
 
   if (entitlement === 0n) {
     return (
-      <div style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: "rgba(20,10,50,0.4)", border: `1px solid ${T.hairline}`, opacity: 0.7 }}>
+      <button type="button" onClick={onOpen} style={{ cursor: "pointer", width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: "rgba(20,10,50,0.4)", border: `1px solid ${T.hairline}`, opacity: 0.7 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ width: 30, height: 30, borderRadius: 999, background: "radial-gradient(circle at 35% 35%, #4b3a05, #1a1305)", display: "flex", alignItems: "center", justifyContent: "center", color: "#15803d", fontSize: 16 }}>✓</span>
           <div style={{ flex: 1 }}>
             <div style={{ fontFamily: T.body, fontSize: 10, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.12em" }}>FREE DAILY G$</div>
-            <div style={{ fontFamily: T.display, fontSize: 16, color: T.ink, marginTop: 1 }}>Claimed today</div>
-            <div style={{ fontFamily: T.body, fontSize: 11, color: T.inkSoft, fontWeight: 700, marginTop: 2 }}>Come back tomorrow.</div>
+            <div style={{ fontFamily: T.display, fontSize: 16, color: T.ink, marginTop: 1 }}>Daily rewards</div>
+            <div style={{ fontFamily: T.body, fontSize: 11, color: T.inkSoft, fontWeight: 700, marginTop: 2 }}>View streak and rewards</div>
           </div>
         </div>
-      </div>
+      </button>
     );
   }
 
   const amount = (Number(entitlement) / 1e18).toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const onClaim = async () => {
-    if (claiming) return;
-    setClaiming(true);
-    try { await claimG$(); }
-    finally { setClaiming(false); }
-  };
   return (
-    <button onClick={onClaim} disabled={claiming} style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: "linear-gradient(135deg, rgba(34,197,94,0.18) 0%, rgba(20,83,45,0.45) 100%)", border: "1px solid rgba(134,239,172,0.4)", cursor: claiming ? "not-allowed" : "pointer", opacity: claiming ? 0.75 : 1 }}>
+    <button type="button" onClick={onOpen} style={{ width: "100%", textAlign: "left", padding: 14, borderRadius: 16, background: "linear-gradient(135deg, rgba(34,197,94,0.18) 0%, rgba(20,83,45,0.45) 100%)", border: "1px solid rgba(134,239,172,0.4)", cursor: "pointer" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span style={{ width: 30, height: 30, borderRadius: 999, background: "radial-gradient(circle at 35% 35%, #fde68a, #b45309)", boxShadow: "0 0 12px rgba(251,191,36,0.6)" }} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: T.body, fontSize: 10, color: "#15803d", fontWeight: 800, letterSpacing: "0.12em" }}>FREE DAILY G$</div>
-          <div style={{ fontFamily: T.display, fontSize: 18, color: T.ink, marginTop: 1 }}>{claiming ? "Claiming…" : `Claim ${amount} G$`}</div>
+          <div style={{ fontFamily: T.display, fontSize: 18, color: T.ink, marginTop: 1 }}>Claim {amount} G$</div>
         </div>
-        {!claiming && <Icon name="chev" size={16} color={T.inkSoft} />}
+        <Icon name="chev" size={16} color={T.inkSoft} />
       </div>
     </button>
   );

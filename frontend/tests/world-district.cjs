@@ -99,3 +99,16 @@ test("a throw locks in the aisle, rewards sidestepping and leaves the entry safe
     assert.ok(!api.hitsPlayer(aim.x,aim.z+1,aim.x,aim.z));
   }
 });
+
+test("mud has a soft rim, time to dodge and full traction during recovery",()=>{
+  for(const {x,z} of api.spills){
+    const grip=api.traction(x,z,0);
+    const rim=api.traction(x,z+.9*api.mudRadius,0);
+    assert.equal(grip,.75);
+    assert.ok(grip<rim && rim<1);
+    assert.equal(api.traction(x,z+api.mudRadius+.01,0),1);
+    assert.equal(api.traction(x,z,.1),1);
+    // Even after a 250ms reaction delay allow for acceleration from rest.
+    assert.ok(3.5*grip*(api.FLIGHT-.25-.1)>api.SPLASH_RADIUS);
+  }
+});

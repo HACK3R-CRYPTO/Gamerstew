@@ -29,12 +29,27 @@ export function cartAt(seconds:number,index:number) {
 
 export type Cart = ReturnType<typeof cartAt>;
 
+const PORTER_REAR = -1.7;
+
+// The porter follows behind the load. Both must be clear before the
+// crossing is safe. An active mud target has priority over cart chatter.
+export function cartHint(cart: Cart, x: number, z: number, mudActive: boolean) {
+  if (mudActive || (!cart.warning && !cart.moving)) return null;
+  const across = Math.abs(x - cart.x);
+  if (across >= 3.5 || (z - cart.z) * cart.dir < PORTER_REAR) return null;
+  return across <= .625 ? "Cart! Step off the arrows" : "Cart crossing · Wait";
+}
+
+export function arrowOffset(seconds: number, dir: Cart["dir"], reducedMotion: boolean) {
+  return reducedMotion ? 0 : dir * ((seconds * 1.8) % 1.8 - .9);
+}
+
 export function touchesCart(cart: Cart, x: number, z: number): boolean {
   if (!cart.moving) return false;
   const across = Math.abs(x - cart.x);
   const along = (z - cart.z) * cart.dir;
   return (across <= .625 && Math.abs(along) <= .75)
-    || (across <= .35 && along < -.75 && along >= -1.7);
+    || (across <= .35 && along < -.75 && along >= PORTER_REAR);
 }
 
 export function cartYaw(seconds:number,index:number,dir:number) {

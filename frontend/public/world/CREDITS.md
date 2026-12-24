@@ -66,3 +66,4 @@
 - Traffic impact, electrical arc and tyre kerb contact effects in `bump.mp3`, `arc.mp3` and `rubber.mp3` were created with OpenAI Sound.
 - Lagos taxi, keke, okada and danfo models use the repository Blender scripts in `tools/blender` at the repository root. The posed vehicle occupants, flight geometry, market tables and cart bodies are procedural. Porters reuse the existing pedestrian rigs and walk clip.
 - The Oshodi garage intro in `audio/oshodi.mp3` is a new spoken call made with OpenAI Sound. The original road ambience plays separately.
+- The short throw and landing effects in `audio/mud-throw.mp3` and `audio/mud-splat.mp3` were created with OpenAI Sound.

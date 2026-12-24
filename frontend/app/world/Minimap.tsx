@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { mudAim, SPLASH_RADIUS } from "./mud";
+import { hitsPlayer, mudAim, SPLASH_RADIUS } from "./mud";
 import { marketRows, rowHalfWidth, rowTip } from "./district";
 import { mapCarts, mapTraffic, worldControls } from "./controls";
 import { DEVICES, STATION, live } from "./game";
@@ -103,11 +103,16 @@ export default function Minimap({ mode }: { mode: "restore" | "charge" }) {
         }
         c.restore();
       }
+      const threatened=mode==="restore" && mudAim.active && hitsPlayer(p.x,p.z,mudAim.x,mudAim.z);
+      if(threatened){
+        dot(0,0,12,"#fff8db");
+        dot(0,0,10.5,"#ca3217");
+      }
       dot(0,0,7,"#28164e");
       c.fillStyle="white"; c.beginPath(); c.moveTo(0,-6); c.lineTo(4.6,4.6);
       c.lineTo(0,2.8); c.lineTo(-4.6,4.6); c.fill();
       c.restore();
-      const label=guide.active ? Math.round(mode==="restore" && guide.distance!=null ? guide.distance : Math.hypot(guide.x-p.x,guide.z-p.z))+" m" : "";
+      const label=threatened ? "Dodge!" : guide.active ? Math.round(mode==="restore" && guide.distance!=null ? guide.distance : Math.hypot(guide.x-p.x,guide.z-p.z))+" m" : "";
       if(distance.current && label!==distance.current.textContent) distance.current.textContent=label;
     }
     draw();

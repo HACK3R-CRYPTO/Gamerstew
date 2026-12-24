@@ -1,18 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import MarketCart from "./MarketCart";
-import { type CrossingIndex, cartSpeed, cartAt, cartYaw, touchesCart } from "./cartCrossing";
+import { type CrossingIndex, arrowOffset, cartHint, cartSpeed, cartAt, cartYaw, touchesCart } from "./cartCrossing";
 import { mapCarts, worldControls as wc } from "./controls";
 import { crossingClock, restoreRound, useRestoreStore } from "./restore";
 import { playCollision } from "./audio";
 import { HIT_SECONDS } from "./impact";
 import { streetHeight } from "./stride";
+import { mudAim } from "./mud";
 import { useShout } from "./shout";
 
 function Crossing({ index }: {index: CrossingIndex}) {
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
   const rig = useRef<Group>(null);
   const warning = useRef<Group>(null);
   const timer = useRef({round:-1, skip:false, rolling:false, alerted:false});
@@ -52,12 +54,13 @@ function Crossing({ index }: {index: CrossingIndex}) {
     lane.visible=cart.warning || cart.moving;
     lane.position.x=cart.x;
     lane.rotation.y=group.rotation.y;
-    lane.position.z=cart.dir*((seconds*1.8)%1.8-.9);
+    lane.position.z=arrowOffset(seconds,cart.dir,reducedMotion.matches);
     const p=wc.playerPos;
     if (!cart.warning && !cart.moving) t.alerted=false;
-    if (lane.visible && !t.alerted && Math.abs(p.x-cart.x)<3.5 && wc.stun<=0) {
+    const hint=cartHint(cart,p.x,p.z,mudAim.active);
+    if (hint && !t.alerted && wc.stun<=0 && !wc.react) {
       t.alerted=true;
-      useShout.getState().shout("Market cart! Watch the arrows", "bad");
+      useShout.getState().shout(hint, "bad");
     }
     if (wc.stun>0 || wc.invuln>0 || wc.react || !touchesCart(cart,p.x,p.z)) return;
     // A glancing knock costs time only. Stay on this block, clear of the

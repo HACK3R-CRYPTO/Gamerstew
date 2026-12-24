@@ -54,7 +54,7 @@ The four moving vehicle types use Blender-built shells and rotating wheels. The 
 
 ## Market runoff, taxi cabin and adaptive detail
 
-Throwers aim briefly at a runner in either market aisle. The ring and map mark the landing point. The aim locks half a second before release, leaving time to sidestep. After a 0.78 second flight the dirt splashes in a 0.92 metre radius. A hit causes a 0.68 second flinch without taking a heart. The stains and litter are scenery.
+Throwers aim briefly at a runner in either market aisle. The ring and map mark the landing point. The aim locks half a second before release, leaving time to sidestep. After a 0.78 second flight the dirt splashes in a 0.92 metre radius. A hit causes a 0.68 second flinch without taking a heart. Mud slows movement by up to 25% at the centre, fading at the rim. After a hit, full traction returns for the recovery window. A short swish marks release and a wet splat marks landing. The fixed ring shows the hit radius while a second ring contracts toward impact. The minimap shows a halo and Dodge! while the player is inside.
 
 The first unmuted interaction when audio is armed plays the new Oshodi call once. The original road recording loops behind the action and yields to foreground calls. A fallback market loop covers an unavailable road file. The cart and dirt tests simulate the moving hazards separately from the guided route simulations.
 
