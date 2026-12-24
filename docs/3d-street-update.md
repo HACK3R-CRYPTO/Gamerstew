@@ -39,3 +39,9 @@ Six transformers sit on the main road. Two more face each side street. The point
 A traffic impact sends the player sliding, then kneeling before control returns. The road timer counts stationary time so diagonal crossings no longer cost a life just for taking longer. Moving players remain vulnerable to cars.
 
 The round tests cover 50 random seeds at each of 30 and 60 updates per second. They use assisted timing without traffic and check cabinet boundaries. Test real traffic, hand timing, sustained frame rate and audio on physical phones before making device performance claims.
+
+## Side street crossings
+
+Each side street has a produce cart between its two transformers. The porters take turns crossing, six seconds apart. Amber road arrows and a matching path on the map give 1.8 seconds of warning. Players can wait, slip behind the porter or take the other branch. A collision costs recovery time and leaves hearts intact. The cart stays clear of switch interaction zones.
+
+The crossing clock pauses with the round. Devices that finish loading during a crossing skip it until the next safe cycle. The cart and porter load together. A failed optional model disables the crossings without taking down the scene.

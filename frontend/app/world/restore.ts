@@ -103,6 +103,7 @@ export const ENTRY_BREAKER = 4;
 export const ENTRY_X = POWER_POINTS[ENTRY_BREAKER][0] + 1.01;
 export const ENTRY_Z = POWER_POINTS[ENTRY_BREAKER][1];
 export let restoreRound = 0;
+export const crossingClock = {seconds:0};
 
 export interface PointHot {
   on: boolean;
@@ -302,6 +303,7 @@ export const useRestoreStore = create<RestoreStore>((set) => ({
     resetPointState();
     resetTiming();
     restoreRound++;
+    crossingClock.seconds=0;
     worldControls.playerPos.set(ENTRY_X, 0, ENTRY_Z);
     worldControls.input.x = worldControls.input.z = 0;
     worldControls.stun = worldControls.invuln = worldControls.shake = 0;

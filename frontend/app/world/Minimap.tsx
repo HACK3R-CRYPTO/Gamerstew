@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { mapTraffic, worldControls } from "./controls";
+import { mapCarts, mapTraffic, worldControls } from "./controls";
 import { DEVICES, STATION, live } from "./game";
 import { POWER_POINTS, pointState } from "./restore";
 
@@ -59,6 +59,14 @@ export default function Minimap({ mode }: { mode: "restore" | "charge" }) {
         c.fillRect(car.x-.46,car.z+car.dir*.78-.13,.92,.26);
       }
       if(mode==="restore"){
+        for (const cart of mapCarts) {
+          if (!cart || (!cart.warning && !cart.moving)) continue;
+          c.fillStyle="#ffbb46";
+          for(let z=-5;z<=5;z+=2) c.fillRect(cart.x-.16,z,.32,.9);
+          c.fillRect(cart.x-.85,cart.z-.85,1.7,1.7);
+          c.fillStyle="#fff";
+          c.fillRect(cart.x-.52,cart.z+cart.dir*.7-.14,1.04,.28);
+        }
         POWER_POINTS.forEach(([x,z],i)=>{
           const s=pointState[i];
           dot(x,z,1.18,"#14142a");

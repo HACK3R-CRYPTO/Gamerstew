@@ -8,6 +8,7 @@
 
 import * as THREE from "three";
 
+export const mapCarts: (import("./cartCrossing").Cart | undefined)[] = [];
 export const mapTraffic: { x: number; z: number; dir: number }[] = [];
 
 export type NepaPhase = "on" | "warn" | "cut" | "relight";

@@ -7,7 +7,7 @@
 
 import { nextFrame } from "./pacing";
 import { quality } from "./quality";
-import { lazy, memo, Suspense, useEffect, useRef } from "react";
+import { Component, lazy, memo, Suspense, useEffect, useRef } from "react";
 import { useThree, useStore } from "@react-three/fiber";
 import {
   OrbitControls,
@@ -29,6 +29,16 @@ import Cars from "./Cars";
 // (@react-three/postprocessing) so mobile gameplay never downloads either.
 const FreeRoam = lazy(() => import("./FreeRoam"));
 const PostFX = lazy(() => import("./PostFX"));
+const MarketCrossings = lazy(() => import("./MarketCrossings"));
+
+// Optional scenery must never take the whole game down on an asset error.
+class MarketBoundary extends Component {
+  state = { unavailable:false };
+  static getDerivedStateFromError() { return { unavailable:true }; }
+  render() {
+    return this.state.unavailable ? null : <Suspense fallback={null}><MarketCrossings /></Suspense>;
+  }
+}
 import Traffic from "./Traffic";
 import Pickups from "./Pickups";
 import Billboard from "./Billboard";
@@ -192,6 +202,7 @@ const Scene = memo(function Scene({
       {mode === "restore" && (
         <>
           <RestoreDirector />
+          <MarketBoundary/>
           <PowerPoints />
           <Traffic />
           <Pickups />

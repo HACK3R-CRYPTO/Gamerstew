@@ -1,0 +1,82 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const {chromium} = require("playwright");
+const {build} = require("esbuild");
+
+test("market crossing warns, pauses and knocks the player aside without taking a heart",async t=>{
+  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:"jsx",contents:`
+    import {createRoot} from 'react-dom/client';
+    import {Canvas,useFrame} from '@react-three/fiber';
+    import MarketCrossings from './app/world/MarketCrossings';
+    import {mapCarts,worldControls as wc} from './app/world/controls';
+    import {crossingClock,useRestoreStore as game} from './app/world/restore';
+    function Probe(){
+      useFrame(({scene,camera,setFrameloop,advance,clock})=>{
+        camera.position.set(-14,2.8,4);
+        camera.lookAt(-17.8,1,0);
+        if (!scene.getObjectByName("Market crossing 0")) return;
+        window.start=(seconds=0)=>{
+          setFrameloop("never");
+          game.getState().start();
+          crossingClock.seconds=seconds;
+          wc.playerPos.set(-17.8,0,0);
+        };
+        window.tick=(n,hold=false)=>{
+          game.setState({hold});
+          for(let i=0;i<n;i++){if(!hold)crossingClock.seconds+=.05;advance(clock.elapsedTime+.05,true);}
+          return {cart:mapCarts[0],hearts:game.getState().lives,
+            stun:wc.stun,react:wc.react,end:wc.respawn,
+            visible:scene.getObjectByName("Market crossing 0").visible};
+        };
+      });
+      return null;
+    }
+    createRoot(document.querySelector("main")).render(<Canvas dpr={1}>
+      <hemisphereLight intensity={1.6}/><directionalLight position={[-1,4,3]} intensity={2.1}/>
+      <MarketCrossings/><Probe/>
+    </Canvas>);
+  `},bundle:true,write:false,jsx:"automatic",define:{"process.env.NODE_ENV":'"development"'}});
+  const browser=await chromium.launch({executablePath:process.env.CHROME,args:["--enable-unsafe-swiftshader"]});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:480,height:380}});
+  const errors=[];
+  page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
+  await page.route("**/*",route=>{
+    const path=new URL(route.request().url()).pathname;
+    return route.fulfill(path.endsWith(".glb")?{path:"public"+path}:{contentType:"text/html",body:"<style>body{margin:0}main{height:100vh}</style><main></main>"});
+  });
+  await page.goto("http://impact.local");
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.waitForFunction(()=>window.tick!==undefined);
+  const run=await page.evaluate(()=>{
+    window.start();
+    const warning=window.tick(20);
+    const paused=window.tick(60,true);
+    const resumed=window.tick(1);
+    const contact=window.tick(62);
+    const later=window.tick(12);
+    return {warning,paused,resumed,contact,later};
+  });
+  assert.equal(run.warning.cart.warning,true);
+  assert.equal(run.warning.stun,0);
+  assert.equal(run.paused.visible,false);
+  assert.equal(run.resumed.cart.warning,true);
+  assert.equal(run.contact.react,"hit");
+  assert.ok(run.contact.stun>2);
+  assert.equal(run.contact.hearts,run.warning.hearts);
+  assert.ok(Math.abs(run.contact.end.x+17.8)>1.5);
+  assert.deepEqual(run.later.end,run.contact.end);
+  const late=await page.evaluate(()=>{
+    window.start(4);
+    const hidden=window.tick(1);
+    const warning=window.tick(160);
+    return {hidden,warning};
+  });
+  assert.equal(late.hidden.visible,false);
+  assert.equal(late.hidden.stun,0);
+  assert.equal(late.hidden.cart,undefined);
+  assert.equal(late.warning.cart.warning,true);
+  assert.equal(late.warning.visible,true);
+  assert.deepEqual(errors,[]);
+});

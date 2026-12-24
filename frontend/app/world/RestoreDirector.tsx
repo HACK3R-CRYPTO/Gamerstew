@@ -14,6 +14,7 @@ import { playSwitch, playStreetCheer, playHit, playMiss, playWarn, playClutch, p
 import { useFx } from "./fx";
 import { useShout, pick, LINES } from "./shout";
 import {
+  crossingClock,
   TAP_GRACE,
   POWER_POINTS,
   pointState,
@@ -125,6 +126,7 @@ export default function RestoreDirector() {
     // otherwise blow past MAX_TIME and end the run the instant you press Play.
     if (store.hold) { resetTiming(); return; } // the player is deciding on one more life: nothing moves on
     elapsed.current += Math.min(rawDt, 0.25);
+    crossingClock.seconds += dt;
 
     // ── GAME OVER: the road wins when your last heart is gone ───────────────
     // Lives are spent by car hits (Traffic.tsx). When they run out, NEPA keeps
