@@ -5,6 +5,7 @@
 // player, plus the mobile perf governor (AdaptiveDpr + PerformanceMonitor +
 // a hard fps cap driven by a manual render loop).
 
+import { nextFrame } from "./pacing";
 import { quality } from "./quality";
 import { lazy, memo, Suspense, useEffect, useRef } from "react";
 import { useThree, useStore } from "@react-three/fiber";
@@ -16,6 +17,7 @@ import {
 import Lights from "./Lights";
 import Batch from "./Batch";
 import Street from "./Street";
+import Neighbourhood from "./Neighbourhood";
 import SideStreet from "./SideStreet";
 import LoopRoads from "./LoopRoads";
 import StreetProps from "./StreetProps";
@@ -28,7 +30,6 @@ import Cars from "./Cars";
 const FreeRoam = lazy(() => import("./FreeRoam"));
 const PostFX = lazy(() => import("./PostFX"));
 import Traffic from "./Traffic";
-import DriveableKeke from "./DriveableKeke";
 import Pickups from "./Pickups";
 import Billboard from "./Billboard";
 import Trees from "./Trees";
@@ -71,6 +72,7 @@ import { setObstaclesActive } from "./obstacles";
 // any phone. So a strong phone stays crisp and a weak one stays smooth, without
 // anyone choosing a setting.
 function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDecline }: { fps: number; running: boolean; maxDpr: number; minDpr: number; climb: boolean; isMobile: boolean; onDecline: () => void }) {
+  const simTime = useRef(0);
   const advance = useThree((s) => s.advance);
   const setDpr = useThree((s) => s.setDpr);
   const onDeclineRef = useRef(onDecline);
@@ -80,7 +82,7 @@ function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDeclin
     let raf = 0;
     let last = 0;
     let rate = fps;
-    let interval = 1000 / rate - 3;
+    let deadline = 0;
     let ticks = 0, tickMs = 0, lastTick = 0, tried60 = false, windows = 0;
     const maxClimb = isMobile ? 1.5 : 1.75;
     const top = climb ? Math.min(maxClimb, window.devicePixelRatio || 1) : Math.min(maxDpr, window.devicePixelRatio || 1);
@@ -91,7 +93,8 @@ function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDeclin
       raf = requestAnimationFrame(loop);
       if (lastTick && t - lastTick < 500) { ticks++; tickMs += t - lastTick; }
       lastTick = t;
-      if (t - last >= interval) {
+      if (t + 0.75 >= deadline) {
+        deadline = nextFrame(deadline, t, rate);
         const gap = last ? t - last : 0;
         last = t;
         if (!born) born = t;
@@ -105,12 +108,14 @@ function FrameGovernor({ fps, running, maxDpr, minDpr, climb, isMobile, onDeclin
             if (windows === 10) { if (climb) rememberSettled(dpr, rate); track("device_profile", { ...deviceFacts(), game: "UP NEPA 3D", settled_dpr: dpr, settled_fps: rate, got_fps: Math.round(got) }); }
             slow = got < rate * 0.72 ? slow + 1 : 0; quick = got > rate * 0.93 ? quick + 1 : 0;
             if (slow >= 2 && dpr > floor) { tooMuch = dpr; dpr = Math.max(floor, dpr - 0.25); setDpr(dpr); onDeclineRef.current(); slow = 0; quick = 0; }
-            else if (slow >= 2 && rate > 30) { rate = 30; interval = 1000 / rate - 3; onDeclineRef.current(); slow = 0; quick = 0; tried60 = true; }
+            else if (slow >= 2 && rate > 30) { rate = 30; deadline = 0; onDeclineRef.current(); slow = 0; quick = 0; tried60 = true; }
             else if (quick >= 3 && dpr + 0.25 <= top && dpr + 0.25 < tooMuch) { dpr += 0.25; setDpr(dpr); quick = 0; }
-            else if (climb && quick >= 3 && rate < 60 && !tried60 && tick > 0 && tick < 19) { rate = 60; interval = 1000 / rate - 3; quick = 0; tried60 = true; }
+            else if (climb && quick >= 3 && rate < 60 && !tried60 && tick > 0 && tick < 19) { rate = 60; deadline = 0; quick = 0; tried60 = true; }
           }
         }
-        advance(t / 1000);
+        // R3F manual clocks take absolute seconds. Exclude background time.
+        simTime.current += gap / 1000;
+        advance(simTime.current);
       }
     };
     raf = requestAnimationFrame(loop);
@@ -179,11 +184,7 @@ const Scene = memo(function Scene({
         <>
           <NepaDirector />
           <GameDirector />
-          <Devices />
           <Traffic />
-          {/* A keke you can hop into for fast traversal between devices (hop off to
-              charge — see the directors' driving guard). */}
-          <DriveableKeke position={[2.4, 0, 12]} />
           <Pickups />
           <GuideArrow />
         </>
@@ -193,8 +194,6 @@ const Scene = memo(function Scene({
           <RestoreDirector />
           <PowerPoints />
           <Traffic />
-          {/* Ride a keke to sprint between breakers; hop off to flip/save them. */}
-          <DriveableKeke position={[2.4, 0, 12]} />
           <Pickups />
           <GuideArrow />
         </>
@@ -212,7 +211,8 @@ const Scene = memo(function Scene({
         </Environment>
       )}
 
-      <Street isMobile={isMobile} />
+      <Street isMobile={isMobile || lowPerf} />
+      <Neighbourhood key={mode === "menu" ? "free" : "timed"} roaming={mode === "menu"} />
       {/* Phase 1 map: a side street branching off at the junction (free-roam only). */}
       {mode === "menu" && <Batch><SideStreet /></Batch>}
       {/* Loop roads: close the east cross-street into a drivable circuit. */}
@@ -240,11 +240,14 @@ const Scene = memo(function Scene({
         </>
       )}
       <Suspense fallback={null}>
-        {/* Free-roam runs on real Rapier physics (character + rideable keke +
+        {/* Free-roam runs on real Rapier physics (character +
             colliders). The game modes keep the hand-coded Player for now. */}
         {mode === "menu" ? <FreeRoam /> : <Player />}
         <Pedestrians />
       </Suspense>
+
+      {/* Read the final player pose when positioning hand-carried props. */}
+      {mode === "charge" && <Suspense fallback={null}><Devices /></Suspense>}
 
       {/* Desktop & Lobby orbit. On mobile gameplay, LookPad + spherical rig
           owns the camera directly so two thumbs never fight OrbitControls. */}
@@ -272,7 +275,7 @@ const Scene = memo(function Scene({
       )}
 
       {/* Premium post stack — desktop only, lazy-loaded so mobile never downloads it. */}
-      {!isMobile && (
+      {!isMobile && !lowPerf && (
         <Suspense fallback={null}>
           <PostFX />
         </Suspense>

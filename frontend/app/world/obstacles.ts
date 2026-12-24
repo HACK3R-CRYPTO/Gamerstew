@@ -19,11 +19,10 @@ export const OBSTACLES: Collider[] = [
   { x: 3.1, z: -6, r: 1.85 },
   { x: -2.6, z: 22, r: 1.85 },
   // kekes (tricycles) — Scene.tsx
-  { x: 2.4, z: 9, r: 0.95 },
   { x: -3.0, z: -18, r: 0.95 },
   // parked cars — Cars.tsx
   { x: 3.7, z: 42, r: 1.35 },
-  { x: -3.7, z: -3, r: 1.35 },
+  { x: -3.7, z: -12, r: 1.35 },
   { x: -3.7, z: 47, r: 1.35 },
   { x: 3.7, z: -34, r: 1.35 },
   { x: -3.7, z: -47, r: 1.35 },
@@ -36,15 +35,16 @@ export const OBSTACLES: Collider[] = [
 // these, so they are not in OBSTACLES above.)
 export const SIDEWALK_OBSTACLES: Collider[] = [
   // generators
-  { x: -6.0, z: -18, r: 0.6 }, { x: 6.1, z: 2, r: 0.6 }, { x: -6.1, z: 6, r: 0.6 },
+  { x: -6.0, z: -18, r: 0.6 }, { x: 6.1, z: 8.6, r: 0.6 }, { x: -6.1, z: 6, r: 0.6 },
   { x: 6.0, z: 20, r: 0.6 }, { x: -6.0, z: 44, r: 0.6 },
   // signboards
-  { x: -6.8, z: -6, r: 0.7 }, { x: 6.9, z: 10, r: 0.7 }, { x: -6.9, z: 18, r: 0.7 },
+  { x: -6.8, z: -11.95, r: 0.7 }, { x: 6.9, z: 10, r: 0.7 }, { x: -6.9, z: 18, r: 0.7 },
   { x: 6.8, z: -22, r: 0.7 }, { x: -6.7, z: 34, r: 0.7 }, { x: 6.9, z: 30, r: 0.7 },
   { x: -6.8, z: -32, r: 0.7 }, { x: 6.7, z: 44, r: 0.7 },
-  // left-side market stalls / umbrellas (building edge)
-  { x: -7.5, z: -14, r: 0.8 }, { x: -7.5, z: -7.8, r: 0.8 }, { x: -7.5, z: -1.6, r: 0.8 },
-  { x: -7.5, z: 4.6, r: 0.8 }, { x: -7.5, z: 10.8, r: 0.8 },
+  // market stalls, water tank and grills
+  { x: -6.95, z: -14, r: 0.8 }, { x: -6.95, z: -7.8, r: 0.8 },
+  { x: -6.95, z: 10.8, r: 0.8 }, { x: 7.25, z: 16, r: 0.7 },
+  { x: -6, z: 12.5, r: 0.6 }, { x: 6, z: 44, r: 0.6 },
 ];
 
 // The parked-vehicle colliders are disabled in Restore mode (the parked cars are

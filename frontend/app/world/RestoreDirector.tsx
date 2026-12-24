@@ -1,4 +1,5 @@
 "use client";
+import {route} from "./district";
 
 // ─── RestoreDirector — Restore the Light's per-frame brain (no geometry) ─────
 // Runs only in restore mode. Starts the scene in blackout, then each frame:
@@ -9,7 +10,7 @@
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { worldControls } from "./controls";
-import { playStreetCheer, playHit, playMiss, playWarn, playClutch, playNepaUp, playCheer, setBedLevel } from "./audio";
+import { playSwitch, playStreetCheer, playHit, playMiss, playWarn, playClutch, playNepaUp, playCheer, setBedLevel } from "./audio";
 import { useFx } from "./fx";
 import { useShout, pick, LINES } from "./shout";
 import {
@@ -39,13 +40,11 @@ import {
   CHAIN_CAP,
   MEGASURGE_HOLD,
   MEGASURGE_BONUS,
-  MEGA_MAX_WARN,
   megaDecayDelay,
   intensity,
   VIP_INDEX,
   RAID_MIN_FRAC,
   nextRaidDelay,
-  raidSize,
   BROWNOUT_TRIP_JOLT,
 } from "./restore";
 
@@ -189,7 +188,13 @@ export default function RestoreDirector() {
 
     for (let i = 0; i < POWER_POINTS.length; i++) {
       const st = pointState[i];
-      if (st.flash > 0) st.flash = Math.max(0, st.flash - dt * 1.8);
+      if (st.flash > 0) {
+        const before = st.flash;
+        st.flash = Math.max(0, before - dt * 1.8);
+        // Strike the contact during the pull. This clock also pauses with the game.
+        const contact = 1 - .22 * 1.8;
+        if (st.on && before > contact && st.flash <= contact) playSwitch();
+      }
       const dx = p.x - POWER_POINTS[i][0];
       const dz = p.z - POWER_POINTS[i][1];
       const d2 = dx * dx + dz * dz;
@@ -197,14 +202,16 @@ export default function RestoreDirector() {
       const isTarget = !st.on || st.warnT > 0;
       if (isTarget) {
         // nearest in range = the one you're lined up on (for the timing meter)
-        if (d2 <= R2 && d2 < nearD2) {
+        if (worldControls.stun <= 0 && d2 <= R2 && d2 < nearD2) {
           nearD2 = d2;
           nearIdx = i;
         }
         // Guidance prefers a DYING breaker (warnT>0): a warning breaker always
         // out-ranks an unlit one so the arrow screams "go save that" over "go light
         // a new one". Among same urgency, nearest wins.
-        const score = d2 - (st.warnT > 0 ? 1e6 : 0);
+        // Teach walking down the same pavement before the first crossing.
+        const nextOnFoot = restored.current === 1 && Math.abs(POWER_POINTS[i][0]) < 5.6 && Math.sign(p.x) === Math.sign(POWER_POINTS[i][0]) && d2 < 21*21;
+        const score = route(p.x,p.z,...POWER_POINTS[i]).distance ** 2 - (nextOnFoot ? 450 : 0) - (st.warnT > 0 ? 1e6 : 0);
         if (score < guideD2) {
           guideD2 = score;
           guideIdx = i;
@@ -212,16 +219,14 @@ export default function RestoreDirector() {
         }
       }
     }
-    // While driving the keke you can't flip/save — it's pure fast traversal; hop
-    // off (GET OFF) to act. Disarms the meter + hides the FLIP/SAVE button.
-    if (worldControls.driving) nearIdx = null;
     const nearWarn = nearIdx != null && pointState[nearIdx].warnT > 0;
 
     // Guidance arrow points at the most urgent target (hidden once close).
-    const guideRealD2 = guideIdx != null ? (POWER_POINTS[guideIdx][0] - p.x) ** 2 + (POWER_POINTS[guideIdx][1] - p.z) ** 2 : Infinity;
-    if (guideIdx != null && (guideWarn || guideRealD2 > 9)) {
-      worldControls.guide.x = POWER_POINTS[guideIdx][0];
-      worldControls.guide.z = POWER_POINTS[guideIdx][1];
+    if (guideIdx != null && (guideWarn || nearIdx !== guideIdx)) {
+      const waypoint=route(p.x,p.z,...POWER_POINTS[guideIdx]);
+      worldControls.guide.distance = waypoint.distance;
+      worldControls.guide.x = waypoint.x;
+      worldControls.guide.z = waypoint.z;
       worldControls.guide.active = true;
     } else {
       worldControls.guide.active = false;
@@ -421,9 +426,15 @@ export default function RestoreDirector() {
 
     let unstable = 0; // dark + warning breakers — the brownout pressure
     let anyCritical = false;
-    // Finale only: how many breakers are already dying, so we can cap new ones.
-    let warnActive = 0;
-    if (megaOn.current) for (let i = 0; i < total; i++) if (pointState[i].on && pointState[i].warnT > 0) warnActive += 1;
+    // One reachable rescue at a time. Budget the actual pavement route,
+    // including a reaction window and time to wait for the green sector.
+    let busy = pointState.some(st => st.warnT > 0);
+    const travel = (i: number) => route(p.x, p.z, ...POWER_POINTS[i]).distance;
+    const warn = (i: number) => {
+      pointState[i].warnT = WARN_TIME + travel(i) / 3.2;
+      busy = true;
+      lull.current = pointState[i].warnT + (megaOn.current ? 3 : 12);
+    };
     for (let i = 0; i < total; i++) {
       const st = pointState[i];
       if (st.on) {
@@ -476,11 +487,10 @@ export default function RestoreDirector() {
           if (st.decayCd <= 0) {
             // In the finale, cap how many can be dying at once so it stays winnable —
             // if we're at the cap, hold this one back and retry it shortly.
-            if (megaOn.current && warnActive >= MEGA_MAX_WARN) {
+            if (busy || lull.current > 0 || travel(i) > 14) {
               st.decayCd = 0.4 + Math.random() * 0.6;
             } else {
-              st.warnT = WARN_TIME; // start a warning on this breaker
-              warnActive += 1;
+              warn(i);
               unstable += 1;
               playWarn(false, Math.max(-1, Math.min(1, POWER_POINTS[i][0] / 6)));
               useShout.getState().shout(pick(LINES.surge), "bad");
@@ -500,9 +510,7 @@ export default function RestoreDirector() {
     // Disarmed during the MEGA-SURGE finale — there the trips themselves are the
     // threat, and a blackout on top would double-punish and clear the onslaught.
     if (!megaOn.current && frac >= DECAY_START_FRAC && unstable > 0) {
-      // Intensity already fills this faster INDIRECTLY (faster decay → more breakers
-      // warning at once), so it is NOT multiplied here too — sim-verified that the
-      // extra multiplier compounds into unfair instant blackouts during a late raid.
+      // Tripped breakers continue to add pressure until relit.
       brownout.current = Math.min(1, brownout.current + BROWNOUT_PER_UNIT * unstable * dt);
     } else {
       brownout.current = Math.max(0, brownout.current - BROWNOUT_DRAIN * dt);
@@ -524,27 +532,19 @@ export default function RestoreDirector() {
     }
 
     // ── NEPA RAIDS: periodic set-piece spikes ───────────────────────────────
-    // Once half the street is lit, a countdown runs; when it fires, a CLUSTER of
-    // stable lit breakers trips into warning at once (a "raid"). Raids come sooner
-    // and bigger the later it gets (inten). Suppressed during the finale / a lull /
-    // a stabiliser freeze, and never targets the last breaker so a win stays clean.
+    // Raids use the same travel budget as regular warnings.
     if (!megaOn.current && !frozen && lull.current <= 0 && frac >= RAID_MIN_FRAC && restored.current < total) {
       if (raidCd.current >= 999) raidCd.current = nextRaidDelay(inten); // arm on first eligibility
       raidCd.current -= dt;
       if (raidCd.current <= 0) {
         raidCd.current = nextRaidDelay(inten);
-        // Candidates: lit, stable (not already warning), not the VIP's only lifeline
-        // to the finish — just stable lit breakers. Destabilise up to raidSize of them.
-        const cand: number[] = [];
-        for (let i = 0; i < total; i++) if (pointState[i].on && pointState[i].warnT <= 0) cand.push(i);
-        // shuffle
-        for (let i = cand.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [cand[i], cand[j]] = [cand[j], cand[i]]; }
-        const n = Math.min(raidSize(inten), cand.length);
-        for (let k = 0; k < n; k++) pointState[cand[k]].warnT = WARN_TIME;
-        if (n > 0) {
+        const candidates = pointState.flatMap((st, i) =>
+          st.on && travel(i) <= 14 ? [i] : []);
+        if (!busy && candidates.length) {
+          warn(candidates[Math.floor(Math.random() * candidates.length)]);
           raids.current += 1;
           worldControls.shake = 0.3;
-          useShout.getState().shout(`🚨 NEPA RAID! ${n} don trip!`, "big");
+          useShout.getState().shout(`🚨 NEPA RAID! Save the flashing breaker!`, "big");
         }
       }
     } else if (megaOn.current || frac < RAID_MIN_FRAC) {
@@ -560,7 +560,7 @@ export default function RestoreDirector() {
     // never reaches it — only standing still, once recovered, does.
     const inRoad = Math.abs(p.x) < 2.5;
     const recovering = worldControls.stun > 0 || worldControls.invuln > 0;
-    if (inRoad && !recovering) {
+    if (inRoad && !recovering && worldControls.playerSpeed < 0.5) {
       roadT.current += dt;
       if (roadT.current > 2.2 && !roadWarned.current) {
         roadWarned.current = true;
@@ -587,10 +587,7 @@ export default function RestoreDirector() {
     setBedLevel(restored.current / total);
 
     // ── MEGA-SURGE finale: lighting the LAST breaker triggers NEPA's final assault.
-    // You no longer win on the spot — you must HOLD the whole street lit for
-    // MEGASURGE_HOLD seconds while breakers trip fast and in bunches. The hold timer
-    // only advances while every breaker is lit, so a trip pauses (not resets) it
-    // until you sprint it back up. Survive and the night is yours (+MEGASURGE_BONUS).
+    // A warning or outage pauses the final hold until the grid is stable.
     if (restored.current >= total && !megaOn.current) {
       megaOn.current = true;
       megaHeld.current = 0;
@@ -607,7 +604,7 @@ export default function RestoreDirector() {
     }
     let megaWon = false;
     if (megaOn.current) {
-      if (restored.current >= total) megaHeld.current += dt; // only counts while fully lit
+      if (restored.current >= total && !pointState.some(st => st.warnT > 0)) megaHeld.current += dt; // only counts while fully lit
       if (megaHeld.current >= MEGASURGE_HOLD) megaWon = true;
     }
 

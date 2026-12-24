@@ -1,102 +1,79 @@
 "use client";
 
-// ─── Roadside generators ("I better pass my neighbour") ──────────────────────
-// Small petrol gensets outside the shops — the backbone of Nigerian power and
-// bang on theme for a NEPA game. Built from primitives: red housing, black
-// frame, a fuel tank, an exhaust with a rising smoke puff, and a green "running"
-// LED. Each one trembles slightly like it's actually running.
-
-import { useMemo, useRef } from "react";
+import { Component, Suspense, type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useTexture } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
+import { worldControls } from "./controls";
+import { mixGenerator } from "./audio";
 
-// x on the sidewalk (inside the signboards, clear of the road + devices), z, facing.
-const GENS: [number, number, number][] = [
-  [-6.0, -18, 0.5],
-  [6.1, 8.6, -0.6],
-  [-6.1, 6, 0.2],
-  [6.0, 20, Math.PI],
-  [-6.0, 44, -0.4],
+// Metres, yaw. Five copies of one vertex-painted model in one draw.
+const GENS = [
+  [-6, -18, 0.5], [6.1, 8.6, -0.6], [-6.1, 6, 0.2], [6, 20, Math.PI], [-6, 44, -0.4],
 ];
 
-function GenMesh({ x, z, rot, phase }: { x: number; z: number; rot: number; phase: number }) {
-  const body = useRef<THREE.Group>(null);
-  const ledMat = useRef<THREE.MeshStandardMaterial>(null);
-  const smoke = useRef<THREE.Mesh>(null);
-  const smokeMat = useRef<THREE.MeshBasicMaterial>(null);
-
-  const genTex = useTexture("/world/textures/generator.jpg");
-  const housingMats = useMemo(() => {
-    genTex.colorSpace = THREE.SRGBColorSpace;
-    const skin = new THREE.MeshStandardMaterial({ map: genTex, roughness: 0.6, metalness: 0.25 });
-    const red = new THREE.MeshStandardMaterial({ color: "#b5281f", roughness: 0.6, metalness: 0.2 });
-    // front (+z) wears the panel; other faces stay red metal
-    return [red, red, red, red, skin, red];
-  }, [genTex]);
-
-  useFrame(() => {
-    const t = performance.now() * 0.001 + phase;
-    if (body.current) body.current.position.y = Math.sin(t * 34) * 0.004; // idle tremble
-    if (ledMat.current) ledMat.current.emissiveIntensity = 0.6 + 0.4 * Math.sin(t * 6);
-    // smoke puff rises + fades on a loop
-    if (smoke.current && smokeMat.current) {
-      const f = (t * 0.6) % 1; // 0..1
-      smoke.current.position.y = 0.62 + f * 0.6;
-      const s = 0.06 + f * 0.16;
-      smoke.current.scale.setScalar(s);
-      smokeMat.current.opacity = 0.35 * (1 - f);
-    }
-  });
-
-  return (
-    <group position={[x, 0, z]} rotation={[0, rot, 0]}>
-      <group ref={body}>
-        {/* black frame base */}
-        <mesh position={[0, 0.08, 0]} receiveShadow>
-          <boxGeometry args={[0.56, 0.1, 0.42]} />
-          <meshStandardMaterial color="#1b1b1e" roughness={0.9} />
-        </mesh>
-        {/* red housing (front panel wears the real generator texture) */}
-        <mesh position={[0, 0.3, 0]} material={housingMats}>
-          <boxGeometry args={[0.5, 0.3, 0.36]} />
-        </mesh>
-        {/* fuel tank on top */}
-        <mesh position={[0, 0.5, 0]}>
-          <boxGeometry args={[0.44, 0.12, 0.3]} />
-          <meshStandardMaterial color="#d23a2f" roughness={0.5} />
-        </mesh>
-        {/* exhaust pipe */}
-        <mesh position={[0.2, 0.46, -0.16]} rotation={[0.3, 0, 0]}>
-          <cylinderGeometry args={[0.03, 0.035, 0.22, 8]} />
-          <meshStandardMaterial color="#444" metalness={0.6} roughness={0.5} />
-        </mesh>
-        {/* running LED */}
-        <mesh position={[-0.18, 0.34, 0.185]}>
-          <boxGeometry args={[0.04, 0.03, 0.01]} />
-          <meshStandardMaterial ref={ledMat} color="#4bed6a" emissive="#4bed6a" emissiveIntensity={0.8} toneMapped={false} />
-        </mesh>
-        {/* pull-start handle */}
-        <mesh position={[-0.27, 0.3, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.02, 0.02, 0.14, 6]} />
-          <meshStandardMaterial color="#222" roughness={0.8} />
-        </mesh>
-      </group>
-      {/* smoke puff */}
-      <mesh ref={smoke} position={[0.2, 0.62, -0.2]}>
-        <sphereGeometry args={[1, 8, 8]} />
-        <meshBasicMaterial ref={smokeMat} color="#6b6b6b" transparent opacity={0.3} depthWrite={false} />
-      </mesh>
-    </group>
-  );
+class GeneratorGuard extends Component<{children: ReactNode}> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? null : this.props.children; }
 }
 
 export default function Generators() {
+  return <GeneratorGuard><Suspense fallback={null}><RoadsideUnits /></Suspense></GeneratorGuard>;
+}
+
+function RoadsideUnits() {
+  const { nodes } = useGLTF("/world/models/roadside-generator.glb");
+  const frames = useRef<THREE.InstancedMesh>(null);
+  const lamps = useRef<THREE.InstancedMesh>(null);
+  const smoke = useRef<THREE.InstancedMesh>(null);
+  const matrix = useMemo(() => new THREE.Matrix4(), []);
+  const bases = useMemo(() => GENS.map(([x,z,yaw]) =>
+    new THREE.Matrix4().makeRotationY(yaw).setPosition(x,0.16,z)), []);
+
+  useLayoutEffect(() => {
+    bases.forEach((base,i) => {
+      frames.current!.setMatrixAt(i,base);
+      lamps.current!.setMatrixAt(i,matrix.makeTranslation(.24,.36,.225).premultiply(base));
+    });
+    frames.current!.instanceMatrix.needsUpdate = true;
+    lamps.current!.instanceMatrix.needsUpdate = true;
+  }, [bases,matrix]);
+
+  useFrame(({clock,camera}) => {
+    const p = worldControls.playerPos;
+    let nearest = 144, pan = 0;
+    bases.forEach((base,i) => {
+      const [x,z] = GENS[i];
+      const dx = x-p.x, dz = z-p.z;
+      const d2 = dx*dx + dz*dz;
+      if (d2 < nearest) {
+        nearest = d2;
+        const right = camera.matrixWorld.elements;
+        pan = (dx*right[0]+dz*right[2])/Math.max(1,Math.sqrt(d2));
+      }
+      const f = (clock.elapsedTime*.64 + i*.37)%1;
+      const radius = (.06 + .12*f)*(1-f*f);
+      matrix.makeScale(radius,radius,radius).setPosition(.2+f*.14,.58+f*.73,-.205);
+      smoke.current!.setMatrixAt(i,matrix.premultiply(base));
+    });
+    smoke.current!.instanceMatrix.needsUpdate = true;
+    mixGenerator(nearest,pan,worldControls.lit);
+  });
+
   return (
     <>
-      {GENS.map(([x, z, rot], i) => (
-        <GenMesh key={i} x={x} z={z} rot={rot} phase={i * 1.7} />
-      ))}
+      <instancedMesh ref={frames} args={[(nodes.Genset as THREE.Mesh).geometry,undefined,GENS.length]} receiveShadow>
+        <meshStandardMaterial vertexColors roughness={.62} metalness={.18}/>
+      </instancedMesh>
+      <instancedMesh ref={lamps} args={[undefined,undefined,GENS.length]}>
+        <boxGeometry args={[.027,.026,.012]}/>
+        <meshBasicMaterial color="#5dff8e" toneMapped={false}/>
+      </instancedMesh>
+      <instancedMesh ref={smoke} args={[undefined,undefined,GENS.length]}>
+        <sphereGeometry args={[1,6,5]}/>
+        <meshBasicMaterial color="#a5a0ac" transparent opacity={.23} depthWrite={false}/>
+      </instancedMesh>
     </>
   );
 }

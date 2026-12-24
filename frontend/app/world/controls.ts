@@ -8,6 +8,8 @@
 
 import * as THREE from "three";
 
+export const mapTraffic: { x: number; z: number; dir: number }[] = [];
+
 export type NepaPhase = "on" | "warn" | "cut" | "relight";
 
 export interface WorldControls {
@@ -68,7 +70,7 @@ export interface WorldControls {
   /** Guidance: the active mode writes the world-space position of your NEXT
    *  target (nearest unlit breaker / chargeable device) here, and GuideArrow
    *  points at it. guide.active is false when there's nothing to point at. */
-  guide: { x: number; z: number; active: boolean };
+  guide: { distance?: number; x: number; z: number; active: boolean };
   /** Walking-speed multiplier (1 = normal). The Charge director lowers it while
    *  you carry something heavy; Player multiplies its move speed by it. */
   speedMul: number;
@@ -163,6 +165,42 @@ export const worldControls: WorldControls = {
   pickup: null,
 };
 
+/** Canvas outside the thumb pads. Only a short, uninterrupted tap can flip a breaker. */
+export function listenForBreakerTaps() {
+  let press: { id: number; x: number; y: number; t: number } | null = null;
+  const clear = () => { press = null; };
+  const down = (e: PointerEvent) => {
+    if (press || e.button !== 0 || !(e.target instanceof HTMLCanvasElement)) return;
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  };
+  const move = (e: PointerEvent) => {
+    if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 12) clear();
+  };
+  const end = (e: PointerEvent) => {
+    if (press?.id !== e.pointerId) return;
+    if (e.type === "pointerup" && performance.now() - press.t < 300 &&
+        Math.hypot(e.clientX - press.x, e.clientY - press.y) < 12) {
+      worldControls.actionTap = true;
+    }
+    clear();
+  };
+  // Capture the release even when a drag ends over a pad that stops bubbling.
+  window.addEventListener("pointerdown", down);
+  window.addEventListener("pointermove", move, true);
+  window.addEventListener("pointerup", end, true);
+  window.addEventListener("pointercancel", end, true);
+  window.addEventListener("blur", clear);
+  document.addEventListener("visibilitychange", clear);
+  return () => {
+    window.removeEventListener("pointerdown", down);
+    window.removeEventListener("pointermove", move, true);
+    window.removeEventListener("pointerup", end, true);
+    window.removeEventListener("pointercancel", end, true);
+    window.removeEventListener("blur", clear);
+    document.removeEventListener("visibilitychange", clear);
+  };
+}
+
 /** Reset to the default POWER-ON state (called when the world mounts). */
 export function resetWorldControls() {
   worldControls.input.x = 0;
@@ -188,6 +226,7 @@ export function resetWorldControls() {
   worldControls.playerYaw = 0;
   worldControls.playerSpeed = 0;
   worldControls.guide.active = false;
+  worldControls.guide.distance = undefined;
   worldControls.speedMul = 1;
   worldControls.gesture = false;
   worldControls.zap = false;

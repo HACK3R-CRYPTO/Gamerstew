@@ -146,10 +146,10 @@ export default function StreetClutter() {
       <Sacks x={6.0} z={-14} />
       <Crates x={6.2} z={36} />
       <Crates x={-6.0} z={-8} />
-      <Wheelbarrow x={5.8} z={-20} r={0.6} />
+      <Wheelbarrow x={5.8} z={-18.1} r={0.6} />
       <TyreStack x={-6.2} z={24} />
       <TyreStack x={6.2} z={-45} />
-      <SuyaGrill x={-5.7} z={6} r={0.3} />
+      <SuyaGrill x={-6} z={12.5} r={0.3} />
       <SuyaGrill x={6.0} z={44} r={-0.4} />
     </>
   );

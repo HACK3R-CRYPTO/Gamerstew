@@ -1,5 +1,7 @@
 "use client";
 
+import { asphaltMap, roadUV, pavementMap, pavementUV } from "./surfaces";
+
 // ─── SideStreet — a perpendicular road branching off the main street ─────────
 // Phase 1 of the map (PRD §8): grow the single street into a junction. A side
 // road runs along +X from the main street's right kerb, with its own sidewalks,
@@ -18,6 +20,7 @@ import Danfo from "./Danfo";
 import Keke from "./Keke";
 import AreaSign from "./AreaSign";
 import { WORLD, flat } from "./theme";
+import Transformer from "./Transformer";
 import WindowBlock from "./WindowBlock";
 
 const ROAD_W = STREET.ROAD_WIDTH; // 9, matches the main road
@@ -70,51 +73,6 @@ function Stall({ pos }: { pos: [number, number, number] }) {
           <boxGeometry args={[0.32, 0.18, 0.5]} />
           <meshStandardMaterial color={c.c} roughness={0.9} />
         </mesh>
-      ))}
-    </group>
-  );
-}
-
-// The NEPA transformer — the junction landmark (PRD §8). A grey metal tank on a
-// concrete plinth with bushings + a hazard stripe, the thing the whole game is
-// named after.
-function Transformer({ pos }: { pos: [number, number, number] }) {
-  return (
-    <group position={pos}>
-      {/* concrete plinth */}
-      <mesh position={[0, 0.3, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.5, 0.6, 1.3]} />
-        <meshStandardMaterial color="#8a857c" roughness={1} />
-      </mesh>
-      {/* main tank */}
-      <mesh position={[0, 1.25, 0]} castShadow>
-        <boxGeometry args={[1.1, 1.3, 0.95]} />
-        <meshStandardMaterial color="#6b7066" roughness={0.6} metalness={0.5} />
-      </mesh>
-      {/* cooling fins (sides) */}
-      {[-0.6, 0.6].map((x) => (
-        <mesh key={x} position={[x, 1.25, 0]} castShadow>
-          <boxGeometry args={[0.12, 1.1, 0.8]} />
-          <meshStandardMaterial color="#565b52" roughness={0.6} metalness={0.5} />
-        </mesh>
-      ))}
-      {/* hazard stripe */}
-      <mesh position={[0, 0.72, 0.49]}>
-        <planeGeometry args={[1.1, 0.16]} />
-        <meshStandardMaterial color="#e6b400" emissive="#5a4600" emissiveIntensity={0.3} />
-      </mesh>
-      {/* bushings on top */}
-      {[-0.3, 0, 0.3].map((x) => (
-        <group key={x} position={[x, 1.95, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.07, 0.1, 0.35, 10]} />
-            <meshStandardMaterial color="#b0603a" roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 0.24, 0]}>
-            <sphereGeometry args={[0.07, 10, 8]} />
-            <meshStandardMaterial color="#8a4a2a" />
-          </mesh>
-        </group>
       ))}
     </group>
   );
@@ -180,8 +138,8 @@ function Market() {
 }
 
 export default function SideStreet() {
-  const matRoad = useMemo(() => flat(WORLD.road, { roughness: 0.95 }), []);
-  const matWalk = useMemo(() => flat(WORLD.sidewalk, { roughness: 1 }), []);
+  const matRoad = useMemo(() => flat(WORLD.road, { map: asphaltMap(), roughness: 0.87 }), []);
+  const matWalk = useMemo(() => flat(WORLD.sidewalk, { roughness: 1, map: pavementMap() }), []);
   const matLine = useMemo(() => flat(WORLD.roadLine, { roughness: 0.6, emissive: "#3a3410", emissiveIntensity: 0.2 }), []);
   const matKerb = useMemo(() => [flat(WORLD.kerb[0], { roughness: 0.9 }), flat(WORLD.kerb[1], { roughness: 0.9 })], []);
 
@@ -224,7 +182,7 @@ export default function SideStreet() {
     <group>
       {/* Road tarmac along X. */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[midX, 0.0, 0]} receiveShadow>
-        <planeGeometry args={[len, ROAD_W]} />
+        <planeGeometry onUpdate={roadUV} args={[len, ROAD_W]} />
         <primitive object={matRoad} attach="material" />
       </mesh>
 
@@ -239,7 +197,7 @@ export default function SideStreet() {
       {/* Sidewalks each side (run along X). */}
       {[-1, 1].map((s) => (
         <mesh key={s} position={[midX, 0.08, s * (ROAD_W / 2 + SW / 2)]} receiveShadow castShadow>
-          <boxGeometry args={[len, 0.16, SW]} />
+          <boxGeometry onUpdate={pavementUV} args={[len, 0.16, SW]} />
           <primitive object={matWalk} attach="material" />
         </mesh>
       ))}
@@ -265,7 +223,9 @@ export default function SideStreet() {
       <MotorPark />
 
       {/* NEPA transformer — the junction landmark. */}
-      <Transformer pos={[8, 0.16, 7.2]} />
+      <group position={[8, .16, 7.2]} rotation={[0, Math.PI, 0]} scale={1.2} userData={{ noBatch: true }}>
+        <Transformer />
+      </group>
 
       {/* Filling station at the far end — the fuel-run destination (PRD Phase 1).
           Rotated so its fascia + pumps face back down the street (toward -X). */}
@@ -287,13 +247,13 @@ export default function SideStreet() {
       <group>
         {/* road (along -X) */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-22.75, 0, 0]} receiveShadow>
-          <planeGeometry args={[36.5, ROAD_W]} />
+          <planeGeometry onUpdate={roadUV} args={[36.5, ROAD_W]} />
           <primitive object={matRoad} attach="material" />
         </mesh>
         {/* sidewalks */}
         {[-1, 1].map((s) => (
           <mesh key={s} position={[-22.75, 0.08, s * (ROAD_W / 2 + SW / 2)]} receiveShadow castShadow>
-            <boxGeometry args={[36.5, 0.16, SW]} />
+            <boxGeometry onUpdate={pavementUV} args={[36.5, 0.16, SW]} />
             <primitive object={matWalk} attach="material" />
           </mesh>
         ))}

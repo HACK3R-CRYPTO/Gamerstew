@@ -1,0 +1,42 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {chromium}=require("playwright");
+const {build}=require("esbuild");
+test("phone map rotates with the camera, tracks meters and keeps touch controls clear", async t=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROME});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:320,height:568},deviceScaleFactor:2.625});
+  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:"jsx",contents:`
+    import {createRoot} from "react-dom/client";
+    import Minimap from "./app/world/Minimap";
+    import BreakerMeter from "./app/world/BreakerMeter";
+    import {worldControls as wc,mapTraffic} from "./app/world/controls";
+    import {timing} from "./app/world/restore";
+    wc.guide={x:0,z:-20,active:true};
+    window.wc=wc;window.timing=timing;
+    mapTraffic.push({x:1.5,z:7,dir:1});
+    const root=createRoot(document.querySelector("main"));
+    window.render=mode=>root.render(mode==="meter"?<BreakerMeter saving={false}/>:<Minimap mode={mode}/>);
+    window.render("restore");
+  `},bundle:true,jsx:"automatic",write:false});
+  await page.setContent("<main></main>");
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.getByText("20 m").waitFor();
+  const map=page.locator("canvas");
+  assert.equal(await map.evaluate(c=>c.width),200);
+  assert.equal(await map.evaluate(c=>getComputedStyle(c).pointerEvents),"none");
+  const first=await map.evaluate(c=>c.toDataURL());
+  await page.evaluate(()=>{wc.camYaw=Math.PI/2;wc.guide.z=-19});
+  await page.getByText("19 m").waitFor();
+  assert.notEqual(await map.evaluate(c=>c.toDataURL()),first);
+  await page.evaluate(()=>window.render("meter"));
+  await page.getByText(/Tap FLIP/).waitFor();
+  await page.evaluate(()=>window.timing.lock=1);
+  await page.getByText(/Missed it/).waitFor();
+  await page.evaluate(()=>window.render("charge"));
+  await page.setViewportSize({width:812,height:375});
+  await page.getByText("19 m").waitFor();
+  const box=await map.boundingBox();
+  assert.ok(box.y+box.height<180);
+});

@@ -14,6 +14,8 @@
 // HOT per-frame state (activated/flash) lives here and is read in useFrame; the
 // HUD numbers live in the zustand store, pushed a few times a second.
 
+import { normalAt } from "./district";
+import { worldControls } from "./controls";
 import { create } from "zustand";
 
 export const BLACKOUT_LEVEL = 0.05; // residual moonlight before you restore anything
@@ -54,18 +56,11 @@ export function intensity(elapsed: number): number {
 export const VIP_INDEX = 5; // index into POWER_POINTS — a central one, [4.3, 2]
 
 // ── NEPA RAIDS: scripted drama spikes ─────────────────────────────────────────
-// Every so often NEPA "raids" the area and a CLUSTER of lit breakers trips into
-// warning at once, with a loud callout. Raids only start once half the street is
-// lit, come sooner + bigger as the night drags on (intensity), and are suppressed
-// during the finale. A real set-piece that punctuates the triage grind.
+// Raids pick a nearby lit breaker and become more frequent over time.
 export const RAID_MIN_FRAC = 0.5;
 export function nextRaidDelay(inten: number): number {
   return 24 - inten * 13 + Math.random() * 6; // ~24s early → ~11s late
 }
-export function raidSize(inten: number): number {
-  return 2 + Math.round(inten * 2); // 2 → 4 breakers at once
-}
-
 // ── Near-miss dodging ─────────────────────────────────────────────────────────
 // Slip past a speeding car (just outside its hit box) and you bank a DODGE.
 // Consecutive dodges without getting hit stack a streak that pays more, so the
@@ -92,20 +87,22 @@ export function nextSurgeDelay(frac: number): number {
   return 15 - t * 5 + Math.random() * 2;
 }
 
-// Power points down both sidewalks (x just off the curb, varied z), clear of the
-// parked cars/danfo. ~10 points → a satisfying "light it all" sweep.
+// Six cabinets on the main road, two each in Oshodi and Ajegunle.
 export const POWER_POINTS: [number, number][] = [
-  [-4.3, -44],
-  [4.3, -36],
-  [-4.3, -26],
-  [4.3, -16],
-  [-4.3, -8],
-  [4.3, 2],
-  [-4.3, 10],
-  [4.3, 20],
-  [-4.3, 30],
-  [4.3, 40],
+  [-4.3,-26], [4.3,-17], [-22,-4.3], [22,-4.3], [-4.3,-8],
+  [4.3,2], [-4.3,10], [4.3,20], [-14,4.3], [14,4.3],
 ];
+
+export function breakerFrame(i:number){
+  const [x,z]=POWER_POINTS[i];
+  return {x,z,...normalAt(x,z)};
+}
+
+// Give a new player a switch within reach before they need to cross traffic.
+export const ENTRY_BREAKER = 4;
+export const ENTRY_X = POWER_POINTS[ENTRY_BREAKER][0] + 1.01;
+export const ENTRY_Z = POWER_POINTS[ENTRY_BREAKER][1];
+export let restoreRound = 0;
 
 export interface PointHot {
   on: boolean;
@@ -137,23 +134,19 @@ export function resetPointState() {
 // Once you've lit enough of the street, breakers you already flipped start to
 // DESTABILISE one by one — each gives a visible WARNING (amber pulse + rising
 // tone), then a CRITICAL last second (red fast-flash + alarm), then TRIPS back to
-// dark if you don't run back and re-tap it in time. Multiple can be dying at once,
-// so every second is a choice: push forward to light a new breaker, or sprint back
-// to save the ones about to go. Decay comes sooner the more you've lit, but the
-// rate PLATEAUS so the street stays holdable, not an impossible treadmill.
+// dark if you miss the rescue. The warning includes travel time.
 export const DECAY_START_FRAC = 0.35; // triage pressure begins once this fraction is lit
-export const WARN_TIME = 2.6; // seconds a breaker flickers in warning before it trips
+export const WARN_TIME = 2.6; // base reaction window in seconds before adding travel
 export const CRITICAL_TIME = 1.0; // the last seconds of a warning = critical (alarm)
 export const CLUTCH_WINDOW = 0.9; // saving with ≤ this much time left pays a CLUTCH bonus
 export const CLUTCH_BONUS = 14;
 export const SAVE_BONUS = 5; // a normal stabilise (keeps defence rewarding)
 
 // Seconds until a freshly-lit breaker next destabilises, given the fraction lit
-// AND the time-pressure (inten). ~9s early → ~5s by coverage, minus up to ~3.5s
-// more as the night drags on, floored at 2.6s so it's always humanly savable.
+// and the time pressure. Allow time to cross the district on foot.
 export function nextDecayDelay(frac: number, inten = 0): number {
   const t = Math.max(0, Math.min(1, (frac - DECAY_START_FRAC) / (1 - DECAY_START_FRAC)));
-  return Math.max(2.6, 9 - t * 4 - inten * 3.5 + Math.random() * 3);
+  return Math.max(28, 44 - t * 10 - inten * 6 + Math.random() * 6);
 }
 
 // ── BROWNOUT meter: the whole-grid pressure gauge ────────────────────────────
@@ -168,20 +161,9 @@ export const BROWNOUT_TRIP_JOLT = 0.13; // instant meter SPIKE every time a brea
 // so each trip visibly shoves the grid toward collapse (failing your core job bites)
 
 // ── MEGA-SURGE finale ─────────────────────────────────────────────────────────
-// Lighting the LAST breaker no longer wins on the spot — it triggers NEPA's final
-// assault. For MEGASURGE_HOLD seconds the whole grid fights to collapse: breakers
-// trip fast and in bunches (brownout is disarmed so the pressure is the TRIPS
-// themselves, not a second meter), and you must keep EVERY one lit. The hold timer
-// only advances while the street is 100% lit, so a trip pauses — not resets — your
-// progress until you sprint it back up. Hold the full street for the duration and
-// the night is yours, with a MEGASURGE_BONUS for surviving the onslaught. This is
-// the mode's climax: the "light don come, light don go" fight at its loudest.
+// The hold timer pauses until all ten are lit and stable.
 export const MEGASURGE_HOLD = 6; // seconds of a fully-lit street you must hold to win
 export const MEGASURGE_BONUS = 120; // survival reward folded into the win score
-export const MEGA_MAX_WARN = 2; // cap on breakers dying at once in the finale. Sim-tuned:
-// at 2, any player who actively saves wins (even ~1.1s reactions) while an idle one
-// always fails; at 3 there's an unfair cliff. The real client adds run-distance +
-// traffic the sim ignores, so 2 reads as tense-but-fair, not rigged.
 /** Decay re-roll during the finale — fast + staggered so trips keep coming. */
 export function megaDecayDelay(): number {
   return 0.8 + Math.random() * 1.8;
@@ -318,6 +300,17 @@ export const useRestoreStore = create<RestoreStore>((set) => ({
   revived: false,
   start: () => {
     resetPointState();
+    resetTiming();
+    restoreRound++;
+    worldControls.playerPos.set(ENTRY_X, 0, ENTRY_Z);
+    worldControls.input.x = worldControls.input.z = 0;
+    worldControls.stun = worldControls.invuln = worldControls.shake = 0;
+    worldControls.playerSpeed = 0;
+    worldControls.respawn = null;
+    worldControls.react = "";
+    worldControls.zap = worldControls.gesture = worldControls.actionTap = false;
+    worldControls.lit = BLACKOUT_LEVEL;
+    worldControls.guide.active = false;
     set({ hold: false, revived: false, mode: "playing", elapsed: 0, restored: 0, total: POWER_POINTS.length, lives: LIVES_START, pStreak: 0, dodges: 0, dodgeStreak: 0, dodgeBonus: 0, chain: 0, brownout: 0, saves: 0, megaActive: false, mega: 0, intensity: 0, vipLit: false, vipWarn: false, raidKey: 0, nearIdx: null, nearWarn: false, summary: null });
   },
   finish: (summary) => set({ mode: summary.won ? "won" : "over", summary, nearIdx: null }),

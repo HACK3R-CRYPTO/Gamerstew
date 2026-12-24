@@ -44,7 +44,6 @@ const FIT: Record<CarKind, [number, number, number]> = {
   suv: [1.25, 1.32, 1.76],
   hatch: [1.3, 1.25, 1.43],
 };
-Object.values(FILE).forEach((f) => useGLTF.preload(BASE + f));
 
 const GLASS = new THREE.Color("#221f33");
 const LAMP = new THREE.Color("#fff3cf");
@@ -589,7 +588,6 @@ function decalSheet(items: Decal[], makeMat: (map: THREE.Texture) => THREE.Mater
 }
 
 const DANFO_URL = "/world/models/danfo.glb";
-useGLTF.preload(DANFO_URL);
 
 /**
  * The Lagos danfo. The body is our own model (tools/blender/danfo.py → danfo.glb):
@@ -735,8 +733,6 @@ export function DanfoBus({ variant = 0, speed = 0, full = 0.8 }: { variant?: num
 const PLAYER_IN_KEKE = 1; // matched to the on-foot player scale below
 const KEKE_URL = "/world/models/keke.glb";
 const OKADA_URL = "/world/models/okada-bike.glb";
-useGLTF.preload(KEKE_URL);
-useGLTF.preload(OKADA_URL);
 const KEKE_PAINT = ["#f7b500", "#ffc21a", "#f2a400", "#ffd034", "#f7b500", "#eeb211"];
 const CANOPY = ["#15131b", "#15131b", "#14224f", "#4a1024", "#0f3b25", "#3b3b46", "#5b2a8a"];
 const BIKE_PAINT = ["#e11d48", "#2563eb", "#15131b", "#16a34a", "#f97316", "#7c3aed", "#0ea5e9", "#facc15"];

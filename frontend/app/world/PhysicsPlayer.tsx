@@ -1,4 +1,10 @@
 "use client";
+import { workerLight } from "./workLight";
+import { playStep } from "./audio";
+import { stride, type Gait } from "./stride";
+import { Suspense } from "react";
+import Linepack from "./Linepack";
+import { contactMap } from "./surfaces";
 
 // ─── Physics-driven character (Rapier kinematic character controller) ────────
 // This is the FREE-ROAM character. Unlike the old Player.tsx (hand-coded
@@ -30,7 +36,6 @@ const MOVE_SPEED = 3.6; // m/s — a controlled jog
 const ACCEL = 11;
 const DECEL = 14;
 const LEAN_MAX = 0.17;
-const CLIP_RUN_SPEED = 4.46; // measured run-clip ground speed → feet lock to travel
 const PLAYER_SCALE = 1.0;
 
 // Capsule: radius + half-height of the straight section. Body origin is the
@@ -63,7 +68,8 @@ export default function PhysicsPlayer() {
   const vel = useRef(new THREE.Vector3());
   const desiredVel = useRef(new THREE.Vector3());
   const leanX = useRef(0);
-  const wasMoving = useRef(false);
+  const feet = useRef({ half: 0, x: 0, z: 0 });
+  const gait = useRef<Gait>("Idle");
   const wasDriving = useRef(false);
   const didInitCam = useRef(false);
   const wasMobileRig = useRef(false);
@@ -136,19 +142,7 @@ export default function PhysicsPlayer() {
       mesh.frustumCulled = false;
       const std = mesh.material as THREE.MeshStandardMaterial;
       if (std && std.isMaterial) {
-        std.onBeforeCompile = (shader) => {
-          shader.uniforms.uRimColor = { value: new THREE.Color("#ffe6c0") };
-          shader.uniforms.uRimStrength = { value: 0.32 };
-          shader.fragmentShader =
-            "uniform vec3 uRimColor;\nuniform float uRimStrength;\n" +
-            shader.fragmentShader.replace(
-              "#include <opaque_fragment>",
-              `#include <opaque_fragment>
-               float rim = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
-               gl_FragColor.rgb += rim * uRimColor * uRimStrength;`,
-            );
-        };
-        std.needsUpdate = true;
+        workerLight(std);
       }
     });
   }, [scene]);
@@ -288,7 +282,7 @@ export default function PhysicsPlayer() {
     moveV.current.addScaledVector(camForward.current, -z);
     moveV.current.addScaledVector(camRight.current, x);
     const hasInput = moveV.current.lengthSq() > 0.0004;
-    if (hasInput) moveV.current.normalize();
+    moveV.current.clampLength(0, 1);
 
     desiredVel.current.copy(moveV.current).multiplyScalar(hasInput ? MOVE_SPEED : 0);
     vel.current.lerp(desiredVel.current, 1 - Math.exp(-(hasInput ? ACCEL : DECEL) * dt));
@@ -333,7 +327,11 @@ export default function PhysicsPlayer() {
 
     // Drive the visual group (child of nothing in R3F — we place it ourselves to
     // match the physics body, since the RigidBody here is in another subtree).
-    g.position.set(t.x, t.y - FEET_OFF, t.z);
+    const floor = t.y - FEET_OFF;
+    // Smooth the capsule controller’s discrete autostep at the kerb.
+    const y = Math.abs(floor - g.position.y) > .32 ? floor : THREE.MathUtils.damp(g.position.y, floor, 23, dt);
+    g.position.set(t.x, y, t.z);
+    worldControls.playerPos.y = y;
     g.rotation.y = heading.current;
     worldControls.playerYaw = heading.current;
     worldControls.playerSpeed = speed;
@@ -342,19 +340,7 @@ export default function PhysicsPlayer() {
     // Animation: idle ↔ run crossfade + feet-locked timescale.
     const idle = idleKey.current ? actions[idleKey.current] : undefined;
     const run = runKey.current ? actions[runKey.current] : undefined;
-    const moving = speed > 0.12;
-    if (moving !== wasMoving.current) {
-      if (moving) {
-        run?.reset().setEffectiveWeight(1).fadeIn(0.15).play();
-        idle?.fadeOut(0.15);
-      } else {
-        idle?.reset().setEffectiveWeight(1).fadeIn(0.15).play();
-        run?.fadeOut(0.15);
-      }
-      wasMoving.current = moving;
-    }
-    if (run) run.timeScale = THREE.MathUtils.clamp(speed / CLIP_RUN_SPEED, 0.2, 1.4);
-    if (!moving && run && run.isRunning() && run.getEffectiveWeight() < 0.02) run.stop();
+    gait.current = stride(speed, gait.current, feet.current, g.position, playStep, idle, actions.Walk, run);
 
     // ── Dev cinematic camera: when a capture script sets __cineActive, it drives
     // the camera itself — skip the follow so it isn't overridden (mirrors Player). ──
@@ -386,7 +372,7 @@ export default function PhysicsPlayer() {
     smoothTarget.current.z += (tz - smoothTarget.current.z) * k;
     smoothTarget.current.y = TARGET_Y;
     if (worldControls.mobileRig) {
-      applyMobileRig(tallRef.current ? 7.2 : 8.5);
+      applyMobileRig(tallRef.current ? 6.45 : 8.5);
     } else {
       camera.position.x += smoothTarget.current.x - prevX;
       camera.position.z += smoothTarget.current.z - prevZ;
@@ -414,11 +400,12 @@ export default function PhysicsPlayer() {
       <group ref={group} scale={PLAYER_SCALE} position={SPAWN}>
         <group ref={leanRef}>
           <primitive object={scene} />
+        <Suspense fallback={null}><Linepack rig={scene} /></Suspense>
         </group>
         <pointLight position={[0, 1.9, 0.5]} color="#ffe0a8" intensity={6} distance={6.5} decay={2} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
-          <ringGeometry args={[0.62, 0.82, 40]} />
-          <meshBasicMaterial color="#ffd48a" transparent opacity={0.4} toneMapped={false} depthWrite={false} />
+          <planeGeometry args={[1.36,1.1]} />
+          <meshBasicMaterial map={contactMap()} transparent toneMapped={false} depthWrite={false} />
         </mesh>
       </group>
     </>

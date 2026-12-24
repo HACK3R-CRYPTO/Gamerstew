@@ -8,13 +8,14 @@
 // Each device shares ONE emissive "glow" material across its lit parts; the
 // GameDirector-owned hot state (deviceState[idx]: progress / cooldown / flash)
 // drives that glow, the spinning blades, a flat ground ring marking the charge
-// radius, and a billboard progress bar. All in useFrame, no React re-renders.
+// radius and charge strips on the kiosk. All in useFrame, no React re-renders.
 
 import { useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 const _tagAt = new THREE.Vector3();
+import { grip } from "./fieldPose";
 import { worldControls } from "./controls";
 import { DEVICES, STATION, SOCKET_COUNT, live, hands, naira, rush, perks, type DeviceDef } from "./game";
 import { GA } from "./theme";
@@ -143,16 +144,13 @@ const LIES_DOWN = new Set(["fan", "fridge"]);
 /** The charging table is drawn this much bigger than it was modelled, so it reads from the follow camera. */
 const TABLE_SCALE = 1.4;
 const TABLE_TOP = 0.16 + 0.47 * TABLE_SCALE;
-const BAR_W = 1.1;
 
-// One device. It lives at its spot, rides above your head while carried, and sits
+// One device. It lives at its spot, rides in the hands or overhead while carried, and sits
 // on its socket while charging, with a fill bar that turns green when full.
 function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
   const root = useRef<THREE.Group>(null);
   const bladeRef = useRef<THREE.Group>(null);
   const label = useRef<THREE.Mesh>(null);
-  const bar = useRef<THREE.Group>(null);
-  const fill = useRef<THREE.Mesh>(null);
   const ring = useRef<THREE.Mesh>(null);
   const camera = useThree((s) => s.camera);
   const inner = useRef<THREE.Group>(null);
@@ -168,11 +166,8 @@ function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
   const glowMat = useMemo(() => new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 0.4, roughness: 0.4 }), [def.color]);
   const labelTex = useMemo(() => getLabelTexture(def.icon, naira(def.value), def.color), [def]);
   const labelMat = useMemo(() => new THREE.MeshBasicMaterial({ map: labelTex, transparent: true, depthWrite: false, toneMapped: false, fog: false }), [labelTex]);
-  const fillMat = useMemo(() => new THREE.MeshBasicMaterial({ color: GA.gold, toneMapped: false, fog: false }), []);
-  const backMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#0a0120", transparent: true, opacity: 0.8, toneMapped: false, fog: false }), []);
   const ringMat = useMemo(() => new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }), [def.color]);
   const gold = useMemo(() => new THREE.Color(GA.gold), []);
-  const green = useMemo(() => new THREE.Color(GA.green), []);
   const baseCol = useMemo(() => new THREE.Color(def.color), [def.color]);
   const top = (BAR_Y[def.id] ?? 1) * DEVICE_SCALE;
 
@@ -194,17 +189,16 @@ function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
       const p = worldControls.playerPos;
       const yaw = worldControls.playerYaw;
       const step = Math.sin(t * 11) * 0.025 * Math.min(1, worldControls.playerSpeed / 2); // it bobs with your stride, and is still when you are
-      // Everything rides up on your head, steadied with both hands, the way
-      // loads are carried on the street. It is also the one place the camera,
-      // which sits behind and above you, can always see it.
-      want.set(p.x, 1.82 + step, p.z);
-      s = def.id === "fridge" ? 1.05 : def.id === "fan" ? 1.15 : def.id === "inverter" ? 1.25 : 1.5;
+      const load = grip(def.id);
+      const forward = load.high ? load.z : load.z - .02;
+      want.set(p.x + Math.sin(yaw)*forward, p.y + load.y + step - (load.high ? 0 : .09), p.z + Math.cos(yaw)*forward);
+      s = load.high ? (def.id === "fridge" ? .81 : .92) : .63;
       tilt.current = LIES_DOWN.has(def.id) ? -Math.PI / 2 : 0;
       wantYaw.current = yaw;
       lift = stand;
     } else if (d.where === "socket") {
       want.set(STATION[0] + 0.45, TABLE_TOP, STATION[1] + SLOT_X[d.socket] * TABLE_SCALE);
-      s = def.id === "fridge" ? 1.0 : def.id === "fan" ? 1.15 : 1.5;
+      s = def.id === "fridge" ? .91 : 1.04;
       wantYaw.current = -Math.PI / 2; // facing the road
       tilt.current = 0;
       lift = stand;
@@ -216,12 +210,15 @@ function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
     if (!placed.current || d.respawn > 0) { g.position.copy(want); g.rotation.y = wantYaw.current; placed.current = true; }
     const k = 1 - Math.exp(-dt * (d.where === "carried" ? 16 : 9));
     const far = Math.hypot(want.x - g.position.x, want.z - g.position.z);
-    g.position.x += (want.x - g.position.x) * k;
-    g.position.z += (want.z - g.position.z) * k;
+    // Lock to the player's stride after the initial lift. Repeated smoothing
+    // otherwise drags the appliance behind the hands by a full running step.
+    const follow = d.where === "carried" && d.pulse < .5 ? 1 : k;
+    g.position.x += (want.x - g.position.x) * follow;
+    g.position.z += (want.z - g.position.z) * follow;
     // a little arc while it is travelling between places
-    g.position.y += (want.y + Math.min(0.5, far * 0.3) - g.position.y) * k;
+    g.position.y += (want.y + (follow === 1 ? 0 : Math.min(0.5, far * 0.3)) - g.position.y) * follow;
     let dy = wantYaw.current - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    g.rotation.y += dy * k;
+    g.rotation.y += dy * follow;
     if (inner.current) {
       inner.current.position.y += (-lift - inner.current.position.y) * k;
       inner.current.rotation.x += (tilt.current - inner.current.rotation.x) * k;
@@ -254,16 +251,6 @@ function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
       ring.current.visible = d.where === "home";
       ringMat.opacity = 0.35 + Math.sin(t * 3 + idx) * 0.2;
     }
-    // charge bar: only in a socket
-    if (bar.current && fill.current) {
-      bar.current.visible = d.where === "socket";
-      bar.current.quaternion.copy(g.quaternion).invert().multiply(camera.quaternion);
-      const f = Math.max(0.02, d.progress);
-      fill.current.scale.x = f;
-      fill.current.position.x = -(BAR_W * (1 - f)) / 2;
-      fillMat.color.copy(d.ready ? green : gold);
-      if (d.ready) bar.current.position.y = top + 0.5 + Math.sin(t * 7) * 0.06;
-    }
   });
 
   return (
@@ -285,14 +272,6 @@ function DeviceMesh({ def, idx }: { def: DeviceDef; idx: number }) {
       <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} material={ringMat}>
         <ringGeometry args={[0.62, 0.74, 28]} />
       </mesh>
-      <group ref={bar} position={[0, top + 0.5, 0]} scale={1 / DEVICE_SCALE} renderOrder={6}>
-        <mesh material={backMat}>
-          <planeGeometry args={[BAR_W + 0.12, 0.26]} />
-        </mesh>
-        <mesh ref={fill} position={[0, 0, 0.01]} material={fillMat}>
-          <planeGeometry args={[BAR_W, 0.16]} />
-        </mesh>
-      </group>
     </group>
     </>
   );
@@ -307,7 +286,7 @@ function makeSignTexture(): THREE.CanvasTexture | null {
   g.strokeStyle = "#ffd36a"; g.lineWidth = 14; g.strokeRect(12, 12, 1000, 232);
   g.fillStyle = "#ffd36a"; g.textAlign = "center"; g.textBaseline = "middle";
   g.font = "900 132px system-ui, -apple-system, 'Segoe UI', sans-serif";
-  g.fillText("⚡ CHARGE HERE", 512, 136);
+  g.fillText("⚡ CHARGE HERE", 512, 136, 870);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
@@ -318,16 +297,15 @@ function Station() {
   const table = useParts("station");
   const lamps = useRef<(THREE.Mesh | null)[]>([]);
   const halo = useRef<THREE.Mesh>(null);
-  const pillar = useRef<THREE.Mesh>(null);
+  const strips = useRef<(THREE.Mesh | null)[]>([]);
   const M = useMemo(() => {
     const signTex = getSignTexture();
     return {
+      base: new THREE.MeshStandardMaterial({ color: "#686673", roughness: .94 }),
       post: new THREE.MeshStandardMaterial({ color: "#3b2f57", roughness: 0.8 }),
       board: new THREE.MeshStandardMaterial({ color: GA.ink, roughness: 0.7 }),
       sign: new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false, fog: false }),
       bulbs: new THREE.MeshBasicMaterial({ color: GA.gold, toneMapped: false }),
-      paint: new THREE.MeshBasicMaterial({ map: signTex, transparent: true, opacity: 0.92, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
-      pillar: new THREE.MeshBasicMaterial({ color: GA.gold, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false }),
       halo: new THREE.MeshBasicMaterial({ color: GA.gold, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false }),
       lamps: SLOT_X.map(() => new THREE.MeshStandardMaterial({ color: "#222", emissive: "#000", emissiveIntensity: 1, roughness: 0.4 })),
     };
@@ -345,6 +323,13 @@ function Station() {
       for (let j = 0; j < live.length; j++) {
         if (live[j].where === "socket" && live[j].socket === s) { d = live[j]; break; }
       }
+      const strip = strips.current[s];
+      if (strip) {
+        const fill = d ? (d.ready ? 1 : Math.max(0.035, d.progress)) : 0;
+        strip.visible = fill > 0;
+        strip.scale.z = fill;
+        strip.position.z = SLOT_X[s] - 0.36 * (1 - fill);
+      }
       const m = M.lamps[s];
       if (!d) {
         m.emissive.copy(off);
@@ -360,9 +345,7 @@ function Station() {
     }
     // the board dims with the street: it is on NEPA's light like everything else
     M.sign.color.setScalar(0.35 + 0.65 * worldControls.lit);
-    M.paint.color.setScalar(0.4 + 0.6 * worldControls.lit);
     M.bulbs.color.copy(amber).multiplyScalar(powered ? 0.75 + Math.sin(t * 6) * 0.25 : 0.12);
-    if (pillar.current) { pillar.current.visible = wants; M.pillar.opacity = 0.16 + Math.sin(t * 3) * 0.07; }
     // the ground ring only shows when the box has business for you
     if (halo.current) {
       halo.current.visible = wants;
@@ -373,9 +356,18 @@ function Station() {
 
   return (
     <group position={[STATION[0] + 0.55, 0.16, STATION[1]]} userData={{ noBatch: true }}>
+      <mesh position={[0,-.086,0]} material={M.base} receiveShadow>
+        <boxGeometry args={[1.5,.172,4.42]} />
+      </mesh>
       <group scale={TABLE_SCALE}>
       {/* the table, the extension box, its cable: one mesh, from Blender */}
       {table.body && <mesh geometry={table.body.geometry} position={table.body.position} material={BODY_MAT} castShadow={quality().tier === "high"} receiveShadow />}
+      {SLOT_X.map((z, s) => (
+        <mesh key={s} name={`dock-meter-${s}`} ref={el => { strips.current[s] = el; }}
+          position={[-0.47, 0.365, z]} material={M.lamps[s]}>
+          <boxGeometry args={[0.012, 0.052, 0.72]} />
+        </mesh>
+      ))}
       {/* a status light beside each socket */}
       {SLOT_X.map((z, s) => (
         <mesh key={s} ref={(el) => { lamps.current[s] = el; }} position={[0.3, 0.585, z + 0.2]} material={M.lamps[s]}>
@@ -400,17 +392,8 @@ function Station() {
       <mesh position={[0.66, 2.12, 0]} material={M.bulbs}>
         <boxGeometry args={[0.06, 0.07, 3.9]} />
       </mesh>
-      {/* The same words painted on the pavement in front of the table. The camera
-          looks down from behind you, so the ground is the surface it reads best. */}
-      <mesh position={[-1.75, 0.012, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} material={M.paint}>
-        <planeGeometry args={[4.4, 1.1]} />
-      </mesh>
-      {/* and a column of light when the box has business for you */}
-      <mesh ref={pillar} position={[-0.2, 3.2, 0]} material={M.pillar} renderOrder={3}>
-        <cylinderGeometry args={[0.5, 1.3, 6.4, 18, 1, true]} />
-      </mesh>
       {/* "come here" ring on the pavement in front of the box */}
-      <mesh ref={halo} rotation={[-Math.PI / 2, 0, 0]} position={[-0.55, 0.02, 0]} material={M.halo}>
+      <mesh ref={halo} rotation={[-Math.PI / 2, 0, 0]} position={[-0.55, -0.125, 0]} material={M.halo}>
         <ringGeometry args={[1.5, 1.72, 40]} />
       </mesh>
     </group>

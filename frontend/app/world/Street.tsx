@@ -1,12 +1,10 @@
 "use client";
 
+import { asphaltMap, roadUV, pavementMap, pavementUV } from "./surfaces";
+
 // ─── Lagos street base: palette road + green/white kerb + sidewalks ──────────
-// 1 three unit = 1 metre. The street runs along Z. Every surface is a flat
-// palette colour from theme.ts (no photo textures) so the road sits in the same
-// stylised world as the buildings and cars. The signature detail is the real
-// Lagos kerb: alternating green/white blocks, which also happens to be the
-// GameArena green. Desktop keeps a soft wet reflection so lit windows and the
-// breaker glow bounce off the tarmac at night.
+// One unit is a metre. Shared, tiled maps cover both rendering tiers.
+// The high tier also reflects the illuminated shopfronts.
 
 import { useMemo } from "react";
 import { MeshReflectorMaterial } from "@react-three/drei";
@@ -55,9 +53,9 @@ export default function Street({ isMobile = false }: { isMobile?: boolean }) {
   }, []);
 
   const matGround = useMemo(() => flat(WORLD.ground, { roughness: 1 }), []);
-  const matRoad = useMemo(() => flat(WORLD.road, { roughness: 0.95 }), []);
+  const matRoad = useMemo(() => flat(WORLD.road, { map: asphaltMap(), roughness: 0.87 }), []);
   const matGutter = useMemo(() => flat(WORLD.gutter, { roughness: 1 }), []);
-  const matWalk = useMemo(() => flat(WORLD.sidewalk, { roughness: 1 }), []);
+  const matWalk = useMemo(() => flat(WORLD.sidewalk, { roughness: 1, map: pavementMap() }), []);
   const matWalkEdge = useMemo(() => flat(WORLD.sidewalkEdge, { roughness: 1 }), []);
   const matLine = useMemo(() => flat(WORLD.roadLine, { roughness: 0.6, emissive: "#3a3410", emissiveIntensity: 0.2 }), []);
   const matKerbGreen = useMemo(() => flat(WORLD.kerb[0], { roughness: 0.9 }), []);
@@ -73,12 +71,13 @@ export default function Street({ isMobile = false }: { isMobile?: boolean }) {
       {/* Tarmac — soft wet reflection on desktop, flat on mobile. */}
       {isMobile ? (
         <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow material={matRoad}>
-          <planeGeometry args={[ROAD_WIDTH, STREET_LENGTH]} />
+          <planeGeometry onUpdate={roadUV} args={[ROAD_WIDTH, STREET_LENGTH]} />
         </mesh>
       ) : (
         <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[ROAD_WIDTH, STREET_LENGTH]} />
+          <planeGeometry onUpdate={roadUV} args={[ROAD_WIDTH, STREET_LENGTH]} />
           <MeshReflectorMaterial
+            map={asphaltMap()}
             resolution={512}
             blur={[320, 120]}
             mixBlur={1.4}
@@ -132,7 +131,7 @@ export default function Street({ isMobile = false }: { isMobile?: boolean }) {
           (the sidewalks, kerb and gutter all stop either side of it). */}
       {[-1, 1].map((s) => (
         <mesh key={s} rotation={[-Math.PI / 2, 0, 0]} position={[s * (ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2), 0.001, 0]} receiveShadow material={matRoad}>
-          <planeGeometry args={[SIDEWALK_WIDTH + 0.2, JUNCTION * 2]} />
+          <planeGeometry onUpdate={roadUV} args={[SIDEWALK_WIDTH + 0.2, JUNCTION * 2]} />
         </mesh>
       ))}
 
@@ -145,7 +144,7 @@ export default function Street({ isMobile = false }: { isMobile?: boolean }) {
             </mesh>
             {/* raised sidewalk */}
             <mesh position={[s * (ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2), 0.08, zc]} receiveShadow castShadow material={matWalk}>
-              <boxGeometry args={[SIDEWALK_WIDTH, 0.16, SEG_LEN]} />
+              <boxGeometry onUpdate={pavementUV} args={[SIDEWALK_WIDTH, 0.16, SEG_LEN]} />
             </mesh>
             {/* lighter edge slab */}
             <mesh position={[s * (ROAD_WIDTH / 2 + 1.05), 0.165, zc]} receiveShadow material={matWalkEdge}>

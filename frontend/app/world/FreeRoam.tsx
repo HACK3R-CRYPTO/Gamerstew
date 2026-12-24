@@ -1,8 +1,7 @@
 "use client";
 
 // ─── FreeRoam — the physics layer for the open street ───────────────────────
-// Wraps a Rapier <Physics> world around the free-roam character + a rideable
-// keke, plus INVISIBLE colliders that mirror the visual street: the ground, the
+// Wraps a Rapier <Physics> world around the free-roam character plus INVISIBLE colliders that mirror the visual street: the ground, the
 // raised kerbs (you step up onto them), the building fronts on each side, the
 // ends of the block, and the parked vehicles. The visual world (Street,
 // buildings, vehicles) stays rendered in Scene.tsx as before; these colliders
@@ -12,10 +11,8 @@
 
 import { Physics, RigidBody, CuboidCollider, CylinderCollider } from "@react-three/rapier";
 import PhysicsPlayer from "./PhysicsPlayer";
-import RideKeke from "./RideKeke";
 
-// Parked-vehicle colliders (mirror Scene.tsx + Cars.tsx). The ridable keke owns
-// its own body, so its spot (≈2.4, 9) is deliberately left out here.
+// Parked-vehicle colliders (mirror Scene.tsx + Cars.tsx).
 const VEHICLES: { x: number; z: number; r: number; h: number }[] = [
   { x: 3.1, z: -6, r: 1.85, h: 1.3 }, // danfo
   { x: -2.6, z: 22, r: 1.85, h: 1.3 }, // danfo
@@ -47,8 +44,9 @@ export default function FreeRoam({ debug = false }: { debug?: boolean }) {
         <CuboidCollider args={[4.5, 0.1, 24.5]} position={[45, -0.1, 20]} />
         <CuboidCollider args={[27, 0.1, 4.5]} position={[22.5, -0.1, 40]} />
         {/* Raised kerbs on the main street. */}
-        <CuboidCollider args={[1.75, 0.08, 60]} position={[6.25, 0.08, 0]} />
-        <CuboidCollider args={[1.75, 0.08, 60]} position={[-6.25, 0.08, 0]} />
+        {[-6.25, 6.25].map(x => [-32.25, 32.25].map(z => (
+          <CuboidCollider key={`${x}/${z}`} args={[1.75, 0.08, 27.75]} position={[x, 0.08, z]} />
+        )))}
         {/* Building fronts — both split to leave the crossroads mouths open (z ±6).
             The right (+X) front also opens at z 35.5..44.5 for the north connector. */}
         <CuboidCollider args={[0.4, 3, 14.75]} position={[8.4, 3, 20.75]} />
@@ -85,7 +83,6 @@ export default function FreeRoam({ debug = false }: { debug?: boolean }) {
       ))}
 
       <PhysicsPlayer />
-      <RideKeke />
     </Physics>
   );
 }
