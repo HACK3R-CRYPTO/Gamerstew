@@ -10,14 +10,36 @@
 // only begins then, and it (plus every cue) is wrapped in try/catch so a blocked
 // or missing file can never break the world. A mute flag stops/ducks everything.
 
+let garage: HTMLAudioElement | null = null;
+let bump: HTMLAudioElement | null = null;
+let arc: HTMLAudioElement | null = null;
+let sole: HTMLAudioElement | null = null;
+let plug: HTMLAudioElement | null = null;
+let surge: HTMLAudioElement | null = null;
+let breaker: HTMLAudioElement | null = null;
 let cutClip: HTMLAudioElement | null = null;
 let upClip: HTMLAudioElement | null = null;
 let bed: HTMLAudioElement | null = null;
-// Lagos street ambience (traffic/horns/conductors). Drop a looping mp3 at
-// /world/audio/road-ambient.mp3 and it auto-plays under the game modes; if the
-// file is absent, play() just rejects and it stays silent (safe no-op).
+// The original Lagos road recording carries the conductor calls. Only one
+// street loop plays, with the quieter market recording as an offline fallback.
 let roadBed: HTMLAudioElement | null = null;
 const ROAD_VOLUME = 0.12;
+let activeCall: SpeechSynthesisUtterance | null = null;
+
+// Keep the recording's place while a foreground line has priority. The
+// muted property also works on phones that ignore element volume changes.
+function syncRoadVoice() {
+  if (roadBed) roadBed.muted = Boolean(activeCall) ||
+    [garage, cutClip, upClip, comotClip].some(clip => clip && !clip.paused && !clip.ended);
+}
+
+function makeVoice(src: string, volume: number) {
+  const clip = make(src, {volume});
+  for (const event of ["playing", "pause", "ended", "error"]) {
+    clip?.addEventListener(event, syncRoadVoice);
+  }
+  return clip;
+}
 
 let mounted = true; // false once the world unmounts (hard stop)
 let muted = false; // user mute toggle
@@ -40,8 +62,9 @@ function make(src: string, opts: { loop?: boolean; volume: number }) {
 }
 
 function playCue(a: HTMLAudioElement | null) {
-  if (!a || !mounted || muted) return;
+  if (!a || !mounted || muted || !armed || document.hidden) return;
   try {
+    if (a===upClip || a===cutClip) garage?.pause();
     a.currentTime = 0;
     const p = a.play();
     if (p && typeof p.catch === "function") p.catch(() => {});
@@ -66,7 +89,7 @@ function fadeBedTo(target: number) {
 }
 
 function startBed() {
-  if (!bed || !mounted || muted || !armed) return;
+  if (!bed || !mounted || muted || !armed || document.hidden) return;
   try {
     bed.volume = 0;
     const p = bed.play();
@@ -79,15 +102,31 @@ function startBed() {
 
 /** Create the audio elements (idempotent). */
 export function initWorldAudio() {
-  if (!cutClip) cutClip = make("/world/audio/cut.mp3", { volume: 0.8 });
-  if (!upClip) upClip = make("/world/audio/up.mp3", { volume: 0.8 });
+  if (!garage) garage = makeVoice("/world/audio/oshodi.mp3", .76);
+  if (!bump) bump = make("/world/audio/bump.mp3", {volume:.72});
+  if (!arc) arc = make("/world/audio/arc.mp3", {volume:.49});
+  if (!sole) sole = make("/world/audio/step.mp3", { volume: .22 });
+  if (!plug) plug = make("/world/audio/plug.mp3", { volume: 0.82 });
+  if (!surge) surge = make("/world/audio/surge.mp3", { volume: 0.56 });
+  if (!breaker) breaker = make("/world/audio/breaker.mp3", { volume: 0.65 });
+  if (!cutClip) cutClip = makeVoice("/world/audio/cut.mp3", .8);
+  if (!upClip) upClip = makeVoice("/world/audio/up.mp3", .8);
   if (!bed) bed = make("/world/audio/nepa-beat.mp3", { loop: true, volume: 0 });
-  if (!roadBed) roadBed = make("/world/audio/road-ambient.mp3", { loop: true, volume: ROAD_VOLUME });
+  if (!roadBed) {
+    const recording = make("/world/audio/road-ambient.mp3", {loop:true, volume:ROAD_VOLUME});
+    roadBed = recording;
+    recording?.addEventListener("error", () => {
+      if (roadBed !== recording || !mounted) return;
+      roadBed = make("/world/audio/market.mp3", {loop:true, volume:ROAD_VOLUME});
+      startRoad();
+    }, {once:true});
+  }
 }
 
 function startRoad() {
-  if (!roadBed || !mounted || muted || !armed) return;
+  if (!roadBed || !mounted || muted || !armed || document.hidden) return;
   try {
+    syncRoadVoice();
     roadBed.volume = ROAD_VOLUME;
     const p = roadBed.play();
     if (p && typeof p.catch === "function") p.catch(() => {}); // missing file / blocked → silent
@@ -101,8 +140,12 @@ function startRoad() {
 export function armWorldAudio() {
   if (armed) return;
   armed = true;
+  // Leave room for the opening calls before proximity chatter starts.
+  voiceReadyAt = performance.now() + 7000;
   initWorldAudio();
+  startMotor();
   startBed();
+  playCue(garage);
   startRoad();
 }
 
@@ -111,8 +154,27 @@ export function playNepaCut() {
   playCue(cutClip);
 }
 
+export function playStep(running: boolean, right: boolean) {
+  if (!sole || !mounted || muted || !armed || document.hidden) return;
+  sole.volume = running ? .28 : .17;
+  sole.playbackRate = (running ? 1.08 : .94) + (right ? .04 : -.04);
+  playCue(sole);
+}
+
+export function playSocket() {
+  initWorldAudio();
+  playCue(plug);
+}
+
+export function playSwitch() {
+  initWorldAudio();
+  playCue(breaker);
+  playCue(surge);
+}
+
 export function playNepaUp() {
   initWorldAudio();
+  playCue(breaker);
   playCue(upClip);
 }
 
@@ -147,7 +209,7 @@ function buildGraph(ctx: AudioContext) {
 }
 
 function ensureCtx(): AudioContext | null {
-  if (!armed || muted || !mounted || typeof window === "undefined") return null;
+  if (!armed || muted || !mounted || typeof window === "undefined" || document.hidden) return null;
   try {
     const Ctor = window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -275,16 +337,17 @@ export function playHit(perfect: boolean, combo = 0, pan = 0, step = -1) {
   }
 }
 
-/** A mistimed tap — NEPA shocks you: a harsh electric zap (sawtooth sweeping
- *  down + a bandpass crackle + a low thud). */
+export function playCollision() {
+  initWorldAudio();
+  playCue(bump);
+  haptic([50,25,22]);
+}
+
 export function playMiss(pan = 0) {
+  initWorldAudio();
+  if (arc) arc.volume = .5 - .1 * Math.min(1, Math.abs(pan));
+  playCue(arc);
   haptic([35, 25, 45, 25, 70]);
-  const ctx = ensureCtx();
-  if (!ctx || !master) return;
-  const t = ctx.currentTime;
-  tone(ctx, { type: "sawtooth", f0: 420, f1: 55, at: t, dur: 0.3, peak: 0.2, lp: 2200, q: 6, pan });
-  noiseBurst(ctx, { at: t, dur: 0.26, peak: 0.16, bp0: 2600, bp1: 500, q: 3, pan }); // crackle
-  tone(ctx, { type: "square", f0: 72, at: t + 0.02, dur: 0.2, peak: 0.14, lp: 400, pan }); // thud
 }
 
 /** Generic bank chime (kept for any mode). */
@@ -352,7 +415,7 @@ export function playClutch(pan = 0) {
 // ── Reactive music bed ───────────────────────────────────────────────────────
 /** Drive the groove bed from a 0..1 level (Restore: swells as light returns). */
 export function setBedLevel(x: number) {
-  if (!bed || muted || !mounted || !armed) return;
+  if (!bed || muted || !mounted || !armed || document.hidden) return;
   try {
     if (typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(bedFade);
     if (bed.paused) {
@@ -486,9 +549,9 @@ function streetVoice(): SpeechSynthesisVoice | null {
   return cachedVoice;
 }
 export function streetShout(text: string, vol = 1, opts: { pitch?: number; rate?: number; gap?: number } = {}): boolean {
-  if (!armed || muted || !mounted || typeof window === "undefined" || !("speechSynthesis" in window)) return false;
+  if (!armed || muted || !mounted || typeof window === "undefined" || document.hidden || !("speechSynthesis" in window)) return false;
   const now = performance.now();
-  if (now < voiceReadyAt || window.speechSynthesis.speaking) return false;
+  if (now < voiceReadyAt || window.speechSynthesis.speaking || roadBed?.muted) return false;
   try {
     const u = new SpeechSynthesisUtterance(text);
     const v = streetVoice();
@@ -496,6 +559,15 @@ export function streetShout(text: string, vol = 1, opts: { pitch?: number; rate?
     u.volume = Math.max(0.1, Math.min(1, vol));
     u.rate = opts.rate ?? 1.18;
     u.pitch = opts.pitch ?? 0.9 + Math.random() * 0.35;
+    u.onstart = () => {
+      activeCall = u;
+      syncRoadVoice();
+    };
+    u.onend = u.onerror = () => {
+      if (activeCall !== u) return;
+      activeCall = null;
+      syncRoadVoice();
+    };
     window.speechSynthesis.speak(u);
     voiceReadyAt = now + (opts.gap ?? 5000);
     return true;
@@ -513,8 +585,8 @@ const DRIVER_SHOUTS = [
 let comotClip: HTMLAudioElement | null | undefined;
 /** A driver shouting at whoever is in the road. */
 export function driverShout(vol = 1): string | null {
-  if (!armed || muted || !mounted) return null;
-  if (comotClip === undefined) comotClip = make("/world/audio/comot-for-road.mp3", { volume: 0.9 });
+  if (!armed || muted || !mounted || document.hidden || window.speechSynthesis?.speaking || roadBed?.muted) return null;
+  if (comotClip === undefined) comotClip = makeVoice("/world/audio/comot-for-road.mp3", .9);
   const now = typeof performance !== "undefined" ? performance.now() : 0;
   if (comotClip && now >= voiceReadyAt && Math.random() < 0.7) {
     comotClip.volume = Math.max(0.25, Math.min(1, vol)) * 0.9;
@@ -534,16 +606,59 @@ export function conductorCall(route: string, vol = 1): boolean {
 }
 
 /** User mute toggle — ducks the bed and silences cues. */
-export function setWorldAudioMuted(v: boolean) {
-  muted = v;
-  if (muted) {
-    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
-    fadeBedTo(0);
-    try { roadBed?.pause(); } catch { /* ignore */ }
-  } else if (armed) {
+let motor: { gain: GainNode; pan: StereoPannerNode } | null = null;
+let loadingMotor: AudioContext | null = null;
+
+function startMotor() {
+  const ctx = ensureCtx();
+  if (!ctx || motor || loadingMotor === ctx || !ctx.createStereoPanner) return;
+  loadingMotor = ctx;
+  void fetch("/world/audio/generator.mp3")
+    .then(r => r.arrayBuffer()).then(data => ctx.decodeAudioData(data)).then(buffer => {
+      if (ctx !== actx || !master) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      const gain = ctx.createGain(), pan = ctx.createStereoPanner();
+      gain.gain.value = 0;
+      source.connect(gain).connect(pan).connect(master);
+      source.start();
+      motor = {gain, pan};
+    }).catch(() => { /* Ambient detail is optional on slow connections. */ })
+    .finally(() => { if (loadingMotor === ctx) loadingMotor = null; });
+}
+
+export function mixGenerator(distanceSquared: number, direction: number, lit: number) {
+  if (!motor || !actx || muted || !mounted || document.hidden) return;
+  const gain = (.33-.22*lit) * Math.max(0,1-distanceSquared/144) / (1+distanceSquared*.13);
+  motor.gain.gain.setTargetAtTime(gain,actx.currentTime,.08);
+  motor.pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,direction)),actx.currentTime,.06);
+}
+
+function updatePlayback() {
+  const silent = muted || document.hidden;
+  if (master) master.gain.value = silent ? 0 : .85;
+  if (silent) {
+    activeCall = null;
+    cancelAnimationFrame(bedFade);
+    for (const clip of [garage, bump, arc, sole, plug, surge, breaker,cutClip,upClip,comotClip,bed,roadBed]) clip?.pause();
+    window.speechSynthesis?.cancel();
+    void actx?.suspend().catch(() => {});
+  } else if (armed && mounted) {
+    const context = actx;
+    void context?.resume().then(() => {
+      // A tab can hide while an earlier resume is still in flight.
+      if (context === actx && (muted || document.hidden)) return context.suspend();
+    }).catch(() => {});
+    startMotor();
     startBed();
     startRoad();
   }
+}
+
+export function setWorldAudioMuted(v: boolean) {
+  muted = v;
+  updatePlayback();
 }
 
 export function isWorldAudioMuted() {
@@ -554,9 +669,11 @@ export function isWorldAudioMuted() {
  *  down so nothing lingers after leaving /world. */
 export function setWorldAudioEnabled(v: boolean) {
   mounted = v;
+  if (v) document.addEventListener("visibilitychange", updatePlayback);
+  else document.removeEventListener("visibilitychange", updatePlayback);
   if (!v) {
     if (typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(bedFade);
-    for (const a of [cutClip, upClip, bed, roadBed, comotClip ?? null]) {
+    for (const a of [garage, bump, arc, sole, plug, surge, breaker, cutClip, upClip, bed, roadBed, comotClip ?? null]) {
       try { a?.pause(); } catch { /* ignore */ }
     }
     try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
@@ -564,6 +681,12 @@ export function setWorldAudioEnabled(v: boolean) {
     actx = null;
     master = null;
     reverb = null;
+    motor = null;
+    activeCall = null;
+    garage = null;
+    roadBed = null;
+    voiceReadyAt = 0;
+    muted = false;
     armed = false;
   }
 }

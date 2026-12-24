@@ -23,6 +23,7 @@ import * as THREE from "three";
 import { GA, flat } from "./theme";
 import { worldControls } from "./controls";
 import { conductorCall } from "./audio";
+import { replaceOccupants, taxiOccupants } from "./Occupant";
 import SeatedPlayer from "./SeatedPlayer";
 
 export type CarKind = "van" | "taxi" | "sedan" | "suv" | "hatch";
@@ -44,7 +45,6 @@ const FIT: Record<CarKind, [number, number, number]> = {
   suv: [1.25, 1.32, 1.76],
   hatch: [1.3, 1.25, 1.43],
 };
-Object.values(FILE).forEach((f) => useGLTF.preload(BASE + f));
 
 const GLASS = new THREE.Color("#221f33");
 const LAMP = new THREE.Color("#fff3cf");
@@ -244,7 +244,7 @@ export function KitCar({
   const kit = useCarKit(kind, paint);
   const wheelRefs = useRef<(THREE.Mesh | null)[]>([]);
   const bodyRef = useRef<THREE.Group>(null);
-  const t = useRef(Math.random() * 10);
+  const t = useRef(0);
 
   const M = useMemo(
     () => ({
@@ -268,7 +268,7 @@ export function KitCar({
       bodyRef.current.position.y = v !== 0 ? Math.sin(t.current) * 0.012 * Math.min(1, Math.abs(v) / 4) : 0;
     }
     // Headlamps come up as the street goes dark.
-    M.head.emissiveIntensity = 0.9 + (1 - worldControls.lit) * 2.2;
+    setLamp(M.head, .9, 2.2);
   });
 
   const lampY = kit.h * 0.36;
@@ -465,11 +465,12 @@ function mergeInto(meshes: THREE.Mesh[], space: THREE.Matrix4): THREE.BufferGeom
   let o = 0;
   for (const p of parts) {
     const a = p.geo.getAttribute("position");
+    const vertex = p.geo.getAttribute("color");
     pos.set(a.array as Float32Array, o * 3);
     for (let i = 0; i < a.count; i++) {
-      col[(o + i) * 3] = p.color.r;
-      col[(o + i) * 3 + 1] = p.color.g;
-      col[(o + i) * 3 + 2] = p.color.b;
+      col[(o + i) * 3] = p.color.r * (vertex ? vertex.getX(i) : 1);
+      col[(o + i) * 3 + 1] = p.color.g * (vertex ? vertex.getY(i) : 1);
+      col[(o + i) * 3 + 2] = p.color.b * (vertex ? vertex.getZ(i) : 1);
     }
     o += a.count;
     p.geo.dispose();
@@ -504,7 +505,7 @@ function bakeVehicle(src: THREE.Object3D, lampMat: THREE.MeshStandardMaterial | 
     });
   let glassMat: THREE.Material | null = null;
   for (const part of src.children) {
-    if (!part.visible && part.name !== "driver") continue;
+    if (!part.visible) continue;
     if (/^wheel_\d$/.test(part.name)) {
       const ms: THREE.Mesh[] = [];
       sort(part, ms);
@@ -512,6 +513,7 @@ function bakeVehicle(src: THREE.Object3D, lampMat: THREE.MeshStandardMaterial | 
       const geo = mergeInto(ms, part.matrixWorld.clone().invert());
       if (!geo) continue;
       const w = new THREE.Mesh(geo, SOLID());
+      w.name = part.name;
       w.castShadow = true;
       // wheel node sits directly under the model root, so its local transform carries over
       w.position.copy(part.position);
@@ -537,7 +539,8 @@ function bakeVehicle(src: THREE.Object3D, lampMat: THREE.MeshStandardMaterial | 
     out.add(m);
     return m;
   };
-  add(solid, SOLID(), true);
+  const shell = add(solid, SOLID(), true);
+  if (shell) shell.name = "Vehicle body";
   if (glassMat) add(glass, glassMat, false);
   if (lampMat) add(lamps, lampMat, false);
   add(glow, GLOW(), false);
@@ -589,7 +592,6 @@ function decalSheet(items: Decal[], makeMat: (map: THREE.Texture) => THREE.Mater
 }
 
 const DANFO_URL = "/world/models/danfo.glb";
-useGLTF.preload(DANFO_URL);
 
 /**
  * The Lagos danfo. The body is our own model (tools/blender/danfo.py → danfo.glb):
@@ -657,6 +659,7 @@ export function DanfoBus({ variant = 0, speed = 0, full = 0.8 }: { variant?: num
         ? mesh.material.map((x) => own(x as THREE.MeshStandardMaterial))
         : own(mesh.material as THREE.MeshStandardMaterial);
     });
+    replaceOccupants(m, "danfo", v);
     const b = bakeVehicle(m, mats.get("lamp") ?? null);
     return { model: b.model, wheels: b.wheels, lamp: b.lamp };
   }, [scene, v, full, look]);
@@ -677,8 +680,8 @@ export function DanfoBus({ variant = 0, speed = 0, full = 0.8 }: { variant?: num
     );
     const paint = decalSheet(
       [
-        { tex: artTex("s", look.slogan, look.ink, look.accent, look.icons[0], look.icons[1], 1024, 104), w: 2.9, h: 0.3, pos: [0.948, 0.68, 0.3], rotY: Math.PI / 2 },
-        { tex: artTex("d", look.slogan2, look.ink2, look.accent, look.icons[2], look.icons[0], 640, 72), w: 1.7, h: 0.19, pos: [-0.948, 0.68, -1.3], rotY: -Math.PI / 2 },
+        { tex: artTex("s", look.slogan, look.ink, look.accent, look.icons[0], look.icons[1], 1024, 104), w: 2.1, h: 0.225, pos: [0.948, 0.67, 0.02], rotY: Math.PI / 2 },
+        { tex: artTex("d", look.slogan2, look.ink2, look.accent, look.icons[2], look.icons[0], 640, 72), w: 1.35, h: 0.17, pos: [-0.948, 0.68, -0.49], rotY: -Math.PI / 2 },
         { tex: artTex("r", look.rear, look.ink, look.accent, look.icons[2], 0, 512, 256, true), w: 1.25, h: 0.62, pos: [0, 0.86, -2.418], rotY: Math.PI },
       ],
       (map) => new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: 0.35, roughness: 0.7, flatShading: true }),
@@ -698,13 +701,13 @@ export function DanfoBus({ variant = 0, speed = 0, full = 0.8 }: { variant?: num
   );
 
   const body = useRef<THREE.Group>(null);
-  const t = useRef(Math.random() * 10);
-  const callT = useRef(4 + Math.random() * 10);
+  const t = useRef(0);
+  const callT = useRef(4 + v % 10);
   const wp = useRef(new THREE.Vector3());
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     const sp = typeof speed === "function" ? speed() : speed;
-    if (sp !== 0) for (const w of wheels) w.rotateY(-(sp * dt) / 0.37);
+    if (sp !== 0) for (const w of wheels) w.rotateY((sp * dt) / 0.37);
     if (body.current) {
       t.current += dt * (6 + Math.abs(sp));
       body.current.position.y = sp !== 0 ? Math.sin(t.current) * 0.014 * Math.min(1, Math.abs(sp) / 4) : 0;
@@ -718,7 +721,7 @@ export function DanfoBus({ variant = 0, speed = 0, full = 0.8 }: { variant?: num
         if (d < 9 && conductorCall(look.route, Math.max(0.35, 1 - d / 12))) callT.current = 14 + Math.random() * 12;
       }
     }
-    if (lamp) lamp.emissiveIntensity = 1.2 + (1 - worldControls.lit) * 3;
+    setLamp(lamp);
   });
 
   return (
@@ -735,8 +738,6 @@ export function DanfoBus({ variant = 0, speed = 0, full = 0.8 }: { variant?: num
 const PLAYER_IN_KEKE = 1; // matched to the on-foot player scale below
 const KEKE_URL = "/world/models/keke.glb";
 const OKADA_URL = "/world/models/okada-bike.glb";
-useGLTF.preload(KEKE_URL);
-useGLTF.preload(OKADA_URL);
 const KEKE_PAINT = ["#f7b500", "#ffc21a", "#f2a400", "#ffd034", "#f7b500", "#eeb211"];
 const CANOPY = ["#15131b", "#15131b", "#14224f", "#4a1024", "#0f3b25", "#3b3b46", "#5b2a8a"];
 const BIKE_PAINT = ["#e11d48", "#2563eb", "#15131b", "#16a34a", "#f97316", "#7c3aed", "#0ea5e9", "#facc15"];
@@ -766,7 +767,7 @@ function useScripted(
       else if (src.name.startsWith("skin")) c.color.set(pick(SKINS));
       else if (src.name === "glass") {
         c.transparent = true;
-        c.opacity = 0.32;
+        c.opacity = url === CAB_URL ? .16 : .32;
         c.depthWrite = false;
         c.side = THREE.DoubleSide;
       }
@@ -783,25 +784,35 @@ function useScripted(
         ? mesh.material.map((x) => own(x as THREE.MeshStandardMaterial))
         : own(mesh.material as THREE.MeshStandardMaterial);
     });
-    return bakeVehicle(m, mats.get("lamp") ?? null, true);
+    if (url === CAB_URL) m.add(taxiOccupants(seed));
+    else replaceOccupants(m, url === KEKE_URL ? "keke" : "okada", seed);
+    return bakeVehicle(m, mats.get("lamp") ?? null, url === KEKE_URL);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, seed]);
 }
 
+function setLamp(lamp: THREE.MeshStandardMaterial | null, base=1.2, gain=3) {
+  if (lamp) lamp.emissiveIntensity = base + (1 - worldControls.lit) * gain;
+}
+
 function useRolling(wheels: THREE.Object3D[], lamp: THREE.MeshStandardMaterial | null, speed: Speed, wheelR: number, bob = 0.012) {
   const body = useRef<THREE.Group>(null);
-  const t = useRef(Math.random() * 10);
+  const t = useRef(0);
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     const sp = typeof speed === "function" ? speed() : speed;
-    if (sp !== 0) for (const w of wheels) w.rotateY(-(sp * dt) / wheelR);
+    if (sp !== 0) for (const w of wheels) w.rotateY((sp * dt) / wheelR);
     if (body.current) {
       t.current += dt * (7 + Math.abs(sp));
       body.current.position.y = sp !== 0 ? Math.sin(t.current) * bob * Math.min(1, Math.abs(sp) / 4) : 0;
     }
-    if (lamp) lamp.emissiveIntensity = 1.2 + (1 - worldControls.lit) * 3;
+    setLamp(lamp);
   });
   return body;
+}
+
+function setDriverVisibility(seat: THREE.Object3D, driver: boolean | (()=>boolean)) {
+  seat.visible = typeof driver === "function" ? driver() : driver;
 }
 
 /**
@@ -831,7 +842,7 @@ export function KekeModel({
   );
   const body = useRolling(k.wheels, k.lamp, speed, 0.24);
   useFrame(() => {
-    if (k.driver) k.driver.visible = typeof driver === "function" ? driver() : driver;
+    if (k.driver) setDriverVisibility(k.driver, driver);
   });
   const rear = useMemo(() => {
     const r = seeded(v + 3);
@@ -877,29 +888,33 @@ export function OkadaBike({ seed = 0, speed = 0, pax = 0.7, rider = true }: { se
 
 /** The yellow Lagos cab. */
 const CAB_PAINT = ["#ffc21a", "#f7b500", "#ffd034", "#f2a400"];
+const CAB_URL = "/world/models/taxi.glb";
 export function TaxiCar({ speed = 0, seed = 0 }: { speed?: Speed; seed?: number }) {
   const v = Math.abs(Math.round(seed));
-  const kind: CarKind = v % 3 === 2 ? "sedan" : "taxi"; // some cabs are plain yellow saloons
-  const plate = useMemo(() => {
+  const cab = useScripted(CAB_URL, v, n => n === "paint" ? CAB_PAINT[v % CAB_PAINT.length] : null, () => true);
+  const body = useRolling(cab.wheels, cab.lamp, speed, .324);
+  const signs = useMemo(() => {
     const r = seeded(v + 77);
     const txt = `${["LSR", "KTU", "AKD", "BDG"][Math.floor(r() * 4)]} ${100 + Math.floor(r() * 899)} ${["TX", "CB", "LA"][Math.floor(r() * 3)]}`;
-    return new THREE.MeshBasicMaterial({ map: textTex(txt, "#f4f1ea", "#15131b", 256, 96), toneMapped: false });
+    const plate = textTex(txt, "#f4f1ea", "#06653c", 256, 96);
+    const sign = textTex("TAXI", "#ffde64", "#17151d", 256, 96);
+    return decalSheet([
+      {tex:plate, w:.435, h:.14, pos:[0,.402,2.17], rotY:0},
+      {tex:plate, w:.435, h:.14, pos:[0,.402,-2.17], rotY:Math.PI},
+      {tex:sign, w:.505, h:.141, pos:[0,1.653,.218], rotY:0},
+      {tex:sign, w:.505, h:.141, pos:[0,1.653,.022], rotY:Math.PI},
+    ], map => new THREE.MeshBasicMaterial({ map, toneMapped:false }));
   }, [v]);
+  useEffect(() => () => {
+    signs.geometry.dispose();
+    const mat = signs.material as THREE.MeshBasicMaterial;
+    mat.map?.dispose();
+    mat.dispose();
+  }, [signs]);
   return (
-    <KitCar kind={kind} paint={CAB_PAINT[v % CAB_PAINT.length]} speed={speed}>
-      {(k) => (
-        <>
-          {/* the black cab stripe down each flank */}
-          {[-1, 1].map((s) => (
-            <mesh key={s} position={[s * (k.w / 2 + 0.006), k.h * 0.34, (k.zMin + k.zMax) / 2]} material={flat("#15131b", { roughness: 0.7 })}>
-              <boxGeometry args={[0.012, 0.09, k.l * 0.78]} />
-            </mesh>
-          ))}
-          <mesh position={[0, k.h * 0.2, k.zMin - 0.012]} rotation={[0, Math.PI, 0]} material={plate}>
-            <planeGeometry args={[0.44, 0.15]} />
-          </mesh>
-        </>
-      )}
-    </KitCar>
+    <group ref={body} userData={{noBatch:true}}>
+      <primitive object={cab.model} />
+      <primitive object={signs} />
+    </group>
   );
 }

@@ -56,3 +56,13 @@
 
 ## Pets (public/pets)
 - The five pet stages (egg, baby, teen, crystal, king) are built and rendered in Blender from the terminal by `frontend/tools/blender/build_pets.py`, then trimmed, centred and given a soft shadow by `finish_pets.py`. Our own geometry and materials; no outside assets.
+
+## Street detail update
+- Roadside generator model created in Blender. Rebuild from the frontend folder with `blender -b --factory-startup -P tools/generator.py`. The cloud and asphalt textures are original procedural materials.
+- Breaker switch, generator motor and gutter impact effects created with OpenAI Sound. The motor loop uses a 250 ms crossfade.
+- Original Blender lineworker pack, safety helmet and transformer. Rebuild with Blender in background mode using `tools/linepack.py`, `tools/hardhat.py` and `tools/transformer.py` from the frontend folder. The charging kiosk is the station asset in `tools/blender/build_devices.py`.
+- Socket insertion, transformer surge and shoe impact effects created with OpenAI Sound. Playback follows the device, switch and gait state.
+- The quiet market and road ambience in `audio/market.mp3` was created with OpenAI Sound and looped with a half-second crossfade. The painted shop signs and shutter murals share an original canvas texture.
+- Traffic impact, electrical arc and tyre kerb contact effects in `bump.mp3`, `arc.mp3` and `rubber.mp3` were created with OpenAI Sound.
+- Lagos taxi, keke, okada and danfo models use the repository Blender scripts in `tools/blender` at the repository root. The posed vehicle occupants, flight geometry, market tables and cart bodies are procedural. Porters reuse the existing pedestrian rigs and walk clip.
+- The Oshodi garage intro in `audio/oshodi.mp3` is a new spoken call made with OpenAI Sound. The original road ambience plays separately.

@@ -1,5 +1,7 @@
 "use client";
 
+import { asphaltMap, roadUV, pavementMap, pavementUV } from "./surfaces";
+
 // ─── LoopRoads — closes the cross-street into a drivable circuit ─────────────
 // The map was a dead-end cross: the main road (N-S, x=0) and the Ajegunle street
 // (E-W, z=0) just stopped at their ends. This adds the two legs that close the
@@ -87,8 +89,8 @@ export default function LoopRoads() {
   // Same flat palette as the main street (theme.ts). These side roads used six
   // 2K photo textures, about 6 MB to download and far more in graphics memory,
   // and they did not match the stylised street they join.
-  const roadMat = flat(WORLD.road, { roughness: 0.95 });
-  const walkMat = flat(WORLD.sidewalk, { roughness: 1 });
+  const roadMat = flat(WORLD.road, { map: asphaltMap(), roughness: 0.87 });
+  const walkMat = flat(WORLD.sidewalk, { roughness: 1, map: pavementMap() });
 
   // East road: along Z at x=E_X, overlapping Ajegunle (z=0) and the north leg.
   const eZ0 = -ROAD_W / 2;
@@ -121,12 +123,12 @@ export default function LoopRoads() {
     <group>
       {/* ── East road (along Z at x=E_X) ─────────────────────────────── */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[E_X, 0, eMid]} receiveShadow>
-        <planeGeometry args={[ROAD_W, eLen]} />
+        <planeGeometry onUpdate={roadUV} args={[ROAD_W, eLen]} />
         {asphaltMat}
       </mesh>
       {[-1, 1].map((s) => (
         <mesh key={`es${s}`} position={[E_X + s * (ROAD_W / 2 + SW / 2), 0.08, N_Z / 2]} receiveShadow castShadow>
-          <boxGeometry args={[SW, 0.16, N_Z - ROAD_W]} />
+          <boxGeometry onUpdate={pavementUV} args={[SW, 0.16, N_Z - ROAD_W]} />
           <primitive object={walkMat} attach="material" />
         </mesh>
       ))}
@@ -139,12 +141,12 @@ export default function LoopRoads() {
 
       {/* ── North connector (along X at z=N_Z) ───────────────────────── */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[nMid, 0, N_Z]} receiveShadow>
-        <planeGeometry args={[nLen, ROAD_W]} />
+        <planeGeometry onUpdate={roadUV} args={[nLen, ROAD_W]} />
         {asphaltMat}
       </mesh>
       {[-1, 1].map((s) => (
         <mesh key={`ns${s}`} position={[E_X / 2, 0.08, N_Z + s * (ROAD_W / 2 + SW / 2)]} receiveShadow castShadow>
-          <boxGeometry args={[E_X - ROAD_W, 0.16, SW]} />
+          <boxGeometry onUpdate={pavementUV} args={[E_X - ROAD_W, 0.16, SW]} />
           <primitive object={walkMat} attach="material" />
         </mesh>
       ))}

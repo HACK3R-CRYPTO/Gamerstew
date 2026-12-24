@@ -18,7 +18,7 @@ export type Tier = "low" | "mid" | "high";
 export interface Quality {
   tier: Tier;
   mobile: boolean;
-  dpr: number; // the sharpest it may draw: device pixels per CSS pixel
+  dpr: number; // initial device pixels per CSS pixel, fixed ceiling in manual mode
   minDpr: number; // the softest it may fall to when the phone cannot keep up
   peds: number; // walking pedestrians
   propLights: boolean; // real point lights on lamps, lanterns, phones
@@ -98,7 +98,7 @@ function recalled(gpu: string): { dpr: number; fps: number } | null {
   try {
     const v = JSON.parse(window.localStorage.getItem(SEEN) || "null");
     if (!v || v.gpu !== gpu || Date.now() - v.at > 30 * 86400000) return null; // a month old: measure again
-    return typeof v.dpr === "number" && v.dpr >= 1 && v.dpr <= 2 && (v.fps === 30 || v.fps === 60) ? { dpr: v.dpr, fps: v.fps } : null;
+    return typeof v.dpr === "number" && v.dpr >= TABLE.low.minDpr && v.dpr <= 2 && (v.fps === 30 || v.fps === 60) ? { dpr: v.dpr, fps: v.fps } : null;
   } catch { return null; }
 }
 let seenGpu = "";

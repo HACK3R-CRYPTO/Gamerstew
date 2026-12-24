@@ -95,7 +95,7 @@ function RoamArt() {
       <polygon points="0,120 208,120 124,62 84,62" fill="#3d3a4a" />
       <polygon points="0,120 22,120 86,62 84,62" fill={GA.green} /><polygon points="208,120 186,120 122,62 124,62" fill="#f4f1ea" />
       {[0, 1, 2, 3].map((i) => <rect key={i} x="102.5" width="3" height="9" fill="#f4e9c8" className="nl-dash" style={{ animationDelay: `${i * -0.45}s` }} />)}
-      {/* a keke, the yellow three-wheeler you can ride */}
+      {/* a keke, the yellow three-wheeler on the street */}
       <g className="nl-keke" transform="translate(84 76)">
         <rect x="2" y="6" width="36" height="20" rx="6" fill={GA.gold} />
         <path d="M6 8 Q20 -6 34 8 Z" fill="#1c1430" />
@@ -113,7 +113,7 @@ const MODES: Mode[] = [
   {
     id: "restore", kicker: "The whole area is dark", title: "Restore the Light", tone: "gold", art: <RestoreArt />,
     goal: "Bring the power back, one breaker at a time.",
-    steps: ["Run to a glowing breaker box", "Tap when the marker is in the green", "Light the whole street before time runs out"],
+    steps: ["Tap FLIP when the line reaches green", "Follow the arrow to the next blue breaker", "Wait for a gap before crossing the road"],
     cta: "Start",
   },
   {
@@ -125,7 +125,7 @@ const MODES: Mode[] = [
   {
     id: "roam", kicker: "No timer, no score", title: "Free Roam", tone: "plain", art: <RoamArt />,
     goal: "Walk the street and learn where things are.",
-    steps: ["Move around at your own pace", "Walk up to a keke and tap it to ride", "Come back here whenever you want a round"],
+    steps: ["Move around at your own pace", "Explore the shops and side streets", "Come back here whenever you want a round"],
     cta: "Walk around",
   },
 ];
@@ -135,8 +135,7 @@ const SOON = ["Torch in the Dark", "Generator Hustle", "Power Thief"];
 
 export default function ModeSelect({ onPick, touch, friends, guestLeft = null }: { onPick: (m: LobbyChoice) => void; touch: boolean; /** the play-with-friends entry, shown under the cards */ friends?: React.ReactNode; /** free plays a guest has left; null for a signed-in player */ guestLeft?: number | null }) {
   const rail = useRef<HTMLDivElement>(null);
-  const [cam, setCam] = useState<CameraMode>("follow");
-  useEffect(() => { setCam(cameraMode()); }, []);
+  const [cam, setCam] = useState<CameraMode>(cameraMode);
   // Always open on the first card, squarely in view. Some phone browsers bring a
   // scroller back half-way between two cards, which left the first one cut off.
   useEffect(() => { const r = rail.current; if (!r) return; const fix = () => { r.scrollLeft = 0; }; fix(); const t = window.setTimeout(fix, 350); return () => window.clearTimeout(t); }, []);
@@ -217,7 +216,7 @@ export default function ModeSelect({ onPick, touch, friends, guestLeft = null }:
         .nl::-webkit-scrollbar { display: none; }
         .nl > * { flex-shrink: 0; }
         .nl-head { text-align: center; padding: 0 16px; margin-bottom: auto; padding-top: calc(env(safe-area-inset-top, 0px) + 50px); }
-        .nl-eyebrow { font-size: 10.5px; letter-spacing: 0.24em; font-weight: 600; opacity: 0.7; }
+        .nl-eyebrow { font-size: 12px; letter-spacing: 0.16em; font-weight: 600; opacity: 0.7; }
         .nl-head h1 { margin: 4px 0 0; font-size: clamp(38px, 11vw, 60px); line-height: 0.95; color: #fff; text-shadow: 0 4px 0 rgba(10,1,32,0.55); }
         .nl-head h1 span { color: ${GA.goldLight}; }
         .nl-head p { margin: 6px 0 0; font-size: 14.5px; font-weight: 500; opacity: 0.85; }
@@ -231,7 +230,7 @@ export default function ModeSelect({ onPick, touch, friends, guestLeft = null }:
         .nl-art { height: clamp(88px, 15vh, 140px); flex: none; }
         .nl-art svg { display: block; width: 100%; height: 100%; }
         .nl-body { display: flex; flex-direction: column; flex: 1; padding: 12px 14px 14px; }
-        .nl-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(244,241,234,0.62); }
+        .nl-kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(244,241,234,0.62); }
         .nl-card.gold .nl-kicker { color: ${GA.goldLight}; } .nl-card.green .nl-kicker { color: #86efac; }
         .nl-card h2 { margin: 2px 0 0; font-size: 25px; line-height: 1.05; font-weight: 400; color: #fff; }
         .nl-goal { margin: 5px 0 0; font-size: 14px; line-height: 1.35; font-weight: 500; color: rgba(244,241,234,0.88); }

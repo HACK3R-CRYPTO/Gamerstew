@@ -22,13 +22,14 @@
 // game's tap (flipping a breaker), so that half of the screen is not dead.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAppStore } from "./appStore";
 import { worldControls } from "./controls";
 
 const KNOB_RATIO = 0.44;
+const DEAD_ZONE = 0.12;
 
 export default function Joystick() {
   const zoneRef = useRef<HTMLDivElement>(null);
-  const originRef = useRef<{ x: number; y: number } | null>(null);
   const pointerId = useRef<number | null>(null);
   const press = useRef({ x: 0, y: 0, t: 0, far: false });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -50,36 +51,38 @@ export default function Joystick() {
     const ny = len > 0 ? (dy / len) * clamped : 0;
     setKnob({ x: nx, y: ny });
     // a small dead centre, so a resting thumb does not creep the character
-    const dead = 0.12; const mag = clamped / radius; const live = mag < dead ? 0 : (mag - dead) / (1 - dead);
+    const mag = clamped / radius;
+    const live = Math.max(0, (mag - DEAD_ZONE) / (1 - DEAD_ZONE));
     worldControls.input.x = len > 0 ? (dx / len) * live : 0; // right +
     worldControls.input.z = len > 0 ? (dy / len) * live : 0; // down +, up (forward) -
   }, [radius]);
 
   const onDown = useCallback((e: React.PointerEvent) => {
-    if (pointerId.current !== null) return; // one thumb owns the stick
     e.stopPropagation();
+    if (pointerId.current !== null || e.button !== 0) return;
     const rect = zoneRef.current?.getBoundingClientRect();
     if (!rect) return;
-    // the pad centres on the thumb, kept far enough from the edges to be drawn whole
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { return; }
+    // Clamp the drawing only. Even at a screen edge, movement starts at zero.
     const cx = Math.max(rect.left + radius + 6, Math.min(rect.right - radius - 6, e.clientX));
     const cy = Math.max(rect.top + radius + 6, Math.min(rect.bottom - radius - 6, e.clientY));
-    originRef.current = { x: cx, y: cy };
     setAt({ x: cx - rect.left, y: cy - rect.top });
     pointerId.current = e.pointerId;
     press.current = { x: e.clientX, y: e.clientY, t: performance.now(), far: false };
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    setFromDelta(e.clientX - cx, e.clientY - cy);
+    setFromDelta(0, 0);
   }, [radius, setFromDelta]);
 
   const onMove = useCallback((e: React.PointerEvent) => {
-    if (pointerId.current !== e.pointerId || !originRef.current) return;
-    if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 12) press.current.far = true;
-    setFromDelta(e.clientX - originRef.current.x, e.clientY - originRef.current.y);
-  }, [setFromDelta]);
+    e.stopPropagation();
+    if (pointerId.current !== e.pointerId) return;
+    const dx = e.clientX - press.current.x;
+    const dy = e.clientY - press.current.y;
+    if (Math.hypot(dx, dy) > radius * DEAD_ZONE) press.current.far = true;
+    setFromDelta(dx, dy);
+  }, [radius, setFromDelta]);
 
   const resetStick = useCallback(() => {
     pointerId.current = null;
-    originRef.current = null;
     setKnob({ x: 0, y: 0 });
     setAt(null);
     worldControls.input.x = 0;
@@ -87,11 +90,17 @@ export default function Joystick() {
   }, []);
 
   const onUp = useCallback((e: React.PointerEvent) => {
+    e.stopPropagation();
     if (pointerId.current !== e.pointerId) return;
     resetStick();
     // a quick tap that never moved is the game's tap, not a step
-    if (e.type === "pointerup" && !press.current.far && performance.now() - press.current.t < 300) worldControls.actionTap = true;
-  }, [resetStick]);
+    const { x, y, t, far } = press.current;
+    if (e.type === "pointerup" && !far && performance.now() - t < 300 &&
+        Math.hypot(e.clientX - x, e.clientY - y) <= radius * DEAD_ZONE &&
+        useAppStore.getState().mode === "restore") {
+      worldControls.actionTap = true;
+    }
+  }, [radius, resetStick]);
   // never leave the character running if the page is hidden or loses focus mid-drag
   useEffect(() => {
     const onVis = () => { if (document.hidden) resetStick(); };
@@ -112,7 +121,7 @@ export default function Joystick() {
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
-      onLostPointerCapture={resetStick}
+      onLostPointerCapture={onUp}
       aria-label="Move"
       style={{
         position: "absolute",

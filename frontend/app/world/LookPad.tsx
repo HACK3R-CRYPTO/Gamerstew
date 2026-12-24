@@ -7,7 +7,7 @@
 //   • Owns its own `pointerId` via setPointerCapture (100% isolated from
 //     Joystick.tsx on the left 50% of the screen).
 //   • Velocity-accelerated Roblox/PUBG look curve: slow drag = precise aim,
-//     fast flick = crisp 180° turn; pitch clamped [0.16, 1.12] rad so the
+//     fast flick = crisp 180° turn; pitch clamped [0.04, 1.12] rad so the
 //     camera never clips underground or flips over the character's head.
 //   • Preserves quick-tap action (Restore flip) when the finger stays within
 //     the tap deadzone, and supports double-tap to recenter (bypassed while
@@ -20,40 +20,41 @@ import { worldControls } from "./controls";
 import { useAppStore } from "./appStore";
 import { useRestoreStore } from "./restore";
 
-const MIN_PITCH = 0.16; // ~9° above ground — never clips the street
+const MIN_PITCH = 0.04; // ~2° above ground — never clips the street
 const MAX_PITCH = 1.12; // ~64° overhead — never gimbal-flips
 const YAW_SENS = 0.0058;
 const PITCH_SENS = 0.0044;
 const MOVE_DEADZONE = 4; // px before camera moves (keeps quick taps rock-steady)
-const DRAG_THRESHOLD = 10; // px before a press is classified as a look drag
+const DOUBLE_TAP_RADIUS = 40;
 
 export default function LookPad() {
   const pointerId = useRef<number | null>(null);
   const last = useRef({ x: 0, y: 0, t: 0 });
-  const start = useRef({ x: 0, y: 0, t: 0, dragged: false, moved: false });
-  const lastTapAt = useRef(0);
+  const start = useRef({ x: 0, y: 0, t: 0, moved: false });
+  const lastTap = useRef<{ x: number; y: number; t: number } | null>(null);
 
   const releasePointer = useCallback(() => {
-    if (pointerId.current === null && !worldControls.orbiting) return;
+    lastTap.current = null;
+    if (pointerId.current === null) return;
     pointerId.current = null;
     worldControls.orbiting = false;
   }, []);
 
   const onDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerId.current !== null) return;
     e.stopPropagation();
+    if (pointerId.current !== null || e.button !== 0) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { return; }
     pointerId.current = e.pointerId;
     const now = performance.now();
     last.current = { x: e.clientX, y: e.clientY, t: now };
-    start.current = { x: e.clientX, y: e.clientY, t: now, dragged: false, moved: false };
+    start.current = { x: e.clientX, y: e.clientY, t: now, moved: false };
     worldControls.orbiting = true;
     worldControls.lookedAt = now;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   }, []);
 
   const onMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerId.current !== e.pointerId) return;
     e.stopPropagation();
+    if (pointerId.current !== e.pointerId) return;
     const now = performance.now();
     const totalDist = Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y);
     if (!start.current.moved && totalDist <= MOVE_DEADZONE) {
@@ -61,9 +62,6 @@ export default function LookPad() {
       return;
     }
     start.current.moved = true;
-    if (!start.current.dragged && totalDist > DRAG_THRESHOLD) {
-      start.current.dragged = true;
-    }
 
     const dx = e.clientX - last.current.x;
     const dy = e.clientY - last.current.y;
@@ -82,25 +80,27 @@ export default function LookPad() {
   }, []);
 
   const onUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerId.current !== e.pointerId) return;
     e.stopPropagation();
+    if (pointerId.current !== e.pointerId) return;
     pointerId.current = null;
     const now = performance.now();
     worldControls.orbiting = false;
     worldControls.lookedAt = now;
 
-    if (e.type === "pointerup" && !start.current.dragged && now - start.current.t < 280) {
-      const nearBreaker =
-        useAppStore.getState().mode === "restore" &&
-        useRestoreStore.getState().nearIdx != null;
-      if (!nearBreaker && now - lastTapAt.current < 300) {
-        // Double-tap on the right look pad: smoothly recenter behind the character
-        worldControls.camRecenter = true;
-        lastTapAt.current = 0;
-      } else {
-        worldControls.actionTap = true;
-        lastTapAt.current = nearBreaker ? 0 : now;
-      }
+    const previous = lastTap.current;
+    lastTap.current = null;
+    const { x, y, t, moved } = start.current;
+    if (e.type !== "pointerup" || moved || now - t >= 280 ||
+        Math.hypot(e.clientX - x, e.clientY - y) > MOVE_DEADZONE) return;
+
+    // In Charge, actionTap means "put down". Camera gestures must never drop a device.
+    if (useAppStore.getState().mode === "restore" && useRestoreStore.getState().nearIdx != null) {
+      worldControls.actionTap = true;
+    } else if (previous && now - previous.t < 300 &&
+               Math.hypot(x - previous.x, y - previous.y) <= DOUBLE_TAP_RADIUS) {
+      worldControls.camRecenter = true;
+    } else {
+      lastTap.current = { x, y, t: now };
     }
   }, []);
 
@@ -121,7 +121,7 @@ export default function LookPad() {
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
-      onLostPointerCapture={releasePointer}
+      onLostPointerCapture={onUp}
       aria-label="Look around"
       style={{
         position: "absolute",

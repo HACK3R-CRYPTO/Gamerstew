@@ -9,7 +9,7 @@ import { GA } from "./theme";
 
 const PLACED: [number, number, number, CarKind | "cab", string?][] = [
   [3.7, 42, 0, "cab"],
-  [-3.7, -3, Math.PI, "sedan", GA.purple],
+  [-3.7, -12, Math.PI, "sedan", GA.purple],
   [-3.7, 47, Math.PI, "cab"],
   [3.7, -34, 0, "suv", "#e11d48"],
   [-3.7, -47, Math.PI, "hatch", GA.green],

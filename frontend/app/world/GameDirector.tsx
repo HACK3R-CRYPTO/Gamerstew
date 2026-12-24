@@ -27,7 +27,7 @@ import {
 } from "./game";
 import { useShout, pick, LINES } from "./shout";
 import { useFx } from "./fx";
-import { playHit, playBank, playMiss, playChargeTick, playStreetCheer, haptic } from "./audio";
+import { playSocket, playHit, playBank, playMiss, playChargeTick, playStreetCheer, haptic } from "./audio";
 
 const CAUGHT = ["NEPA catch your", "Light go! You lose the", "Chai! NEPA carry your"];
 
@@ -111,7 +111,7 @@ export default function GameDirector() {
     }
 
     // ── Pick up: walk up to a device with empty hands. ───────────────────────
-    if (hands.idx < 0) {
+    if (wc.stun <= 0 && hands.idx < 0) {
       let near = -1;
       let nd = PICK_RADIUS;
       for (let i = 0; i < DEVICES.length; i++) {
@@ -137,7 +137,7 @@ export default function GameDirector() {
     }
 
     // ── At the box: plug what you carry, collect what is full. ───────────────
-    if (atBox) {
+    if (wc.stun <= 0 && atBox) {
       if (hands.idx >= 0) {
         const s = freeSocket();
         if (s >= 0) {
@@ -149,7 +149,7 @@ export default function GameDirector() {
           d.pulse = 1;
           hands.idx = -1;
           haptic(20);
-          playHit(false, combo.current, 0.4);
+          playSocket();
           if (tipped.current === 1) {
             tipped.current = 2;
             useShout.getState().shout(lightOn ? "E dey charge! Go bring another ⚡" : "Plugged! E go charge when light come", "good");

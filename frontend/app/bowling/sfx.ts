@@ -6,7 +6,7 @@
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let rumble: { gain: GainNode; filter: BiquadFilterNode; beat: OscillatorNode; depth: GainNode } | null = null;
-const SAMPLES = { cheer: "/bowling/audio/crowd-cheer.mp3", yeah: "/bowling/audio/crowd-yeah.mp3", clap: "/bowling/audio/crowd-clap.mp3", g1: "/bowling/audio/glass-1.mp3", g2: "/bowling/audio/glass-2.mp3", g3: "/bowling/audio/glass-3.mp3", g4: "/bowling/audio/glass-4.mp3", g5: "/bowling/audio/glass-5.mp3", g6: "/bowling/audio/glass-6.mp3", night: "/bowling/audio/night.mp3", music: "/bowling/audio/music.mp3" } as const;
+const SAMPLES = { rubber: "/bowling/audio/rubber.mp3", landing: "/bowling/audio/landing.mp3", cheer: "/bowling/audio/crowd-cheer.mp3", yeah: "/bowling/audio/crowd-yeah.mp3", clap: "/bowling/audio/crowd-clap.mp3", g1: "/bowling/audio/glass-1.mp3", g2: "/bowling/audio/glass-2.mp3", g3: "/bowling/audio/glass-3.mp3", g4: "/bowling/audio/glass-4.mp3", g5: "/bowling/audio/glass-5.mp3", g6: "/bowling/audio/glass-6.mp3", night: "/bowling/audio/night.mp3", music: "/bowling/audio/music.mp3" } as const;
 const GLASS = ["g1", "g2", "g3", "g4", "g5", "g6"] as const;
 const NIGHT = 0.16; // was 0.5: the insects were too loud on their own
 const MUSIC = 0.34;
@@ -16,6 +16,17 @@ let voices = 0; // glass sounds playing right now, capped so a full rack never t
 const bufs: Partial<Record<keyof typeof SAMPLES, AudioBuffer>> = {};
 let muted = false;
 
+function handleVisibility() {
+  if (!ctx) return;
+  if (document.hidden) void ctx.suspend().catch(() => {});
+  else {
+    const current = ctx;
+    void current.resume().then(() => {
+      if (current === ctx && document.hidden) return current.suspend();
+    }).catch(() => {});
+  }
+}
+
 export function armSfx() {
   // a phone can put sound to sleep (a call, a tab switch): wake it on any touch
   if (ctx && ctx.state !== "running") { ctx.resume().catch(() => { /* ignore */ }); voices = 0; }
@@ -24,6 +35,7 @@ export function armSfx() {
     const C = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!C) return;
     ctx = new C();
+    document.addEventListener("visibilitychange", handleVisibility);
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 0.8; // respect a mute pressed before the first touch
     master.connect(ctx.destination);
@@ -93,6 +105,7 @@ export function setMuted(v: boolean) {
   if (master) master.gain.value = v ? 0 : 0.8;
 }
 export function closeSfx() {
+  document.removeEventListener("visibilitychange", handleVisibility);
   try { ctx?.close(); } catch { /* ignore */ }
   ctx = null;
   master = null;
@@ -189,23 +202,11 @@ export function crowdSound(mood: "wild" | "yeah" | "clap" | "boo") {
   // (no electronic tones anywhere in the reactions)
   sample("yeah", 0.55, 0.58);
 }
-function ping(f: number, at: number, dur: number, peak: number, type: OscillatorType = "sine") {
-  if (!ctx || !master || muted) return;
-  const o = ctx.createOscillator();
-  o.type = type;
-  o.frequency.value = f;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(peak, at + 0.004);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  o.connect(g).connect(master);
-  o.start(at);
-  o.stop(at + dur + 0.03);
+export function kerbHit(speed:number) {
+  sample("rubber",Math.min(.75,.15+speed*.12));
 }
 export function thud() {
-  if (!ctx) return;
-  ping(90, ctx.currentTime, 0.28, 0.25, "sine");
-  ping(60, ctx.currentTime + 0.02, 0.35, 0.2, "sine");
+  sample("landing", 0.84);
 }
 export function buzz(pattern: number | number[]) {
   try { navigator.vibrate?.(pattern); } catch { /* ignore */ }

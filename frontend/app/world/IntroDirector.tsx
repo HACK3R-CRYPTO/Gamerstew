@@ -14,7 +14,6 @@ import { useWorldStore } from "./store";
 import { useAppStore } from "./appStore";
 import { useFx } from "./fx";
 import { playNepaCut, playNepaUp, playCheer } from "./audio";
-import { useShout } from "./shout";
 
 const DARK = 0.04;
 
@@ -45,7 +44,6 @@ export default function IntroDirector() {
       useFx.getState().flash(true);
       playNepaUp();
       playCheer();
-      useShout.getState().shout("UP NEPA!", "big");
     } else if (phase.current === 2 && t.current > 4.4) {
       // Hand off to the menu.
       phase.current = 3;

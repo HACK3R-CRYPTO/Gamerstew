@@ -34,6 +34,9 @@ const SPOTS: [number, number][] = [
   [-4, -30], [4, -20], [-1.6, -10], [4, 0], [-4, 8],
   [1.6, 16], [-4, 24], [4, 32], [-1.6, -24], [4, -6],
 ];
+const RESTORE_SPOTS: [number,number][] = [
+  [-4,-21],[4,-12],[-1.6,-14],[4,7],[-4,16],[1.6,16],[-14,-3.5],[14,-3.5],[-21,3.5],[21,3.5],
+];
 const SLOTS = 3; // how many are live at once
 const GRAB_R2 = 1.9 * 1.9;
 
@@ -90,28 +93,30 @@ export default function Pickups() {
 
   function reseed(mode: string) {
     const ks = kindsFor(mode);
+    const spots = mode==="restore" ? RESTORE_SPOTS : SPOTS;
     const used = new Set<number>();
     slots.current = Array.from({ length: SLOTS }, () => {
-      let si = (Math.random() * SPOTS.length) | 0;
+      let si = (Math.random() * spots.length) | 0;
       let guard = 0;
-      while (used.has(si) && guard++ < 20) si = (Math.random() * SPOTS.length) | 0;
+      while (used.has(si) && guard++ < 20) si = (Math.random() * spots.length) | 0;
       used.add(si);
-      return { kind: ks[(Math.random() * ks.length) | 0], x: SPOTS[si][0], z: SPOTS[si][1], active: true, respawn: 0 };
+      return { kind: ks[(Math.random() * ks.length) | 0], x: spots[si][0], z: spots[si][1], active: true, respawn: 0 };
     });
   }
 
   function respawnSlot(s: Slot, mode: string, px: number, pz: number) {
     const ks = kindsFor(mode);
+    const spots = mode==="restore" ? RESTORE_SPOTS : SPOTS;
     s.kind = ks[(Math.random() * ks.length) | 0];
     // Pick a spot that isn't right on top of the player.
-    let si = (Math.random() * SPOTS.length) | 0;
+    let si = (Math.random() * spots.length) | 0;
     for (let g = 0; g < 10; g++) {
-      const [x, z] = SPOTS[si];
+      const [x, z] = spots[si];
       if ((x - px) ** 2 + (z - pz) ** 2 > 36) break;
-      si = (Math.random() * SPOTS.length) | 0;
+      si = (Math.random() * spots.length) | 0;
     }
-    s.x = SPOTS[si][0];
-    s.z = SPOTS[si][1];
+    s.x = spots[si][0];
+    s.z = spots[si][1];
     s.active = true;
   }
 
@@ -144,7 +149,7 @@ export default function Pickups() {
       }
 
       // Grab test — can't grab while driving (you'd blow past them; keep it on-foot).
-      if (!worldControls.driving) {
+      if (!worldControls.driving && worldControls.stun <= 0) {
         const dx = p.x - s.x;
         const dz = p.z - s.z;
         if (dx * dx + dz * dz < GRAB_R2) {

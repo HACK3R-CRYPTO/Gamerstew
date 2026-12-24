@@ -1,13 +1,17 @@
 "use client";
+import { FLINCH, mudAim } from "./mud";
+import { clearBoom, normalAt, restrictToStreet, separateCabinets } from "./district";
+import { HIT_SECONDS, impactClip } from "./impact";
+import { workerLight } from "./workLight";
+import { playStep } from "./audio";
+import { stride, type Gait, streetHeight } from "./stride";
+import { Suspense } from "react";
+import Linepack from "./Linepack";
+import { contactMap } from "./surfaces";
 
 // ─── Controllable animated HUMAN character + third-person follow camera ──────
-// CHARACTER: human.glb — Quaternius "Animated Human" (CC0, see human-LICENSE.txt),
-// a casual everyday person (t-shirt + trousers), converted FBX→glTF. Its colour
-// comes from a tiny palette atlas (human-skin.png, the ClothedDarkSkin variant:
-// dark skin, green top, khaki trousers) applied as the baseColor map with
-// flipY=false (glTF UV convention) + nearest filtering to keep the flat-shaded
-// look. Clips are matched by name (/idle/i, /walk/i) since the FBX prefixes them
-// "Human Armature|…". Mesh is ~5.5 units tall, so PLAYER_SCALE brings it to ~1.8m.
+// The Mixamo player retains the baked run, idle and reaction clips.
+// fieldPose layers breaker and appliance interaction over the current stride.
 //
 // CONTROLLER: WASD / arrows + the on-screen joystick feed worldControls.input.
 // "Forward" is relative to WHERE THE CAMERA LOOKS, and the character turns
@@ -20,10 +24,12 @@
 
 import { quality } from "./quality";
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { useGLTF, useAnimations } from "@react-three/drei";
 import * as THREE from "three";
-import { DEVICES, hands } from "./game";
+import { DEVICES, hands, live, STATION } from "./game";
+import { timing, POWER_POINTS, ENTRY_X, ENTRY_Z, crossingClock, restoreRound } from "./restore";
+import { fieldPose, flipDuration } from "./fieldPose";
 import { useAppStore } from "./appStore";
 import { worldControls, cameraMode } from "./controls";
 import { resolveObstacles } from "./obstacles";
@@ -34,15 +40,7 @@ const WALK_URL = "/world/models/anim/walk.glb";
 const RUN_URL = "/world/models/anim/run.glb";
 const HIT_URL = "/world/models/anim/hit.glb"; // knocked by a car
 const SHOCK_URL = "/world/models/anim/shock.glb"; // electrocuted on a bad flip
-// How long each one-shot reaction overrides locomotion (ms). The "Hit By Car"
-// clip's neutral wind-up runs until ~1.5s, so we START at the impact (HIT_START)
-// and play through the fall AND the get-up (the clip ends standing at ~4.83s),
-// sped up ~1.4x, so the reaction recovers on its feet — no snap back to idle.
-// A car knock-down is meant to hurt: it costs ~2.4s plus a life, so you dodge.
-const HIT_MS = 2380;
-const HIT_START = 1.5; // seconds into the hit clip where the impact lands
-const HIT_TIMESCALE = 1.4;
-const SHOCK_MS = 750;
+const SHOCK_SECONDS = .75;
 const PLAYER_SCALE = 1.0; // Mixamo character is ~1.8 m, origin at the feet
 // The Mixamo rig faces local +Z; the controller rotates local +Z to travel
 // direction (rot.y = atan2(move.x, move.z) + offset), so offset 0 faces travel.
@@ -53,11 +51,6 @@ const MOVE_SPEED = 3.5; // m/s — a controlled jog
 const ACCEL = 11; // how fast you reach top speed
 const DECEL = 14; // how fast you coast to a stop when you let go
 const LEAN_MAX = 0.17; // radians of forward body lean at full speed
-const GESTURE_MS = 1050; // how long the "operate the breaker" reach plays
-// Run clip's MEASURED ground speed in world m/s at timeScale 1 (16.0 units * 0.33).
-// timeScale = MOVE_SPEED / CLIP_RUN_SPEED locks the feet to the ground. The old
-// value (3.1) was far too low, so the legs cycled too fast and it looked sped-up.
-const CLIP_RUN_SPEED = 4.46; // measured run-clip ground speed → feet lock to travel
 const HALF_LENGTH = 54; // keep the player on the modelled stretch of street
 // Keep the player on the road + curb (where the devices/transformers sit). This
 // stops short of the sidewalk clutter (generators ±6, signboards ±6.7, peds ±6.4),
@@ -75,11 +68,20 @@ function shortestAngle(from: number, to: number) {
   return d;
 }
 
+// Hold the final frame of the mixer action until recovery takes over.
+function configureReaction(action: THREE.AnimationAction) {
+  action.setLoop(THREE.LoopOnce, 1);
+  action.clampWhenFinished = true;
+}
+
 export default function Player() {
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
   const group = useRef<THREE.Group>(null);
   const heading = useRef(0); // character facing (radians)
   const wasDriving = useRef(false); // true on the frame we hop out of a vehicle
-  const wasMoving = useRef(false);
+  const feet = useRef({ half: 0, x: 0, z: 0 });
+  const gait = useRef<Gait>("Idle");
+  const enteredRound = useRef(-1);
   const didInitCam = useRef(false);
   const wasMobileRig = useRef(false);
   const chase = useRef(new THREE.Vector3());
@@ -133,11 +135,12 @@ export default function Player() {
     // Hit/Shock are one-shot full-body REACTIONS; same flatten (stay on the
     // spot, keep the Y so the stagger/fall reads) so they don't slide the hero
     // off his ground ring.
+    const idle = build(idleG, "Idle");
     return [
-      build(idleG, "Idle"),
+      idle,
       build(walkG, "Walk"),
       build(runG, "Run"),
-      build(hitG, "Hit"),
+      impactClip(build(hitG, "Hit"), idle),
       build(shockG, "Shock"),
     ];
   }, [scene, idleG, walkG, runG, hitG, shockG]);
@@ -161,18 +164,34 @@ export default function Player() {
     | { target: THREE.Vector3; update: () => void }
     | null;
 
+  // Only shorten the rendered boom. Return the requested camera position
+  // before OrbitControls handles the next wheel, drag or damping update.
+  const requestedPosition = useRef(new THREE.Vector3());
+  const clipped = useRef(false);
+  useEffect(() => addAfterEffect(() => {
+    if (clipped.current) camera.position.copy(requestedPosition.current);
+    clipped.current = false;
+  }), [camera]);
+
   // Resolve the idle/run clip keys once (FBX prefixes them "Human Armature|…").
   const idleKey = useRef<string | undefined>(undefined);
   const runKey = useRef<string | undefined>(undefined);
-  const gestureKey = useRef<string | undefined>(undefined);
   const gesturing = useRef(false);
-  const gestureEnd = useRef(0);
+  const pose = useMemo(() => fieldPose(scene), [scene]);
+  const flipTime = useRef(flipDuration);
+  const reach = useRef(0);
+  const target = useRef({ x: 0, z: 0 });
+  const load = useRef({ index: -1, lift: 0, release: 0, docking: false });
+  useFrame(() => pose?.restore(), -1);
+  useEffect(() => () => pose?.restore(), [pose]);
   // One-shot hit/shock reaction clips (car knock-down, electrocution).
   const hitKey = useRef<string | undefined>(undefined);
   const shockKey = useRef<string | undefined>(undefined);
   const reacting = useRef(false);
   const reactKind = useRef<"hit" | "shock">("hit");
-  const reactEnd = useRef(0);
+  const reactTime = useRef(0);
+  const slide = useRef({ fromX:0, fromZ:0, toX:0, toZ:0, fromYaw:0, turn:0 });
+  const shadow = useRef<THREE.Mesh>(null);
   // Electric-shock reaction on a mistimed tap.
   const mats = useRef<THREE.MeshStandardMaterial[]>([]);
   const zapT = useRef(0);
@@ -193,19 +212,7 @@ export default function Player() {
         mats.current.push(std);
         // Warm fresnel rim on the standard shader (guarded; a no-op if the
         // material isn't the standard type, so the textures stay intact).
-        std.onBeforeCompile = (shader) => {
-          shader.uniforms.uRimColor = { value: new THREE.Color("#ffe6c0") };
-          shader.uniforms.uRimStrength = { value: 0.32 };
-          shader.fragmentShader =
-            "uniform vec3 uRimColor;\nuniform float uRimStrength;\n" +
-            shader.fragmentShader.replace(
-              "#include <opaque_fragment>",
-              `#include <opaque_fragment>
-               float rim = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
-               gl_FragColor.rgb += rim * uRimColor * uRimStrength;`,
-            );
-        };
-        std.needsUpdate = true;
+        workerLight(std);
       }
     });
   }, [scene]);
@@ -215,24 +222,12 @@ export default function Player() {
     idleKey.current = keys.find((k) => /idle/i.test(k));
     // Prefer Run for the hustle; fall back to Walk if a model lacks it.
     runKey.current = keys.find((k) => /run/i.test(k)) ?? keys.find((k) => /walk/i.test(k));
-    // Operate the breaker/device. "Working" (a reach-and-fiddle loop) reads as
-    // flipping a switch far better than "Punch" (which looks like hitting it); we
-    // play a ~1s slice of it, capped by GESTURE_MS, then resume locomotion.
-    gestureKey.current = keys.find((k) => /working/i.test(k)) ?? keys.find((k) => /punch/i.test(k));
-    const g = gestureKey.current ? actions[gestureKey.current] : undefined;
-    if (g) {
-      g.setLoop(THREE.LoopOnce, 1);
-      g.clampWhenFinished = true;
-    }
     // Reaction clips play once and hold the last frame until we fade them out.
     hitKey.current = keys.find((k) => /^hit$/i.test(k)) ?? keys.find((k) => /hit/i.test(k));
     shockKey.current = keys.find((k) => /shock/i.test(k));
     for (const k of [hitKey.current, shockKey.current]) {
       const a = k ? actions[k] : undefined;
-      if (a) {
-        a.setLoop(THREE.LoopOnce, 1);
-        a.clampWhenFinished = true;
-      }
+      if (a) configureReaction(a);
     }
     const idle = idleKey.current ? actions[idleKey.current] : undefined;
     idle?.reset().play();
@@ -241,11 +236,25 @@ export default function Player() {
     };
   }, [actions]);
 
-  useFrame((_, rawDt) => {
+  useFrame((state, rawDt) => {
+    if (reducedMotion.matches) worldControls.shake = 0;
     const dt = Math.min(rawDt, 0.1);
     const g = group.current;
     if (!g) return;
 
+    if (useAppStore.getState().mode === "restore" && enteredRound.current !== restoreRound) {
+      enteredRound.current = restoreRound;
+      g.position.set(ENTRY_X, 0, ENTRY_Z);
+      vel.current.set(0, 0, 0);
+      heading.current = g.rotation.y = -Math.PI / 2;
+      didInitCam.current = false;
+      reacting.current = gesturing.current = false;
+      reach.current = zapT.current = 0;
+      flipTime.current = flipDuration;
+      gait.current = "Idle";
+      for (const action of Object.values(actions)) action?.stop();
+      actions.Idle?.reset().play();
+    }
     const applyMobileRig = (dist: number) => {
       // Seamless handoff when entering mobileRig (e.g. leaving lobby) so camera never snaps
       if (!wasMobileRig.current && didInitCam.current) {
@@ -276,22 +285,7 @@ export default function Player() {
       const dirX = Math.sin(worldControls.camYaw) * cosP;
       const dirY = Math.sin(worldControls.camPitch);
       const dirZ = Math.cos(worldControls.camYaw) * cosP;
-      // Shorten the camera ray so it slides along building fronts (±7.4m outside the ±8.6m junction)
-      let d = dist;
-      const endZ = smoothTarget.current.z + dirZ * d;
-      if (Math.abs(endZ) >= 8.6) {
-        if (dirX > 0.001 && smoothTarget.current.x + dirX * d > 7.4) {
-          d = Math.min(d, (7.4 - smoothTarget.current.x) / dirX);
-        } else if (dirX < -0.001 && smoothTarget.current.x + dirX * d < -7.4) {
-          d = Math.min(d, (-7.4 - smoothTarget.current.x) / dirX);
-        }
-      }
-      if (dirZ > 0.001 && smoothTarget.current.z + dirZ * d > 57) {
-        d = Math.min(d, (57 - smoothTarget.current.z) / dirZ);
-      } else if (dirZ < -0.001 && smoothTarget.current.z + dirZ * d < -57) {
-        d = Math.min(d, (-57 - smoothTarget.current.z) / dirZ);
-      }
-      d = Math.max(2.2, d);
+      const d=clearBoom(smoothTarget.current.x,smoothTarget.current.z,dirX,dirZ,dist);
       camera.position.set(
         smoothTarget.current.x + dirX * d,
         smoothTarget.current.y + dirY * d,
@@ -349,6 +343,7 @@ export default function Player() {
     camera.getWorldDirection(camLive.current);
     camLive.current.y = 0;
     camLive.current.normalize();
+    if (!worldControls.mobileRig) worldControls.camYaw = Math.atan2(-camLive.current.x, -camLive.current.z);
     // ── One thumb is enough ───────────────────────────────────────────────────
     // On a phone the camera comes round behind the player by itself (see the
     // follow, further down), so no second hand is needed to look around. For that
@@ -382,15 +377,14 @@ export default function Player() {
     if (stunned) move.current.set(0, 0, 0);
 
     const hasInput = move.current.lengthSq() > 0.0004;
-    if (hasInput) move.current.normalize();
+    move.current.clampLength(0, 1);
 
     // Ease the velocity toward the target (accelerate under input, coast to a
     // stop with friction when you let go) so motion has weight, then move.
     desiredVel.current.copy(move.current).multiplyScalar(hasInput ? MOVE_SPEED * worldControls.speedMul : 0);
     vel.current.lerp(desiredVel.current, 1 - Math.exp(-(hasInput ? ACCEL : DECEL) * dt));
-    // Planted while operating a breaker/device, or while down in a hit/shock
-    // reaction — don't glide off the spot.
-    if (gesturing.current || reacting.current) vel.current.set(0, 0, 0);
+    // The arms work independently of locomotion. Only reactions lock input.
+    if (reacting.current || worldControls.react) vel.current.set(0, 0, 0);
     // local development only: a test can place the player (window.__warp = [x, z, yaw])
     if (process.env.NODE_ENV === "development") { const w = (window as unknown as { __warp?: number[] | null }).__warp; if (w) { g.position.x = w[0]; g.position.z = w[1]; heading.current = w[2] ?? 0; g.rotation.y = heading.current; vel.current.set(0, 0, 0); } }
     const speed = vel.current.length();
@@ -399,13 +393,16 @@ export default function Player() {
     if (speed < 0.03) vel.current.set(0, 0, 0);
 
     if (speed > 0.001) {
+      const previousX=g.position.x;
       g.position.addScaledVector(vel.current, dt);
-      g.position.x = THREE.MathUtils.clamp(g.position.x, -HALF_WIDTH, HALF_WIDTH);
-      g.position.z = THREE.MathUtils.clamp(g.position.z, -HALF_LENGTH, HALF_LENGTH);
-      // Push out of any vehicle, so you slide AROUND it, then re-clamp to bounds.
-      const [rx, rz] = resolveObstacles(g.position.x, g.position.z, PLAYER_RADIUS);
-      g.position.x = THREE.MathUtils.clamp(rx, -HALF_WIDTH, HALF_WIDTH);
-      g.position.z = THREE.MathUtils.clamp(rz, -HALF_LENGTH, HALF_LENGTH);
+      if (useAppStore.getState().mode === "restore") {
+        restrictToStreet(g.position,previousX);
+        separateCabinets(g.position,previousX,POWER_POINTS);
+      } else {
+        const [rx,rz]=resolveObstacles(g.position.x,g.position.z,PLAYER_RADIUS);
+        g.position.x=THREE.MathUtils.clamp(rx,-HALF_WIDTH,HALF_WIDTH);
+        g.position.z=THREE.MathUtils.clamp(rz,-HALF_LENGTH,HALF_LENGTH);
+      }
       // Face the way you're actually moving (keeps facing through the coast-out).
       if (speed > 0.25) {
         const targetHeading = Math.atan2(vel.current.x, vel.current.z) + MODEL_FACE_OFFSET;
@@ -413,26 +410,27 @@ export default function Player() {
         g.rotation.y = heading.current;
       }
     }
-    g.position.y = 0; // ground clamp
+    g.position.y = streetHeight(g.position.x, g.position.z);
     worldControls.playerPos.copy(g.position); // share with the gameplay director
 
-    const moving = speed > 0.12; // for the idle↔run crossfade below
+
 
     // Forward body lean proportional to speed — gives the run weight.
     const targetLean = Math.min(1, speed / MOVE_SPEED) * LEAN_MAX;
     leanX.current += (targetLean - leanX.current) * Math.min(1, dt * 9);
-    if (leanRef.current) leanRef.current.rotation.x = leanX.current;
+    const recoil=(crossingClock.seconds-mudAim.hitAt)/FLINCH;
+    const splattered=useAppStore.getState().mode==="restore" && recoil>=0 && recoil<1;
+    if (leanRef.current) leanRef.current.rotation.x = leanX.current -
+      (splattered && !reducedMotion.matches ? .23*Math.sin(Math.PI*Math.sqrt(recoil)) : 0);
 
     const idle = idleKey.current ? actions[idleKey.current] : undefined;
     const run = runKey.current ? actions[runKey.current] : undefined;
-    const gesture = gestureKey.current ? actions[gestureKey.current] : undefined;
     const hit = hitKey.current ? actions[hitKey.current] : undefined;
     const shock = shockKey.current ? actions[shockKey.current] : undefined;
-    const now = performance.now();
-
     // ── Hit/Shock reaction: knocked by a car, or electrocuted on a bad flip.
     //    Plays solo over locomotion (and over any gesture), holds you in place
     //    for its window, then crossfades back to idle/run. ───────────────────
+    if (reacting.current) reactTime.current += dt;
     if (worldControls.react) {
       const kind = worldControls.react;
       worldControls.react = "";
@@ -440,96 +438,123 @@ export default function Player() {
       if (act) {
         reacting.current = true;
         reactKind.current = kind;
-        const ms = kind === "hit" ? HIT_MS : SHOCK_MS;
-        reactEnd.current = now + ms;
-        worldControls.stun = Math.max(worldControls.stun, ms / 1000); // frozen during it
-        // A car hit yanks you straight to the kerb IMMEDIATELY, so the whole
-        // knock-down + get-up plays on the SIDEWALK, off the road — no car can
-        // drive through your downed body in the lane. Camera pans across on its
-        // own (we only move the body).
-        if (kind === "hit" && worldControls.respawn) {
-          g.position.x = worldControls.respawn.x;
-          g.position.z = worldControls.respawn.z;
-          g.position.y = 0;
-          worldControls.playerPos.copy(g.position);
-          vel.current.set(0, 0, 0);
+        reactTime.current = 0;
+        worldControls.stun = Math.max(worldControls.stun, kind === "hit" ? HIT_SECONDS : SHOCK_SECONDS);
+        if (kind === "hit") {
+          const end = worldControls.respawn ?? g.position;
+          const drift = slide.current;
+          drift.fromX = g.position.x;
+          drift.fromZ = g.position.z;
+          drift.toX = end.x;
+          drift.toZ = end.z;
+          drift.fromYaw = heading.current;
+          // The baked fall is to local -X. Turn side-on so the torso lands
+          // lengthwise along the pavement, away from the passing wheels.
+          drift.turn = shortestAngle(drift.fromYaw, Math.sign(end.x) * Math.PI / 2);
           worldControls.respawn = null;
         }
         gesturing.current = false;
         idle?.fadeOut(0.06);
         run?.fadeOut(0.06);
-        gesture?.fadeOut(0.06);
+        actions.Walk?.fadeOut(0.06);
+        reach.current = 0;
+        worldControls.gesture = false;
         (kind === "hit" ? shock : hit)?.fadeOut(0.06);
         act.reset();
-        act.time = kind === "hit" ? HIT_START : 0; // skip the hit clip's wind-up
-        act.setEffectiveWeight(1).setEffectiveTimeScale(kind === "hit" ? HIT_TIMESCALE : 1.2).fadeIn(0.05).play();
+        act.setEffectiveWeight(1).setEffectiveTimeScale(kind === "hit" ? 1 : 1.2).fadeIn(0.05).play();
       }
     }
-    if (reacting.current && now >= reactEnd.current) {
+    const falling = reacting.current && reactKind.current === "hit";
+    if (falling) {
+      const t = reactTime.current;
+      const drift = slide.current;
+      const lateral = 1 - Math.pow(1 - Math.min(1, t/.46), 2);
+      const forward = THREE.MathUtils.smoothstep(t,.02,.54);
+      g.position.x = THREE.MathUtils.lerp(drift.fromX, drift.toX, lateral);
+      g.position.z = THREE.MathUtils.lerp(drift.fromZ, drift.toZ, forward);
+      g.position.y = streetHeight(g.position.x, g.position.z);
+      heading.current = drift.fromYaw + drift.turn * THREE.MathUtils.smoothstep(t,0,.27);
+      g.rotation.y = heading.current;
+      worldControls.playerPos.copy(g.position);
+      worldControls.playerYaw = heading.current;
+    }
+    if (shadow.current) {
+      const down = falling ? THREE.MathUtils.smoothstep(reactTime.current,.12,.48)
+        * (1-THREE.MathUtils.smoothstep(reactTime.current,1.02,1.52)) : 0;
+      shadow.current.scale.x = 1 + down * .86;
+    }
+    if (reacting.current && reactTime.current >= (falling ? HIT_SECONDS : SHOCK_SECONDS)) {
       reacting.current = false;
       (reactKind.current === "hit" ? hit : shock)?.fadeOut(0.25);
-      if (moving) run?.reset().setEffectiveWeight(1).fadeIn(0.2).play();
-      else idle?.reset().setEffectiveWeight(1).fadeIn(0.2).play();
-      wasMoving.current = moving;
+      idle?.reset().setEffectiveWeight(1).fadeIn(0.2).play();
+      gait.current = "Idle";
     }
 
-    // ── Flip/plug gesture: play it solo over locomotion, then resume ──────
-    if (!reacting.current && worldControls.gesture) {
+    // Face the box as the timing meter arms. Keep a fast player's stride
+    // under the gesture so a success never costs time in the speedrun.
+    const mode = useAppStore.getState().mode;
+    if (mode !== "restore" || reacting.current) {
       worldControls.gesture = false;
-      if (gesture) {
-        // (Re)play even if a gesture is already running, so a quick second flip
-        // on the next breaker still shows the reach instead of being swallowed.
-        gesturing.current = true;
-        // Turn to face the switch/device being flipped so the reach is visible.
-        const fdx = worldControls.gestureFace.x - g.position.x;
-        const fdz = worldControls.gestureFace.z - g.position.z;
-        if (fdx * fdx + fdz * fdz > 0.02) {
-          heading.current = Math.atan2(fdx, fdz) + MODEL_FACE_OFFSET;
+      reach.current = 0;
+      gesturing.current = false;
+      flipTime.current = flipDuration;
+    } else {
+      if (worldControls.gesture) {
+        worldControls.gesture = false;
+        flipTime.current = 0;
+        target.current.x = worldControls.gestureFace.x;
+        target.current.z = worldControls.gestureFace.z;
+      } else flipTime.current = Math.min(flipDuration, flipTime.current + dt);
+      gesturing.current = flipTime.current < flipDuration;
+      const idx = timing.activeIdx;
+      const preparing = !gesturing.current && idx !== null && speed < 1;
+      if (preparing && idx !== null) {
+        target.current.x = POWER_POINTS[idx][0];
+        target.current.z = POWER_POINTS[idx][1];
+      }
+      if (preparing || gesturing.current) {
+        const {nx,nz}=normalAt(target.current.x,target.current.z);
+        const dx = target.current.x + nx*.55 - g.position.x;
+        const dz = target.current.z + nz*.55 - g.position.z;
+        if (dx*dx + dz*dz > .01) {
+          heading.current += shortestAngle(heading.current, Math.atan2(dx, dz)) * (1 - Math.exp(-dt*25));
           g.rotation.y = heading.current;
         }
-        idle?.fadeOut(0.08);
-        run?.fadeOut(0.08);
-        gesture.reset().setEffectiveWeight(1).setEffectiveTimeScale(1.4).fadeIn(0.08).play();
-        gestureEnd.current = now + GESTURE_MS;
       }
-    }
-    if (gesturing.current && now >= gestureEnd.current) {
-      gesturing.current = false;
-      gesture?.fadeOut(0.2);
-      if (moving) run?.reset().setEffectiveWeight(1).fadeIn(0.18).play();
-      else idle?.reset().setEffectiveWeight(1).fadeIn(0.18).play();
-      wasMoving.current = moving;
+      reach.current = gesturing.current
+        ? Math.min(1, reach.current + dt*10, 1 - THREE.MathUtils.smoothstep(flipTime.current, .36, flipDuration))
+        : THREE.MathUtils.damp(reach.current, preparing ? .82 : 0, 17, dt);
+      if (reach.current > .005) pose?.flip(g, target.current.x, target.current.z, flipTime.current === flipDuration ? 0 : flipTime.current, reach.current);
     }
 
-    // Idle <-> run crossfade + speed match (skipped while gesturing/reacting).
-    if (!gesturing.current && !reacting.current && moving !== wasMoving.current) {
-      if (moving) {
-        run?.reset().setEffectiveWeight(1).fadeIn(0.15).play();
-        idle?.fadeOut(0.15);
-      } else {
-        idle?.reset().setEffectiveWeight(1).fadeIn(0.15).play();
-        run?.fadeOut(0.15);
+    // Charge Rush has separate pickup, supported carry and socket release beats.
+    const cargo = load.current;
+    if (mode !== "charge" || reacting.current) cargo.index = -1;
+    else {
+      if (hands.idx >= 0 && (cargo.index !== hands.idx || cargo.release > 0)) {
+        cargo.index = hands.idx;
+        cargo.lift = cargo.release = 0;
+        cargo.docking = false;
       }
-      wasMoving.current = moving;
+      if (cargo.index >= 0) {
+        if (hands.idx >= 0) cargo.lift = Math.min(1, cargo.lift + dt/.25);
+        else {
+          if (!cargo.release) cargo.docking = live[cargo.index].where === "socket";
+          cargo.release = Math.min(1, cargo.release + dt/.36);
+          if (cargo.docking && speed < 1) {
+            heading.current += shortestAngle(heading.current, Math.atan2(STATION[0] - g.position.x, STATION[1] - g.position.z)) * (1 - Math.exp(-dt*16));
+            g.rotation.y = heading.current;
+          }
+        }
+        const weight = THREE.MathUtils.smoothstep(cargo.lift, 0, .35) * (1 - THREE.MathUtils.smoothstep(cargo.release, .45, 1));
+        const step = Math.sin(state.clock.elapsedTime*11) * .025 * Math.min(1, speed/2);
+        pose?.carry(g, DEVICES[cargo.index].id, weight, THREE.MathUtils.smoothstep(cargo.lift, .12, 1), THREE.MathUtils.smoothstep(cargo.release, 0, .72), step);
+        if (cargo.release === 1) cargo.index = -1;
+      }
     }
-    // Leg cycle tracks ACTUAL speed so feet stay locked through the accel/decel
-    // ramp (top speed 3.5/5.27 ≈ 0.66; a low floor avoids slide at low speed).
-    if (run) run.timeScale = THREE.MathUtils.clamp(speed / CLIP_RUN_SPEED, 0.2, 1.4);
+    worldControls.playerYaw = g.rotation.y;
 
-    // Once fully settled into idle, STOP the locomotion clip entirely. A
-    // zero-weight action left "playing" still gets sampled every frame and can
-    // add a faint high-frequency shimmer on top of the (otherwise calm) idle —
-    // stopping it leaves idle as the only thing driving the rig.
-    if (
-      !moving &&
-      !gesturing.current &&
-      !reacting.current &&
-      run &&
-      run.isRunning() &&
-      run.getEffectiveWeight() < 0.02
-    ) {
-      run.stop();
-    }
+    if (!reacting.current) gait.current = stride(speed, gait.current, feet.current, g.position, playStep, idle, actions.Walk, run);
 
     // ── Electric SHOCK on a mistimed tap: a recoil roll + blue flicker glow ──
     if (worldControls.zap) {
@@ -540,12 +565,12 @@ export default function Player() {
     if (zapT.current > 0 && lean) {
       zapT.current = Math.max(0, zapT.current - dt);
       const k = zapT.current / 0.34; // 1 → 0
-      const flick = 0.55 + 0.45 * Math.sin(now * 0.09);
+      const flick = reducedMotion.matches ? .4 : .55 + .35 * Math.sin(k * 14);
       for (const m of mats.current) {
         m.emissive.setRGB(0.25 * k, 0.55 * k, 1.0 * k);
         m.emissiveIntensity = 2.0 * k * flick;
       }
-      lean.rotation.z = (Math.random() - 0.5) * 0.3 * k; // flinch roll
+      lean.rotation.z = reducedMotion.matches ? 0 : Math.sin(k*13) * .12 * k;
     } else if (lean && lean.rotation.z !== 0) {
       lean.rotation.z += (0 - lean.rotation.z) * Math.min(1, dt * 14);
       if (Math.abs(lean.rotation.z) < 0.002) {
@@ -557,21 +582,14 @@ export default function Player() {
       }
     }
 
-    // ── Post-hit invincibility "ghost mode": while you're in i-frames after a
-    //    car knock-down, strobe the body AND wrap it in a pulsing cyan shield
-    //    glow so it's unmistakable you're untouchable. Traffic owns the countdown;
-    //    we only read it. The glow uses emissive only (no transparency, so the
-    //    face stays solid). A car hit never triggers the zap glow, so the two
-    //    never fight; we only clear the shield once zap is also idle. ───────────
+    // During recovery keep the silhouette solid. A gentle cyan rim fades
+    // with the traffic grace period, without hiding the fall or the get-up.
     const inv = worldControls.invuln;
-    if (leanRef.current) {
-      leanRef.current.visible = inv <= 0 || Math.floor(now / 110) % 2 === 0;
-    }
-    if (inv > 0) {
-      const pulse = 0.5 + 0.5 * Math.sin(now * 0.012); // slow breathing pulse
+    if (inv > 0 && zapT.current <= 0) {
+      const pulse = reducedMotion.matches ? 0 : .04*Math.sin(inv*6);
       for (const m of mats.current) {
         m.emissive.setRGB(0.1, 0.7, 1.0); // cyan shield
-        m.emissiveIntensity = 0.6 + 1.1 * pulse;
+        m.emissiveIntensity = (.16 + pulse) * THREE.MathUtils.smoothstep(inv,0,.5);
       }
       invulnGlow.current = true;
     } else if (invulnGlow.current && zapT.current <= 0) {
@@ -609,9 +627,11 @@ export default function Player() {
     smoothTarget.current.x += (tx - smoothTarget.current.x) * k;
     smoothTarget.current.z += (tz - smoothTarget.current.z) * k;
     smoothTarget.current.y = TARGET_Y;
+    const handling = reach.current > .005 || (cargo.docking && cargo.index >= 0);
+    const canFollow = !handling && follow && hasInput && !worldControls.orbiting && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 4500;
     if (worldControls.mobileRig) {
       // Optional auto-follow (only if player opted into "follow" mode in Settings)
-      if (follow && hasInput && !worldControls.orbiting && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 4500) {
+      if (canFollow) {
         const behind = heading.current + Math.PI;
         const off = shortestAngle(worldControls.camTargetYaw, behind);
         if (Math.abs(off) > 0.08) {
@@ -619,7 +639,7 @@ export default function Player() {
           worldControls.camTargetYaw += step;
         }
       }
-      applyMobileRig(tallRef.current ? 7.2 : 8.5);
+      applyMobileRig(tallRef.current ? 6.45 : 8.5);
     } else {
       // Shift the camera by the same delta the target moved, so the user's orbit
       // offset (angle + zoom) is kept while the view follows the character.
@@ -629,7 +649,7 @@ export default function Player() {
       // Never runs while the player is actively dragging OrbitControls (`orbiting`),
       // and waits 4.5s after they finish rotating so the camera never snaps back
       // or fights their thumb/mouse.
-      if (follow && hasInput && !worldControls.orbiting && !gesturing.current && !reacting.current && performance.now() - worldControls.lookedAt > 4500) {
+      if (canFollow) {
         const off = Math.atan2(camLive.current.z * move.current.x - camLive.current.x * move.current.z, camLive.current.x * move.current.x + camLive.current.z * move.current.z);
         if (Math.abs(off) > 0.08) {
           const step = Math.sign(off) * Math.min(Math.abs(off), (0.5 + 1.1 * Math.min(1, Math.abs(off) / 1.8)) * dt);
@@ -641,6 +661,21 @@ export default function Player() {
       if (controls) {
         controls.target.copy(smoothTarget.current);
         controls.update();
+      }
+    }
+
+    if (!worldControls.mobileRig && controls) {
+      const focus = controls.target;
+      const radius = camera.position.distanceTo(focus);
+      if (radius > .85) {
+        const dx = (camera.position.x-focus.x)/radius;
+        const dz = (camera.position.z-focus.z)/radius;
+        const safe = clearBoom(focus.x,focus.z,dx,dz,radius);
+        if (safe < radius) {
+          requestedPosition.current.copy(camera.position);
+          clipped.current = true;
+          camera.position.lerp(focus,1-safe/radius);
+        }
       }
     }
 
@@ -657,65 +692,22 @@ export default function Player() {
   });
 
 
-  // ── Carrying: the arms take the load ────────────────────────────────────────
-  // The run and idle clips swing the arms freely, which made a carried device
-  // float beside a player who was not holding it. While something is in your
-  // hands the upper arms and forearms are aimed instead: out in front for the
-  // light things, up beside the head for the heavy ones. It runs after the
-  // animation has posed the body this frame, and is blended in and out, so the
-  // legs, the hips and the bounce of the stride are untouched.
-  const arms = useMemo(() => {
-    const find = (n: string) => { let b: THREE.Object3D | null = null; scene.traverse((o) => { if (!b && (o as THREE.Bone).isBone && o.name.endsWith(n) && !o.name.endsWith("Fore" + n)) b = o; /* the loader may drop the ":" from "mixamorig:LeftArm" */ }); return b as THREE.Object3D | null; };
-    return { lu: find("LeftArm"), lf: find("LeftForeArm"), ru: find("RightArm"), rf: find("RightForeArm") };
-  }, [scene]);
-  const carryW = useRef(0);
-  const carryKind = useRef(0); // 1 = in front, 2 = on the head
-  const tmp = useMemo(() => ({ q: new THREE.Quaternion(), pq: new THREE.Quaternion(), gq: new THREE.Quaternion(), v: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }), []);
-  useFrame((_, rawDt) => {
-    const g = group.current;
-    if (!g || !arms.lu || !arms.lf || !arms.ru || !arms.rf) return;
-    // arms go up only in Charge Rush, and only while something is in them
-    const held = useAppStore.getState().mode === "charge" && hands.idx >= 0 ? DEVICES[hands.idx].id : "";
-    const kind = held ? 2 : 0; // everything is carried on the head: it is where the camera can see it
-    if (kind) carryKind.current = kind;
-    carryW.current += ((kind ? 1 : 0) - carryW.current) * (1 - Math.exp(-Math.min(rawDt, 0.1) * 12));
-    const w = carryW.current;
-    if (w < 0.01) return;
-    // directions are in the character's own space (x: its left, y: up, z: ahead)
-    const POSE = carryKind.current === 2
-      ? { u: [0.5, 0.82, 0.12], f: [-0.42, 0.9, 0.05] }
-      : { u: [0.22, -0.62, 0.55], f: [-0.3, 0.12, 0.95] };
-    g.getWorldQuaternion(tmp.gq);
-    const aim = (bone: THREE.Object3D, d: number[], side: number) => {
-      bone.parent!.updateWorldMatrix(true, false);
-      bone.parent!.getWorldQuaternion(tmp.pq);
-      tmp.v.set(d[0] * side, d[1], d[2]).normalize().applyQuaternion(tmp.gq);
-      // a Mixamo bone points along its own +Y: turn +Y onto the direction, then
-      // express that in the parent's space
-      tmp.q.setFromUnitVectors(tmp.up, tmp.v).premultiply(tmp.pq.invert());
-      bone.quaternion.slerp(tmp.q, w);
-    };
-    aim(arms.lu, POSE.u, 1); aim(arms.lf, POSE.f, 1);
-    aim(arms.ru, POSE.u, -1); aim(arms.rf, POSE.f, -1);
-    if (process.env.NODE_ENV === "development") { arms.lf.updateWorldMatrix(true, false); (window as unknown as { __armDbg?: unknown }).__armDbg = { w: +w.toFixed(2), shoulderY: +arms.lu.getWorldPosition(tmp.v).y.toFixed(2), elbowY: +arms.lf.getWorldPosition(tmp.v).y.toFixed(2) }; }
-  });
-
   return (
     <group ref={group} scale={PLAYER_SCALE} position={[0, 0, 0]}>
       {/* Inner group leans the body (forward lean while running, roll on a shock)
           pivoting at the feet, while the outer group owns heading + the ground ring. */}
       <group ref={leanRef}>
         <primitive object={scene} />
+        <Suspense fallback={null}><Linepack rig={scene} /></Suspense>
       </group>
       {/* Hero light: desktop only (mobile relies on hemisphere/ambient + ground ring
           so street meshes don't run extra per-fragment point-light shading). */}
       {quality().propLights && <pointLight position={[0, 1.9, 0.5]} color="#ffe0a8" intensity={6} distance={6.5} decay={2} />}
       {quality().propLights && <pointLight position={[0.3, 1.2, -0.6]} color="#bcd0ff" intensity={2} distance={4} decay={2} />}
-      {/* Soft ground ring so the hero is always locatable. Local units (group is
-          scaled PLAYER_SCALE 0.33) → ~0.85 m outer radius in world. */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
-        <ringGeometry args={[0.62, 0.82, 40]} />
-        <meshBasicMaterial color="#ffd48a" transparent opacity={0.4} toneMapped={false} depthWrite={false} />
+      {/* Soft contact shadow also works on phones without a shadow pass. */}
+      <mesh ref={shadow} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.045, 0]}>
+        <planeGeometry args={[1.36, 1.1]} />
+        <meshBasicMaterial map={contactMap()} transparent depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );

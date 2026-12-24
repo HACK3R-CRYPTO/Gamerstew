@@ -15,7 +15,7 @@ const CROSSARM_Y = 5.5;
 
 export default function PolesAndWires() {
   const { poles, wireGeo } = useMemo(() => {
-    const x = STREET.ROAD_WIDTH / 2 + STREET.SIDEWALK_WIDTH - 0.4;
+    const x = STREET.ROAD_WIDTH / 2 + STREET.SIDEWALK_WIDTH - 1.55;
     const n = 7;
     const span = STREET.STREET_LENGTH - 16;
     const zs: number[] = [];
@@ -44,7 +44,7 @@ export default function PolesAndWires() {
       // lines running ALONG the street on this kerb
       for (let i = 0; i < zs.length - 1; i++) {
         for (const off of armOffsets) {
-          addWire(new THREE.Vector3(px + off, CROSSARM_Y, zs[i]), new THREE.Vector3(px + off, CROSSARM_Y, zs[i + 1]), 0.7);
+          addWire(new THREE.Vector3(px + off, CROSSARM_Y + .18, zs[i]), new THREE.Vector3(px + off, CROSSARM_Y + .18, zs[i + 1]), 0.7);
         }
       }
     }
@@ -72,16 +72,16 @@ export default function PolesAndWires() {
             <meshStandardMaterial color="#5a4631" roughness={0.95} />
           </mesh>
           <mesh position={[0, CROSSARM_Y, 0]}>
-            <boxGeometry args={[0.12, 0.12, 2.4]} />
+            <boxGeometry args={[2.4, 0.12, 0.12]} />
             <meshStandardMaterial color="#4a3a28" roughness={0.95} />
           </mesh>
           <mesh position={[0, CROSSARM_Y + 0.35, 0]}>
-            <boxGeometry args={[0.1, 0.1, 1.6]} />
+            <boxGeometry args={[1.6, 0.1, 0.1]} />
             <meshStandardMaterial color="#4a3a28" roughness={0.95} />
           </mesh>
           {/* ceramic insulators */}
           {[-0.95, -0.45, 0.45, 0.95].map((o) => (
-            <mesh key={o} position={[0, CROSSARM_Y + 0.12, o]}>
+            <mesh key={o} position={[o, CROSSARM_Y + 0.12, 0]}>
               <cylinderGeometry args={[0.05, 0.06, 0.14, 6]} />
               <meshStandardMaterial color="#b7ab92" roughness={0.6} />
             </mesh>

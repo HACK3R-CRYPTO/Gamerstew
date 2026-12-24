@@ -26,11 +26,11 @@ import GuestLine from "@/components/GuestLine";
 
 import { toast } from "@/lib/toast";
 import TxStatus from "@/components/TxStatus";
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useGLTF, MeshReflectorMaterial } from "@react-three/drei";
-import { EffectComposer, Bloom, Vignette } from "@react-three/postprocessing";
+import { lanePaint } from "./lanePaint";
 import RAPIER from "@dimforge/rapier3d-compat";
 import { simulate, cleanThrow, STEP as SIM_STEP, type SimResult } from "./sim";
 import { useRankedRun } from "@/hooks/useRankedRun";
@@ -66,10 +66,11 @@ import { net, type Room } from "./online";
 import { openRoomSocket } from "@/lib/roomSocket";
 import AutoSharpness from "../world/AutoSharpness";
 import { quality } from "../world/quality";
-import { armSfx, closeSfx, setMuted, setRumble, bottleHit, bottleRoll, sfxCount, thud, buzz, crowdSound } from "./sfx";
+import { armSfx, closeSfx, setMuted, setRumble, bottleHit, bottleRoll, sfxCount, kerbHit, thud, buzz, crowdSound } from "./sfx";
 
 // ── Tuning (metres, seconds) ─────────────────────────────────────────────────
 const FRAMES = 5;
+const LaneFX = lazy(() => import("./LaneFX"));
 const LANE_W = 1.9; // rolling strip of road
 const LANE_LEN = 12.5; // release line (z = 0) to the head bottle: short enough to read the bottles on a phone
 const GUTTER_W = 0.5;
@@ -197,10 +198,6 @@ function Bottle({ i, api }: { i: number; api: React.MutableRefObject<(RapierRigi
 
 /** how far to the side of the tyre the camera stands while aiming, in metres */
 const CAM_SIDE = 0.16;
-/** the "swipe up to roll" hint on the page, moved each frame to sit over the tyre */
-const swipeHint: { el: HTMLDivElement | null } = { el: null };
-const hintAt = new THREE.Vector3();
-
 // The tyre: follows the physics ball, stays upright, spins with travel. The
 // model is ours (tools/blender/tyre.py): chunky tread, white-wall, steel rim.
 const tyreUrl = (id: string) => `/world/models/tyre-${id}.glb`;
@@ -455,8 +452,8 @@ function adTex(ad: Ad, onLoad: () => void) {
 }
 // where the boards stand: [x, y, z, width, height, turn toward the lane, ad offset, legs]
 const BOARDS: [number, number, number, number, number, number, number, number][] = [
-  [2.75, 4.05, DECK_END - 3.1, 4.6, 2.3, -0.2, 0, 2], // the big one over the end wall
-  [-2.9, 3.7, DECK_END - 3.5, 3.6, 1.8, 0.24, 1, 1],
+  [2.1, 3.3, DECK_END - 3.1, 3.1, 1.55, -0.2, 0, 2], // the big one over the end wall
+  [-2.1, 3.3, DECK_END - 3.5, 3.1, 1.55, 0.24, 1, 1],
   [-(LANE_W / 2 + GUTTER_W + 3.05), 1.5, -8.6, 1.5, 0.75, 1.15, 2, 2], // a roadside lightbox
   [LANE_W / 2 + GUTTER_W + 3.05, 1.5, -5.6, 1.5, 0.75, -1.15, 3, 2],
 ];
@@ -507,12 +504,9 @@ function Billboards({ lowPerf }: { lowPerf: boolean }) {
 function Street({ lowPerf }: { lowPerf: boolean }) {
   const M = useMemo(
     () => ({
-      road: flat(WORLD.road, { roughness: 0.95 }),
       lane: flat("#2b2444", { roughness: 0.35, metalness: 0.35 }), // dark and glossy: wet tarmac
       gutter: flat(WORLD.gutter, { roughness: 1 }),
       walk: flat("#6f6787", { roughness: 1 }),
-      chalk: new THREE.MeshBasicMaterial({ color: "#f4f1ea", transparent: true, opacity: 0.85, toneMapped: false }),
-      chalkGold: new THREE.MeshBasicMaterial({ color: GA.goldLight, transparent: true, opacity: 0.9, toneMapped: false }),
       trimGold: flat(GA.gold, { roughness: 0.7 }),
       kerb: [flat(WORLD.kerb[0], { roughness: 0.9 }), flat(WORLD.kerb[1], { roughness: 0.9 })],
       ground: flat(WORLD.ground, { roughness: 1 }),
@@ -527,7 +521,7 @@ function Street({ lowPerf }: { lowPerf: boolean }) {
     const g = c.getContext("2d")!;
     const grad = g.createLinearGradient(0, 0, 1024, 0);
     grad.addColorStop(0, "#7c3aed");
-    grad.addColorStop(0.5, "#c2578f");
+    grad.addColorStop(0.5, "#221635");
     grad.addColorStop(1, "#f97316");
     g.fillStyle = grad;
     g.fillRect(0, 0, 1024, 256);
@@ -535,15 +529,14 @@ function Street({ lowPerf }: { lowPerf: boolean }) {
     for (let i = 0; i < 9; i++) g.fillRect(i * 128 + 40, 0, 26, 256);
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.font = '900 120px "Arial Black", system-ui, sans-serif';
-    g.lineWidth = 14;
+    g.font = '900 67px "Arial Black", system-ui, sans-serif';
+    g.lineWidth = 8;
     g.strokeStyle = "#15131b";
     g.strokeText("STREET STRIKE", 512, 110);
     g.fillStyle = "#ffd56b";
     g.fillText("STREET STRIKE", 512, 110);
-    g.font = '700 40px system-ui, sans-serif';
-    g.fillStyle = "#f4f1ea";
-    g.fillText("GAME ARENA  •  NO PARKING  •  POST NO BILL", 512, 206);
+    g.fillStyle = "#160e2c";
+    g.fillRect(0, 164, 1024, 92);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, emissive: "#ffffff", emissiveMap: t, emissiveIntensity: 0.35 });
@@ -551,6 +544,8 @@ function Street({ lowPerf }: { lowPerf: boolean }) {
   const half = LANE_W / 2;
   const zc = -(LANE_LEN / 2) - 2;
   const len = LANE_LEN + 14;
+  const paint = useMemo(() => lanePaint(LANE_W,len,zc,LANE_LEN,HOME), [len,zc]);
+  useEffect(() => () => paint.dispose(), [paint]);
   const kerbX = half + GUTTER_W + 0.17;
   const blocks = Math.floor(len / 1.6);
   const buildings = useMemo(() => {
@@ -580,50 +575,33 @@ function Street({ lowPerf }: { lowPerf: boolean }) {
         <boxGeometry args={[LANE_W, 0.2, len]} />
       </mesh>
       {/* wet tarmac: on a capable device the strip mirrors the bulbs, signs and bottles */}
-      {!lowPerf && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, zc]} receiveShadow>
-          <planeGeometry args={[LANE_W, len]} />
-          <MeshReflectorMaterial resolution={512} blur={[260, 90]} mixBlur={1.1} mixStrength={2.4} mirror={0.55} color="#2b2444" metalness={0.45} roughness={0.55} depthScale={1} minDepthThreshold={0.4} maxDepthThreshold={1.3} />
-        </mesh>
-      )}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, zc]} receiveShadow>
+        <planeGeometry args={[LANE_W, len]} />
+        {lowPerf ? (
+          <meshStandardMaterial map={paint} emissiveMap={paint} emissive="#ffffff" emissiveIntensity={0.58} roughness={0.74} />
+        ) : (
+          <MeshReflectorMaterial map={paint} resolution={384} blur={[200, 72]} mixBlur={1.1} mixStrength={1.25} mirror={0.27} metalness={0.22} roughness={0.55} depthScale={1} minDepthThreshold={0.4} maxDepthThreshold={1.3} />
+        )}
+      </mesh>
       <Festoons span={kerbX + 2.6} />
       <Neons x={kerbX + 3.32} />
-      {[-1, 1].map((s) => (
-        <group key={s}>
-          <mesh position={[s * (half + GUTTER_W / 2), -GUTTER_DROP - 0.05, zc]} material={M.gutter}>
-            <boxGeometry args={[GUTTER_W, 0.1, len]} />
-          </mesh>
-          <mesh position={[s * (kerbX + 1.9), -0.02, zc]} receiveShadow material={M.walk}>
-            <boxGeometry args={[3.4, 0.2, len]} />
-          </mesh>
-          {Array.from({ length: blocks }, (_, i) => (
-            <mesh key={i} position={[s * kerbX, 0.02, 5 - 0.8 - i * 1.6]} material={M.kerb[i % 2]} castShadow>
-              <boxGeometry args={[0.34, 0.26, 1.52]} />
+      <Batch>
+        {[-1, 1].map((s) => (
+          <group key={s}>
+            <mesh position={[s * (half + GUTTER_W / 2), -GUTTER_DROP - 0.05, zc]} material={M.gutter}>
+              <boxGeometry args={[GUTTER_W, 0.1, len]} />
             </mesh>
-          ))}
-        </group>
-      ))}
-      {/* chalk lines down both edges of the strip */}
-      {[-1, 1].map((sd) => (
-        <mesh key={sd} rotation={[-Math.PI / 2, 0, 0]} position={[sd * (half - 0.04), 0.004, zc]} material={M.chalk}>
-          <planeGeometry args={[0.05, len]} />
-        </mesh>
-      ))}
-      {/* chalk: release line, aiming arrows, the triangle for the bottles */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]} material={M.chalk}>
-        <planeGeometry args={[LANE_W, 0.06]} />
-      </mesh>
-      {[-0.6, -0.3, 0, 0.3, 0.6].map((x, k) => (
-        <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.004, -4.6 - (2 - Math.abs(k - 2)) * 0.5]} material={M.chalkGold}>
-          <coneGeometry args={[0.07, 0.22, 3]} />
-        </mesh>
-      ))}
-      {/* chalk spots where the bottles stand */}
-      {HOME.map(([x, z], i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.004, z]} material={M.chalk}>
-          <ringGeometry args={[0.075, 0.09, 14]} />
-        </mesh>
-      ))}
+            <mesh position={[s * (kerbX + 1.9), -0.02, zc]} receiveShadow material={M.walk}>
+              <boxGeometry args={[3.4, 0.2, len]} />
+            </mesh>
+            {Array.from({ length: blocks }, (_, i) => (
+              <mesh key={i} position={[s * kerbX, 0.02, 5 - 0.8 - i * 1.6]} material={M.kerb[i % 2]} castShadow>
+                <boxGeometry args={[0.34, 0.26, 1.52]} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+      </Batch>
       {/* the neighbourhood, same blocks as UP NEPA */}
       {(
         <Batch>
@@ -690,12 +668,14 @@ function Brain({
   // per-bottle sound memory: last velocity (to spot an impact), turn since the last roll knock, cooldown
   const voice = useRef(Array.from({ length: 10 }, () => ({ x: 0, y: 0, z: 0, has: false, turn: 0, cool: 0 })));
   const aim = useRef(0);
+  const guide = useRef<THREE.Mesh>(null);
   const spin = useRef(0);
   const hookMul = useRef(1);
   const tyreRef = useRef(tyre);
   tyreRef.current = tyre;
   const t = useRef(0);
   const settle = useRef(0);
+  const lastLateral = useRef(0);
   const wentGutter = useRef(false);
   // The brain keeps its OWN phase, changed synchronously. React state lags a
   // frame behind, and acting on the stale value snapped the tyre back to the
@@ -732,7 +712,7 @@ function Brain({
         b.p.set(clean.x, tyreRef.current.r + 0.01, START_Z);
         t.current = 0;
         settle.current = 0;
-        wentGutter.current = false;
+        wentGutter.current = false; lastLateral.current = 0;
         go("rolling");
       },
     };
@@ -784,6 +764,10 @@ function Brain({
     const v = b.linvel();
     const ph = phaseRef.current;
 
+    if (guide.current) {
+      guide.current.visible = ph === "aim";
+      guide.current.position.x = aim.current;
+    }
     if (ph === "aim" || ph === "over" || ph === "lobby") {
       // hold the tyre at the release line
       // keep the tyre inside the lane even after switching to a bigger one
@@ -801,6 +785,11 @@ function Brain({
         wentGutter.current = true;
         thud();
       }
+      if (wentGutter.current && Math.abs(p.x)>LANE_W/2 && p.z > -LANE_LEN &&
+          lastLateral.current*p.x>0 && v.x*p.x<=0 && Math.abs(lastLateral.current)>.65) {
+        kerbHit(Math.abs(lastLateral.current));
+      }
+      lastLateral.current=v.x;
       // rumble only while the tyre is rolling down the road: silent once it is through the bottles
       setRumble(ph === "rolling" && onRoad && p.z > -LANE_LEN - 0.2 ? Math.hypot(v.x, v.z) : 0);
       // Each bottle makes its own sound from its own motion. A sudden change of
@@ -885,15 +874,14 @@ function Brain({
     const rollX = (ph === "aim" || ph === "lobby" ? aim.current * 0.35 : THREE.MathUtils.clamp(p.x * 0.35, -0.4, 0.4)) + CAM_SIDE;
     camera.position.set(rollX, 1.42 + (ph === "aim" || ph === "lobby" ? 0 : 0.28), camZ.current);
     camera.lookAt((rollX - CAM_SIDE) * 0.6, 0.32, camZ.current - 6.5);
-    // the "swipe up" hint starts AT the tyre, wherever the tyre is on this screen
-    if (swipeHint.el && (ph === "aim" || ph === "lobby")) {
-      hintAt.set(aim.current, tyreRef.current.r, START_Z).project(camera);
-      swipeHint.el.style.transform = `translateX(${(hintAt.x * 50).toFixed(2)}vw)`;
-    }
   });
 
   return (
     <>
+      <mesh ref={guide} rotation={[-Math.PI/2,0,0]} position={[0,.008,-1.85]}>
+        <planeGeometry args={[.019,1.96]} />
+        <meshBasicMaterial color="#ffec98" transparent opacity={.82} toneMapped={false} depthWrite={false}/>
+      </mesh>
       <Tyre ball={ball} paint={tyre.paint} id={tyre.id} r={tyre.r} />
       <group key={rackKey}>
         {standing.map((up, i) => (up ? <Bottle key={i} i={i} api={bottles} /> : null))}
@@ -1330,7 +1318,7 @@ export default function Game() {
   const [started, setStarted] = useState(false);
   // Known on the very first render (this page never renders on the server), so a
   // phone gets the light renderer and the small crowd from the start.
-  const [isMobile] = useState(() => typeof navigator !== "undefined" && (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 760));
+  const [isMobile] = useState(() => typeof navigator !== "undefined" && (quality().mobile || quality().tier === "low" || window.innerWidth < 760));
   const [best, setBest] = useState<number | null>(null);
   const [beat, setBeat] = useState(false); // this game beat the best that stood before it
   const [tyreIx, setTyreIx] = useState(0);
@@ -1597,35 +1585,55 @@ export default function Game() {
   const trail = useRef<{ x: number; y: number; t: number }[]>([]);
   const finger = useRef<number | null>(null);
   const toLaneX = (px: number, w: number) => ((px / w) - 0.5) * LANE_W * 1.15;
+  const swipeEnabled = canPlay && !quitAsk && !pickOpen;
+  const clearSwipe = useCallback(() => {
+    finger.current = null;
+    trail.current = [];
+  }, []);
+  const cancelSwipe = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerId === finger.current) clearSwipe();
+  };
+  useEffect(() => {
+    if (!swipeEnabled) return;
+    window.addEventListener("blur", clearSwipe);
+    document.addEventListener("visibilitychange", clearSwipe);
+    return () => {
+      clearSwipe();
+      window.removeEventListener("blur", clearSwipe);
+      document.removeEventListener("visibilitychange", clearSwipe);
+    };
+  }, [swipeEnabled, clearSwipe]);
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!swipeEnabled || finger.current !== null || e.button !== 0) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); }
+    catch { return; } // Touch already ended before the browser dispatched it.
     armSfx();
-    if (!canPlay) return;
     setIdle(false);
-    // one finger owns a swipe. A second finger used to get mixed into the same
-    // trail and could fire a full-power throw nobody made.
-    if (finger.current !== null) return;
     finger.current = e.pointerId;
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     trail.current = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
     apiRef.current?.aimX(toLaneX(e.clientX, window.innerWidth));
   };
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== finger.current || !trail.current.length) return;
-    trail.current.push({ x: e.clientX, y: e.clientY, t: performance.now() });
-    // until the finger starts going up, dragging just positions the tyre
+    const point = { x: e.clientX, y: e.clientY, t: performance.now() };
     const a = trail.current[0];
-    if (a.y - e.clientY < 24) {
-      apiRef.current?.aimX(toLaneX(e.clientX, window.innerWidth));
-      trail.current = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
+    const rise = a.y - point.y;
+    // Reposition only on lateral/downward drags. Small upward movements
+    // must add up even on phones dispatching hundreds of events per second.
+    if (rise <= 0 || (rise < 24 && Math.abs(point.x - a.x) > rise)) {
+      apiRef.current?.aimX(toLaneX(point.x, window.innerWidth));
+      trail.current = [point];
+    } else {
+      if (trail.current.length >= 256) trail.current = trail.current.filter((_, i) => i % 2 === 0);
+      trail.current.push(point);
     }
   };
   const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== finger.current) return;
-    finger.current = null;
-    armSfx(); // wakes the sound again if the phone put it to sleep
     const pts = trail.current;
-    trail.current = [];
-    if (pts.length < 2 || !canPlay) return;
+    clearSwipe();
+    if (!pts.length || !swipeEnabled) return;
+    armSfx(); // wakes the sound again if the phone put it to sleep
     const a = pts[0];
     const b = { x: e.clientX, y: e.clientY, t: performance.now() };
     const dy = a.y - b.y;
@@ -1641,7 +1649,7 @@ export default function Game() {
     const mid = pts[Math.floor(pts.length / 2)];
     const d1 = Math.atan2(mid.x - a.x, Math.max(1, a.y - mid.y));
     const d2 = Math.atan2(b.x - mid.x, Math.max(1, mid.y - b.y));
-    const spin = THREE.MathUtils.clamp((d2 - d1) * 26, -20, 20);
+    const spin = Math.min(a.y - mid.y, mid.y - b.y) < 2 ? 0 : THREE.MathUtils.clamp((d2 - d1) * 26, -20, 20);
     setStarted(true);
     apiRef.current?.throwIt({ x: toLaneX(a.x, window.innerWidth), angle, speed, spin });
   };
@@ -1650,7 +1658,7 @@ export default function Game() {
   const keyX = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!canPlay || (e.target as HTMLElement)?.tagName === "BUTTON") return;
+      if (!swipeEnabled || finger.current !== null || (e.target as HTMLElement)?.tagName === "BUTTON") return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         keyX.current = THREE.MathUtils.clamp(keyX.current + (e.key === "ArrowLeft" ? -0.08 : 0.08), -LANE_W / 2, LANE_W / 2);
         apiRef.current?.aimX(keyX.current);
@@ -1664,7 +1672,7 @@ export default function Game() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canPlay]);
+  }, [swipeEnabled]);
 
   // ── online room ────────────────────────────────────────────────────────────
   const beginRound = useCallback((v: Room) => {
@@ -1750,16 +1758,8 @@ export default function Game() {
                 <div style={{ display: "flex", justifyContent: "center", gap: 3, marginBottom: 5 }}>
                   {t.paint.map((c, k) => <i key={k} style={{ width: 14, height: 5, borderRadius: 3, background: c }} />)}
                 </div>
-                <div style={{ fontFamily: DISPLAY, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name}</div>
-                <div style={{ fontSize: 10.5, fontWeight: 500, color: "rgba(255,255,255,0.9)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 6 }}>{t.note}</div>
-                {([["Power", t.power, "#ff8a4a"], ["Curve", t.curve, "#c084fc"], ["Control", t.control, "#4ade80"]] as const).map(([label, n, c]) => (
-                  <div key={label} style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
-                    <span style={{ width: 40, textAlign: "left", fontSize: 9.5, fontWeight: 600, letterSpacing: "0.04em", color: "rgba(255,255,255,0.9)" }}>{label}</span>
-                    <span style={{ flex: 1, display: "flex", gap: 2 }} aria-label={`${label} ${n} of 5`}>
-                      {[1, 2, 3, 4, 5].map((k) => <i key={k} style={{ flex: 1, height: 5, borderRadius: 2, background: k <= n ? c : "rgba(255,255,255,0.22)" }} />)}
-                    </span>
-                  </div>
-                ))}
+                <div style={{ fontFamily: DISPLAY, fontSize: 15 }}>{t.name.split(" ")[0]}</div>
+                <span style={{ fontSize: 12 }}>{t.id === "keke" ? "Curve" : t.id === "danfo" ? "Power" : "Control"}</span>
               </button>
             );
           })}
@@ -1793,15 +1793,12 @@ export default function Game() {
           <Confetti />
         </Suspense>
         {!isMobile && (
-          <EffectComposer multisampling={0} enableNormalPass={false}>
-            <Bloom luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.85} mipmapBlur />
-            <Vignette offset={0.28} darkness={0.62} />
-          </EffectComposer>
+          <Scenery><LaneFX /></Scenery>
         )}
       </Canvas>
 
       {/* swipe surface */}
-      <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={(e) => { if (e.pointerId === finger.current) { finger.current = null; trail.current = []; } }} style={{ position: "absolute", inset: 0, zIndex: 5, cursor: phase === "aim" ? "grab" : "default" }} />
+      <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={cancelSwipe} onLostPointerCapture={cancelSwipe} style={{ position: "absolute", inset: 0, zIndex: 5, cursor: phase === "aim" ? "grab" : "default" }} />
 
       {/* top bar */}
       <div style={{ position: "absolute", top: "calc(12px + env(safe-area-inset-top))", left: 12, right: 12, zIndex: 30, display: "flex", alignItems: "center", justifyContent: "space-between", pointerEvents: "none" }}>
@@ -1854,21 +1851,11 @@ export default function Game() {
           <div style={{ ...chip, fontSize: 14, borderColor: me.cpu ? "rgba(255,255,255,0.18)" : GA.goldLight }}>
             {me.cpu ? "CPU is rolling…" : <><b style={{ color: GA.goldLight, fontWeight: 400 }}>{turnLabel}</b>{` · Frame ${Math.min(s.frame + 1, FRAMES)} · Roll ${s.ball + 1}`}</>}
           </div>
-          {!me.cpu && hint && <div style={{ ...chip, fontFamily: BODY, fontWeight: 500, fontSize: 13, background: "rgba(10,1,32,0.78)", textAlign: "center", lineHeight: 1.35, maxWidth: "86%" }}>{hint ?? (touch ? "Slide to pick your spot · swipe up to roll" : "Drag sideways to aim · drag up to roll")}</div>}
-        </div>
-      )}
-
-      {/* The move, shown like a game tutorial: a hand slides up the road from the
-          tyre, again and again, until the player rolls. It comes back if they stall. */}
-      {canPlay && (!started || idle) && !banner && (
-        <div aria-hidden style={{ position: "absolute", left: 0, right: 0, top: "42%", bottom: "calc(176px + env(safe-area-inset-bottom))", zIndex: 9, pointerEvents: "none", display: "flex", justifyContent: "center" }}>
-          <div ref={(el) => { swipeHint.el = el; }} style={{ position: "relative", width: 120, height: "100%" }}>
-            <div style={{ position: "absolute", left: 57, top: "8%", bottom: "6%", width: 6, borderRadius: 3, background: `repeating-linear-gradient(180deg, ${GA.goldLight} 0 10px, transparent 10px 20px)`, opacity: 0.85, animation: "ssDash 0.5s linear infinite" }} />
-            <div style={{ position: "absolute", left: 60, top: "8%", width: 0, height: 0, marginLeft: -15, marginTop: -22, borderLeft: "15px solid transparent", borderRight: "15px solid transparent", borderBottom: `24px solid ${GA.goldLight}` }} />
-            <div style={{ position: "absolute", left: 60, bottom: "0%", marginLeft: -27, fontSize: 54, lineHeight: 1, animation: "ssSwipe 1.5s cubic-bezier(.5,0,.2,1) infinite" }}>👆</div>
-            <div style={{ position: "absolute", left: "50%", top: "-4%", transform: "translate(-50%, -100%)", whiteSpace: "nowrap", fontFamily: DISPLAY, fontSize: "clamp(22px,6.4vw,34px)", color: "#fff", textShadow: `0 0 18px ${GA.purple}, 0 3px 0 rgba(0,0,0,0.5)`, animation: "ssPulse 1.5s ease-in-out infinite" }}>{touch ? "SWIPE UP TO ROLL" : "DRAG UP TO ROLL"}</div>
-            {!touch && <div style={{ position: "absolute", left: "50%", top: "-4%", transform: "translate(-50%, 4px)", whiteSpace: "nowrap", fontSize: 13, fontWeight: 600, color: "rgba(244,241,234,0.85)", textShadow: "0 1px 4px #000" }}>or press SPACE · arrows to aim</div>}
-          </div>
+          {swipeEnabled && (hint || !started || idle) && !banner && (
+            <div style={{ background: "rgba(15,9,32,.86)", borderRadius: 12, padding: "6px 12px", fontSize: 14, color: "#fff", textAlign: "center" }}>
+              {hint || (touch ? "Slide to aim · Swipe up to roll" : "Drag up to roll · ← → aim · Space rolls")}
+            </div>
+          )}
         </div>
       )}
 
@@ -1888,22 +1875,23 @@ export default function Game() {
       {/* how do you want to play: the first thing anyone sees */}
       {setup && (
         <div style={{ position: "absolute", inset: 0, zIndex: 22, display: "flex", alignItems: "flex-end", justifyContent: "center", padding: "0 12px calc(env(safe-area-inset-bottom, 0px) + 14px)", background: "linear-gradient(180deg, rgba(10,1,32,0) 0%, rgba(10,1,32,0.22) 38%, rgba(10,1,32,0.72) 100%)" }}>
-          <div style={{ width: "100%", maxWidth: 460, maxHeight: "calc(100dvh - 64px)", overflowY: "auto", borderRadius: 26, padding: "16px 14px 14px", color: "#22104f", background: "rgba(251,248,255,0.97)", border: "1px solid rgba(76,29,149,0.16)", boxShadow: "0 -10px 40px rgba(10,1,32,0.45)" }}>
+          <div style={{ width: "100%", maxWidth: 460, maxHeight: "calc(100dvh - 64px)", overflowY: "auto", touchAction: "pan-y", overscrollBehavior: "contain", borderRadius: 26, padding: "16px 14px 14px", color: "#22104f", background: "rgba(251,248,255,0.97)", border: "1px solid rgba(76,29,149,0.16)", boxShadow: "0 -10px 40px rgba(10,1,32,0.45)" }}>
             <div style={{ textAlign: "center", fontFamily: DISPLAY, fontSize: 30, lineHeight: 1.05 }}>Street <span style={{ color: "#92400e" }}>Strike</span></div>
             <div style={{ textAlign: "center", fontSize: 13.5, fontWeight: 500, color: "rgba(34,16,79,0.68)", marginBottom: 8 }}>Roll the tyre. Scatter the bottles.</div>
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}><HowToButton game="strike" /></div>
-            <div style={{ display: room ? "none" : "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
-              {MODES.map((m) => {
-                const on = m.id === mode;
-                return (
-                  <button key={m.id} onClick={() => { setMode(m.id); friend.say(null); }} aria-pressed={on} style={{ minWidth: 0, minHeight: 44, cursor: "pointer", padding: "9px 3px 8px", borderRadius: 16, textAlign: "center", color: on ? "#fff" : "#22104f", background: on ? "linear-gradient(180deg, #7c3aed, #6d28d9)" : "#f5f0ff", border: `1.5px solid ${on ? GA.goldLight : "rgba(76,29,149,0.16)"}`, boxShadow: on ? "0 0 18px rgba(251,191,36,0.3)" : "none", WebkitTapHighlightColor: "transparent" }}>
-                    <div style={{ display: "inline-block", marginBottom: 4, padding: "2px 7px", borderRadius: 999, fontSize: 10, fontWeight: 800, letterSpacing: "0.06em", lineHeight: 1.4, whiteSpace: "nowrap", background: m.ranked ? "#fde68a" : on ? "rgba(255,255,255,0.2)" : "rgba(76,29,149,0.08)", color: m.ranked ? "#3b0764" : on ? "#fff" : "rgba(34,16,79,0.72)" }}>{m.ranked ? "RANKED" : "FOR FUN"}</div>
-                    <div style={{ fontSize: 24, lineHeight: 1.1 }}>{m.icon}</div>
-                    <div style={{ fontFamily: DISPLAY, fontSize: 13, marginTop: 3, whiteSpace: "nowrap" }}>{m.name}</div>
-                    <div style={{ fontSize: 10.5, fontWeight: 500, color: on ? "rgba(255,255,255,0.88)" : "rgba(34,16,79,0.68)", lineHeight: 1.25, marginTop: 2 }}>{m.note}</div>
-                  </button>
-                );
-              })}
+            <div style={{ display: room ? "none" : "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 7 }}>
+              {MODES.map(m => (
+                <button key={m.id} type="button" onClick={() => { setMode(m.id); friend.say(null); }}
+                  aria-pressed={m.id === mode} style={{
+                    minHeight: 56, cursor: "pointer", padding: "6px 4px", borderRadius: 14,
+                    color: m.id === mode ? "#fff" : "#271651",
+                    background: m.id === mode ? "#6025c8" : "#f3eeff",
+                    border: "1px solid #ded5f3",
+                  }}>
+                  <div style={{ fontFamily: DISPLAY, fontSize: 16 }}>{m.name}</div>
+                  <div style={{ fontSize: 12, lineHeight: 1.3 }}>{m.ranked ? "Ranked solo" : m.note}</div>
+                </button>
+              ))}
             </div>
             {mode === "cpu" && (
               <div style={{ display: "flex", gap: 6, marginTop: 8, padding: 4, borderRadius: 14, background: "rgba(76,29,149,0.05)" }}>
@@ -1913,8 +1901,9 @@ export default function Game() {
               </div>
             )}
 
-<div style={{ fontSize: 10.5, letterSpacing: "0.18em", fontWeight: 600, color: "rgba(34,16,79,0.68)", margin: "12px 0 6px", textAlign: "center" }}>PICK YOUR TYRE</div>
+<div style={{ fontSize: 12, letterSpacing: "0.1em", fontWeight: 700, color: "#594181", margin: "12px 0 6px", textAlign: "center" }}>PICK YOUR TYRE</div>
             <div style={{ display: "flex", justifyContent: "center", gap: 8 }}>{tyreCards}</div>
+            <div aria-live="polite" style={{ textAlign: "center", fontSize: 13, marginTop: 6 }}>{tyre.note}</div>
             {!online && (
               <button onClick={() => { if (!gate.allow()) return; armSfx(); track("game_start", { game: "Street Strike", mode }); restart(mode); setSetup(false); }} style={{ width: "100%", marginTop: 10, padding: "14px 0", borderRadius: 16, border: "none", cursor: "pointer", fontFamily: DISPLAY, fontSize: 20, color: "#fff", background: "linear-gradient(180deg, #7c3aed, #6d28d9)", boxShadow: "0 5px 0 #4c1d95" }}>Start</button>
             )}
@@ -1924,7 +1913,7 @@ export default function Game() {
                 {room ? `Back to your room · ${room.code}` : "Play with friends"}
               </button>
             )}
-            <div style={{ textAlign: "center", fontSize: 12, color: "rgba(34,16,79,0.68)", marginTop: 8 }}>{online ? "Up to 4 friends bowl at the same time, each on their own phone. 5 frames." : mode === "pass" ? "Two players, one phone. You swap after every frame." : mode === "cpu" ? "You and the computer swap after every frame. 5 frames each." : ranked.canRank ? "Ranked: 5 frames. Your score is checked and goes on the weekly board." : "5 frames. Just me is the ranked mode: sign in and your score goes on the board."}</div>
+            <div style={{ textAlign: "center", fontSize: 12, color: "rgba(34,16,79,0.68)", marginTop: 8 }}>{online ? "Up to 4 friends bowl at the same time, each on their own phone. 5 frames." : mode === "pass" ? "Two players, one phone. You swap after every frame." : mode === "cpu" ? "You and the computer swap after every frame. 5 frames each." : ranked.canRank ? "Ranked: 5 frames. Your score is checked and goes on the weekly board." : "5 frames. Sign in to join the leaderboard."}</div>
             {mode === "solo" && !online && <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}><EnergyLine /></div>}
             {!online && <div style={{ marginTop: 6 }}><GuestLine left={gate.left} /></div>}
           </div>
@@ -2056,7 +2045,7 @@ export default function Game() {
               </>
             ) : (
               <>
-            {mode === "solo" && <a href="/bowling/leaderboard" style={{ display: "block", margin: "0 0 8px", fontFamily: BODY, fontSize: 12.5, fontWeight: 700, color: "#22104f" }}>This week's leaderboard</a>}
+            {mode === "solo" && <a href="/bowling/leaderboard" style={{ display: "block", margin: "0 0 8px", fontFamily: BODY, fontSize: 12.5, fontWeight: 700, color: "#22104f" }}>This week’s leaderboard</a>}
             {mode === "solo" && (
               <div role="status" style={{ margin: "0 0 10px", fontFamily: BODY, fontSize: 12.5, fontWeight: 600, lineHeight: 1.4, color: "rgba(34,16,79,0.68)" }}>
                 {!rankedGame ? (ranked.canRank ? null : "Sign in to rank your score.")
@@ -2075,7 +2064,7 @@ export default function Game() {
           </div>
         </div>
       )}
-      <style>{`@keyframes ssSwipe { 0% { transform: translateY(0) scale(1); opacity: 0; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(-34vh) scale(0.8); opacity: 0; } } @keyframes ssDash { to { background-position: 0 -20px; } } @keyframes ssPulse2 { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } } @keyframes ssPulse { 0%, 100% { transform: translate(-50%, -100%) scale(1); } 50% { transform: translate(-50%, -100%) scale(1.07); } } @keyframes ssPop { 0% { opacity: 0; transform: scale(0.6); } 12% { opacity: 1; transform: scale(1.12); } 22% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-18px); } }`}</style>
+      <style>{`@keyframes ssPop { 0% { opacity: 0; transform: scale(0.6); } 12% { opacity: 1; transform: scale(1.12); } 22% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-18px); } }`}</style>
       {gate.prompt}
     </div>
   );

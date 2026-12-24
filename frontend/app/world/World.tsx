@@ -22,14 +22,14 @@ import SaveRunOverlay from "@/components/SaveRunOverlay";
 import { useGuestGate } from "@/hooks/useGuestGate";
 import Joystick from "./Joystick";
 import LookPad from "./LookPad";
-import { worldControls, resetWorldControls } from "./controls";
+import { worldControls, resetWorldControls, listenForBreakerTaps } from "./controls";
 import { useWorldStore } from "./store";
 import { quality } from "./quality";
 import Minimap from "./Minimap";
-import RotateHint from "@/components/RotateHint";
 import { setWorldAudioEnabled, armWorldAudio, setWorldAudioMuted } from "./audio";
 import { useGameStore, DEVICES, PERKS, naira, TOTAL_WINDOWS, FINAL_MULT, streakMult, hands, resetLive } from "./game";
 import { useAppStore } from "./appStore";
+import BreakerMeter from "./BreakerMeter";
 import { useRestoreStore, SCORE_MAX, restoreScore, restoreParts, resetTiming } from "./restore";
 import { recordHigh, type High } from "./highscore";
 import { useFx } from "./fx";
@@ -515,11 +515,6 @@ export default function World() {
         e.preventDefault();
         return;
       }
-      if (key === "e") {
-        worldControls.enterExit = true; // hop in / out of a nearby vehicle
-        e.preventDefault();
-        return;
-      }
       if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
         keys.current[key] = true;
         recompute();
@@ -552,54 +547,11 @@ export default function World() {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  // A quick TAP (not a drag) throws the breaker switch in Restore mode. Drags
-  // still orbit the camera; taps on HUD buttons fire their own handler too (and
-  // a stray flip off a breaker is harmless — the director ignores it).
+  // In Charge, only an explicit drop control may put down a carried device.
   useEffect(() => {
-    let sx = 0;
-    let sy = 0;
-    let st = 0;
-    let onCanvas = false;
-    let holding = false; // a Charge press-hold is live on the canvas
-    let cancelled = false; // the press turned into a camera-orbit drag
-    const onDown = (e: PointerEvent) => {
-      sx = e.clientX;
-      sy = e.clientY;
-      st = performance.now();
-      holding = false;
-      cancelled = false;
-      // Only a press that STARTS on the 3D canvas counts — not the joystick, the
-      // FLIP/PUMP/mute buttons or other HUD controls (a stray tap there used to
-      // fire a mistimed action and kill the combo).
-      onCanvas = (e.target as HTMLElement | null)?.tagName === "CANVAS";
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!holding || cancelled) return;
-      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 12) {
-        worldControls.actionHeld = false; // became an orbit drag → cancel, no bank
-        holding = false;
-        cancelled = true;
-      }
-    };
-    const onUp = (e: PointerEvent) => {
-      if (!onCanvas) return;
-      const moved = Math.hypot(e.clientX - sx, e.clientY - sy);
-      if (performance.now() - st < 300 && moved < 12) worldControls.actionTap = true; // Restore flip
-      if (holding) {
-        worldControls.actionHeld = false; // Charge: clean release → bank
-        worldControls.actionUp = true;
-      }
-      holding = false;
-    };
-    window.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    return () => {
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-  }, []);
+    if (appMode !== "restore" || rState !== "playing" || rHold || quitAsk) return;
+    return listenForBreakerTaps();
+  }, [appMode, rState, rHold, quitAsk]);
 
   // Unlock + start audio on the first user gesture (tap / key / canvas click).
   // Browsers block autoplay until then; after one gesture we tear the listeners
@@ -1189,25 +1141,9 @@ export default function World() {
                 </div>
               </div>
             )}
-            {/* First breaker = a big guided coach prompt (teach-by-doing). The
-                needle is slowed in the director so this first tap lands easy. */}
-            {rRestored === 0 && rNearIdx != null && (
-              <div style={{ marginTop: 2, fontSize: "clamp(16px,4.5vw,20px)", fontWeight: 900, color: "#4bed6a", textShadow: "0 2px 10px #000", animation: "worldComboPulse 0.6s ease-out infinite" }}>
-                👆 TAP when the needle hits GREEN!
-              </div>
-            )}
-            {/* A dying breaker you're lined up on → a loud SAVE prompt (overrides the
-                early flip hint — triage urgency beats the tutorial). */}
-            {rNearWarn && (
-              <div style={{ marginTop: 2, fontSize: "clamp(15px,4vw,19px)", fontWeight: 900, color: "#ff5a3a", textShadow: "0 2px 10px #000", animation: "worldComboPulse 0.4s ease-out infinite" }}>
-                🔥 SAVE IT — TAP in the green!
-              </div>
-            )}
-            {/* Small hint for the next couple breakers, then it fades — the guide
-                arrow + world-space meter carry it from there (progressive disclosure). */}
-            {rRestored < 3 && !rNearWarn && !(rRestored === 0 && rNearIdx != null) && (
-              <div style={{ color: rNearIdx != null ? "#4bed6a" : "#cfc7e8", fontSize: 13, fontWeight: 700, textShadow: "0 1px 4px #000", opacity: 0.95 }}>
-                {rNearIdx != null ? "⚡ TAP when the marker hits the green!" : "Run to the glowing cyan breakers"}
+            {rNearIdx != null ? <BreakerMeter saving={rNearWarn}/> : rRestored < 3 && (
+              <div style={{ color: "#fff", background:"#110c24d9", borderRadius:14, padding:"6px 12px", fontSize:13, maxWidth:"82vw", textAlign:"center" }}>
+                {rRestored === 1 ? "Follow the arrow along the pavement" : rRestored === 2 ? "Wait for a gap before crossing" : "Find the blue breaker"}
               </div>
             )}
           </div>
@@ -1218,6 +1154,7 @@ export default function World() {
             when it's an unlit breaker to restore. */}
         {appMode === "restore" && rState === "playing" && rNearIdx != null && (
           <button
+            onClick={(e) => { if (e.detail === 0) worldControls.actionTap = true; }}
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
@@ -1261,10 +1198,6 @@ export default function World() {
 
       </div>
 
-      {/* While the street comes into view, before any round: the one tip that changes how the game feels on a phone. */}
-      {appMode === "intro" && (
-        <div style={{ position: "absolute", left: 0, right: 0, top: "calc(74px + env(safe-area-inset-top))", zIndex: 29, display: "flex", justifyContent: "center", pointerEvents: "none" }}><RotateHint /></div>
-      )}
       {/* ── Intro cold-open (tap anywhere to skip) ───────────────────────── */}
       {appMode === "intro" && (
         <div
@@ -1308,25 +1241,6 @@ export default function World() {
         </button>
       )}
 
-      {/* ── Get off the keke — only while riding. Entering is contextual: walk up
-            and tap the "Tap to ride" prompt on the vehicle. Shown in free-roam AND
-            the game modes (where the keke is a fast-traversal option). */}
-      {((appMode === "menu" && !modesOpen) || appMode === "restore" || appMode === "charge") && driving && (
-        <button
-          onClick={() => { worldControls.enterExit = true; }}
-          style={{
-            position: "fixed", right: 16,
-            bottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)", zIndex: 45,
-            padding: "13px 24px", borderRadius: 999, border: "none", cursor: "pointer",
-            background: "rgba(244,63,94,0.95)", color: "#fff",
-            fontFamily: "system-ui, sans-serif", fontWeight: 900, fontSize: 15,
-            letterSpacing: "0.04em", boxShadow: "0 8px 22px rgba(0,0,0,0.5)",
-          }}
-        >
-          GET OFF
-        </button>
-      )}
-
       {/* ── Restore the Light START overlay ───────────────────────────────── */}
       {appMode === "restore" && rState === "idle" && !autoStart && (
         <div style={overlay}>
@@ -1335,7 +1249,7 @@ export default function World() {
             <h1 style={{ margin: "4px 0 0", fontFamily: HUD_DISPLAY, fontSize: "clamp(26px,7.5vw,36px)", fontWeight: 700, lineHeight: 1.05, color: "#22104f" }}>Restore the Light</h1>
             <Steps
               items={[
-                ["🏃", "Run to a glowing breaker"],
+                ["⚡", "Start beside the first breaker"],
                 ["🎯", "Tap when the marker hits green"],
                 ["⏱️", "Light the whole street fast. Watch the road!"],
               ]}
@@ -1598,7 +1512,7 @@ export default function World() {
         </>
       )}
       {/* the street from above: where everything is, including what is behind the camera */}
-      {!lobbyOpen && ((appMode === "restore" && rState === "playing") || (appMode === "charge" && mode === "playing")) && <Minimap mode={appMode} />}
+      {!lobbyOpen && ((appMode === "restore" && rState === "playing" && rNearIdx == null) || (appMode === "charge" && mode === "playing")) && <Minimap mode={appMode} />}
 
       <style>{`
         @keyframes worldFxFlash {

@@ -271,9 +271,33 @@ def station():
     box((0.07, 0.11, 0.02), (0.3, 1.33, 0.555), "#d92d20", 0.006)                 # master switch
     tube([(0.3, -1.43, 0.5), (0.34, -1.56, 0.5), (0.42, -1.6, 0.3), (0.44, -1.56, 0.04), (0.5, -1.4, 0.02), (0.5, -1.0, 0.02)], 0.016, "#15131b")
     torus(0.12, 0.016, (0.52, -0.86, 0.02), "#15131b", maj=18, mnr=5); torus(0.1, 0.016, (0.52, -0.86, 0.05), "#15131b", maj=18, mnr=5)  # spare cable, coiled
-    # a kerosene tin and a folded cloth, so it reads as somebody's table
-    cyl(0.07, 0.16, (-0.24, 1.2, 0.545), "#2f6fed", verts=12, bevel=0.01); cyl(0.02, 0.03, (-0.24, 1.2, 0.64), DARK, verts=8, bevel=0)
-    box((0.22, 0.16, 0.03), (-0.2, -1.2, 0.48), "#c2410c", 0.01)
+    # A street charging kiosk. Front is -X. Keep the mat tops level with the game dock.
+    navy, gold, mint = "#152339", "#ffae22", "#0d897e"
+    box((0.06, 3.04, 0.14), (-0.424, 0, 0.36), navy, 0.009)
+    for y in (-0.95, 0, 0.95):
+        box((0.60, 0.84, 0.008), (-0.10,y,0.466), navy, 0.003)
+        for dy in (-0.39,0.39):
+            box((0.51,0.015,0.004),(-0.1,y+dy,0.471),gold,0)
+        box((0.014,0.77,0.071),(-0.46,y,0.365),"#556677",0.004)
+        # Teal backup batteries with louvered vents, carrying straps and jump leads.
+        box((0.55,0.74,0.265),(-0.015,y,0.16),mint,0.021)
+        box((0.57,0.76,0.04),(-0.015,y,0.295),navy,0.008)
+        for k in range(8):
+            box((0.01,0.018,0.09),(-0.295,y+(k-3.5)*0.043,0.18),navy,0)
+        for side in [-1,1]:
+            box((0.58,0.038,0.31),(-0.015,y+side*0.265,0.17),navy,0.009)
+            col = "#e84b32" if side==1 else "#262531"
+            tube([(-0.30,y+side*0.20,0.22),(-0.36,y+side*0.21,0.16),(-0.35,y+side*0.32,0.12),(0.3,y+side*0.34,0.31)],0.012,col)
+    # Painted metal canopy with rolled lip, support stays and striped valance.
+    for i in range(15):
+        y = (i-7)*0.21
+        col = gold if i%2==0 else "#fff1d0"
+        box((1.14,0.21,0.039),(0.055,y,2.52),col,0.006,rot=(0,-0.17,0),segs=1)
+        box((0.04,0.21,0.135),(-0.503,y,2.37),col,0.012,segs=1)
+    for side in [-1,1]:
+        y = side*1.36
+        tube([(0.54,y,1.5),(0.54,y,2.60),(-0.50,y,2.40),(0.54,y,1.61)],0.024,navy)
+        box((0.17,0.17,0.10),(0.54,y,0.05),navy,0.012)
     return [join("body", MAT_BODY)]
 
 BUILD = {"phone": phone, "lamp": lamp, "powerbank": powerbank, "fan": fan, "inverter": inverter, "fridge": fridge, "station": station}

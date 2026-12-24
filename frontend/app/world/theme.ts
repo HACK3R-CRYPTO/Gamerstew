@@ -47,16 +47,16 @@ export interface TimePreset {
 }
 
 export const DUSK: TimePreset = {
-  skyTop: "#4a2380",
-  skyMid: "#d0629a",
-  skyBottom: "#ffb36b",
-  fog: "#c98468",
-  fogNear: 14,
-  fogFar: 76,
-  sun: "#ffb060",
+  skyTop: "#48618a",
+  skyMid: "#d59484",
+  skyBottom: "#ffc386",
+  fog: "#ffc386",
+  fogNear: 18,
+  fogFar: 90,
+  sun: "#ffca8c",
   sunI: 2.5,
   sunPos: [18, 24, 10],
-  hemiSky: "#d8a8ff",
+  hemiSky: "#dce1ff",
   hemiGround: "#5a3a2a",
   hemiI: 0.8,
   ambI: 0.38,
@@ -72,16 +72,16 @@ export const BLACKOUT: TimePreset = {
   skyTop: "#070414",
   skyMid: "#120b26",
   skyBottom: "#221538",
-  fog: "#0e0a1c",
+  fog: "#221538",
   fogNear: 6,
   fogFar: 34,
   sun: "#3250a0",
   sunI: 0.24,
   sunPos: [18, 6, 10],
-  hemiSky: "#1a1f4a",
+  hemiSky: "#586999",
   hemiGround: "#04060e",
-  hemiI: 0.34,
-  ambI: 0.16,
+  hemiI: 0.52,
+  ambI: 0.25,
   disc: "#dfe6ff",
   discPos: [50, 48, -110],
   discSize: 3.2,
@@ -92,13 +92,13 @@ export const BLACKOUT: TimePreset = {
 
 // The street palette (world surfaces, buildings, foliage).
 export const WORLD = {
-  ground: "#1b1030", // earth beyond the kerbs — deep purple, never black
-  road: "#3d3a4a", // purple-grey tarmac
+  ground: "#765443", // laterite beyond the kerbs
+  road: "#494749", // weathered tarmac
   roadLine: "#f4e9c8",
   gutter: "#120c1c",
   sidewalk: "#b9b0c2", // warm-cool concrete with a lavender cast
   sidewalkEdge: "#d9d2e0",
-  kerb: [GA.green, GA.ink] as [string, string], // the green/white Lagos kerb
+  kerb: ["#247250", "#ede3d3"] as [string, string], // the green/white Lagos kerb
   walls: [
     "#dccfe8", "#eac9b4", "#cfdbc8", "#eadaa6",
     "#d9c3dc", "#f0dfc0", "#c9d4e2", "#e8b9a9",

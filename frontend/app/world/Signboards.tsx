@@ -19,7 +19,7 @@ interface Sign {
 }
 
 const SIGNS: Sign[] = [
-  { x: -6.8, z: -6, rot: Math.PI / 2, text: "COLD MINERALS\n& PURE WATER", bg: "#1f8a4c", fg: "#ffffff" },
+  { x: -6.8, z: -11.95, rot: Math.PI / 2, text: "COLD MINERALS\n& PURE WATER", bg: "#1f8a4c", fg: "#ffffff" },
   { x: 6.9, z: 10, rot: -Math.PI / 2, text: "MAMA PUT\nRICE • BEANS • EBA", bg: "#c0392b", fg: "#ffe14d" },
   { x: -6.9, z: 18, rot: Math.PI / 2, text: "WE CHARGE FONE\n& POWERBANK", bg: "#ffcf33", fg: "#111111" },
   { x: 6.8, z: -22, rot: -Math.PI / 2, text: "OK BARBING\nSALON", bg: "#2a66c4", fg: "#ffffff" },

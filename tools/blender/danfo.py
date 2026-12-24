@@ -117,7 +117,10 @@ def side_x(z, extra=0.012): return W / 2 * taper(z) + extra
 # inner wheel-arch liners + dark floor so you never see through the body
 for k, y in enumerate(AX):
     for s in (-1, 1):
-        cyl(f"arch{k}{s}", WR + 0.065, 0.3, (s * (W / 2 - 0.2), y, WR - 0.02), "trim", body, seg=20)
+        liner = cyl(f"arch{k}{s}", WR + 0.065, 0.3, (s * (W / 2 - 0.2), y, WR - 0.02), "trim", body, seg=20)
+        # A full disc protrudes below the tyre. Keep just the upper arch.
+        for vertex in liner.data.vertices:
+            vertex.co.x = min(vertex.co.x, 0)
 box("floor", (W - 0.3, L - 0.3, 0.1), (0, 0, G + 0.02), "trim", body)
 
 # ── glass ──
@@ -235,6 +238,25 @@ loads = [((0.62, 0.7, 0.34), (-0.34, -0.6, rk + 0.19), "loadA", 0.08), ((0.6, 0.
 for i, (sz, lc, m, r) in enumerate(loads): box(f"load{i}", sz, lc, m, body, rot=(0, 0, r), bevel=0.03)
 cyl("drum", 0.2, 0.62, (0.05, 1.62, rk + 0.22), "loadB", body, rot=(0, math.pi / 2, 0), seg=12)
 for y in (-0.55, 0.22, 1.0): box(f"rope{y}", (1.46, 0.025, 0.02), (0, y, rk + 0.56 if y < 0.5 else rk + 0.42), "rope", body)
+# Tie each over-roof rope to the rack and add a ladder to the rear quarter.
+for y in (-.55,.22,1.):
+    for side in (-1,1):
+        length=.56 if y<.5 else .42
+        box("strap",(.027,.027,length),(side*.718,y,rk+length/2),"rope",body)
+for y in (1.62,1.98):
+    box("ladder",(.038,.038,1.77),(.974,y,1.32),"chrome",body)
+    for h in (.54,1.89):
+        box("bracket",(.14,.05,.05),(.92,y,h),"trim",body)
+for h in range(7):
+    box("rung",(.038,.36,.035),(.974,1.8,.54+h*.255),"chrome",body)
+for side in (-1,1):
+    box("cornerGuard",(.095,.075,.37),(side*.36,-2.52,.58),"trim",body,bevel=.02)
+    box("fogLamp",(.2,.03,.061),(side*.68,-2.528,.429),"lamp",body)
+    box("mudFlap",(.23,.04,.26),(side*.8,1.96,.242),"trim",body)
+    box("reflector",(.17,.016,.055),(side*.8,1.987,.192),"amber",body)
+    for i in range(3):
+        box("louver",(.018,.26,.027),(side*.938,2.10,.725+i*.052),"trim",body)
+box("bar",(.79,.05,.044),(0,-2.535,.746),"chrome",body)
 # route board bracket above the windscreen (text is applied in-game)
 box("board", (1.3, 0.1, 0.26), (0, -1.62, H + 0.15), "stripe", body, bevel=0.015)
 
@@ -275,6 +297,7 @@ print("TRIS", sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy
 
 bpy.ops.export_scene.gltf(filepath=OUT + ".glb", export_format="GLB", export_apply=True, export_yup=True, export_materials="EXPORT", export_normals=True, export_texcoords=False)
 
+if "--export-only" in sys.argv: sys.exit(0)
 # ── preview renders ──
 sc = bpy.context.scene; sc.render.engine = "BLENDER_EEVEE" if "BLENDER_EEVEE" in [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items] else "BLENDER_EEVEE_NEXT"
 sc.render.resolution_x, sc.render.resolution_y = 900, 560

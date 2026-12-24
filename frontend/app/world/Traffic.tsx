@@ -1,11 +1,11 @@
 "use client";
 
-// ─── Moving traffic — the Lagos road as a hazard (Restore mode) ──────────────
+// ─── Moving traffic — the Lagos road in both modes ──────────────
 // Danfos, kekes and taxis drive up and down the two road lanes. You zigzag
 // across the road between breakers, so you have to DODGE them. Get clipped and a
 // car knocks you down: Hit By Car reaction + camera shake + a stun AND a lost
-// life, then ~4.2s of invincibility (you flicker) so no car can chain-hit you
-// before you're back on your feet. Reuses the Meshy vehicle GLBs; collision is
+// life, then 3 seconds of invincibility so no car can chain-hit you
+// before you're back on your feet. Collision is
 // a tight box (narrow across the road, long front-to-back) so the kerb is safe.
 //
 // LAGOS "IRRATIONAL" DRIVING: speeds are NOT steady — each vehicle keeps
@@ -15,19 +15,17 @@
 // phasing THROUGH each other (brake to keep a gap), but that's the only order.
 // They wrap far off in the fog so the loop isn't visible.
 
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useGLTF, Clone } from "@react-three/drei";
 import * as THREE from "three";
-import { worldControls } from "./controls";
+import { HIT_SECONDS, impactLanding } from "./impact";
+import { worldControls, mapTraffic } from "./controls";
 import { useFx } from "./fx";
 import { useShout, pick, LINES } from "./shout";
 import { useRestoreStore } from "./restore";
 import { useGameStore } from "./game";
-import Occupant from "./Occupant";
 import { DanfoBus, TaxiCar, KekeModel, OkadaBike } from "./LowPolyCar";
-import { playHorn, driverShout } from "./audio";
-import { stylizeOnce } from "./theme";
+import { playCollision, playHorn, driverShout } from "./audio";
 
 
 const WRAP = 58; // loop point just past the modelled street
@@ -35,27 +33,8 @@ const WRAP = 58; // loop point just past the modelled street
 // wx/wz = the vehicle's HALF width (across the road) and HALF length (front-to-
 // back) for the hit box. A car is narrow but long, so a tight box across X keeps
 // the kerb/breakers (x = ±4.3) safe — a circular radius wrongly reached them.
-// Scales chosen so each vehicle is REAL-world size next to the ~1.77 m player:
-// the taxi-meshy base mesh is already a 4.3 m / 1.9 m-tall saloon at scale 1.0
-// (matches parked Cars.tsx), so it rides at 1.0 — NOT 2.3, which made it a ~10 m
-// monster towering over the character. Danfo (1.9 m base → 5.3 m bus) and keke
-// (1.9 m base → 2.6 m) are already real at their scales. wx/wz are WORLD-space
-// half-extents for the hit box (independent of the visual scale).
-//
-// `face` rotates the model so its front points along +Z (travel). The keke and
-// danfo meshes face -X (→ +π/2); the taxi mesh's length is already along Z and
-// its front is +Z (→ 0, matching parked Cars.tsx) — rotating it π/2 like the
-// others laid it SIDEWAYS across the lane, which is the bug this fixes.
-//
-// `seats` put PEOPLE in every moving vehicle — a driver up front plus passengers
-// — so the road isn't ghost-driven. Positions are model-local (same frame as the
-// mesh, before `face`/scale), reusing the seat tuning already proven on the parked
-// Danfo/Cars. `occRot` turns the seated figure (which faces -Z) to look out the
-// front; `occScale` is relative to the vehicle's own scale.
-type Seat = readonly [number, number, number];
+// All four GLBs use metres, face local +Z and carry their own passengers.
 const CFG = {
-  // danfo + taxi are self-contained models in metres (LowPolyCar.tsx): front +Z,
-  // on the ground, dark glass, so they carry no separate occupants.
   danfo: { wx: 1.1, wz: 2.6 },
   taxi: { wx: 0.95, wz: 2.2 },
   keke: { wx: 0.72, wz: 1.35 },
@@ -99,24 +78,6 @@ const NEAR_DX = 0.8;
 const NEAR_SPD = 4.0;
 const RAMP_MAX = 0.5; // +50% top speed by a full restore
 
-function useVehicle(url: string, scale: number) {
-  const { scene } = useGLTF(url);
-  stylizeOnce(scene);
-  return useMemo(() => {
-    const s = scene.clone(true);
-    s.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) {
-        m.castShadow = true;
-        m.receiveShadow = true;
-      }
-    });
-    s.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(s);
-    return { model: s, yOff: -box.min.y * scale };
-  }, [scene]);
-}
-
 export default function Traffic() {
   const refs = useRef<(THREE.Group | null)[]>([]);
   const zs = useRef<number[]>(CARS.map((c) => c.z));
@@ -144,6 +105,8 @@ export default function Traffic() {
     const restorePlaying = rs0.mode === "playing";
     const chargePlaying = gs0.mode === "playing";
     const playing = restorePlaying || chargePlaying;
+    const onShoulder = restorePlaying && Math.abs(p.x) >= 3.2;
+    const learning = restorePlaying && rs0.restored === 0 && onShoulder;
     const frac = restorePlaying
       ? (rs0.total > 0 ? rs0.restored / rs0.total : 0)
       : chargePlaying ? Math.min(1, gs0.windowIndex / 5) : 0;
@@ -165,7 +128,12 @@ export default function Traffic() {
         xTgt.current[i] = c.x + rand(-LANE_WEAVE, LANE_WEAVE);
         xTimer.current[i] = rand(1.5, 4);
       }
+      const previousX = xCur.current[i];
       xCur.current[i] += (xTgt.current[i] - xCur.current[i]) * Math.min(1, dt * 1.6);
+
+      // The widest danfo plus the player's collision radius must clear
+      // the 3.2 m shoulder, including while the player works a breaker.
+      if (restorePlaying) xCur.current[i] = THREE.MathUtils.clamp(xCur.current[i], -1.64, 1.64);
 
       // ── Car-following gate: brake for the nearest car AHEAD in the lane so
       //    they can't phase through each other. ───────────────────────────────
@@ -198,22 +166,30 @@ export default function Traffic() {
       if (g) {
         g.position.z = z;
         g.position.x = xCur.current[i];
+        // Follow the lane change with a small steering angle and bike lean.
+        const lateral = c.dir * (g.position.x - previousX);
+        const turn = THREE.MathUtils.clamp(Math.atan2(lateral, Math.max(.001, spd.current[i] * dt)), -.09, .09);
+        g.rotation.y = THREE.MathUtils.damp(g.rotation.y, (c.dir > 0 ? 0 : Math.PI) + turn, 7, dt);
+        if (c.type === "okada") g.rotation.z = THREE.MathUtils.damp(g.rotation.z, -turn * 1.55, 6, dt);
       }
 
       // Tight box hit test: you're only clipped when actually under the car, not
       // when it passes in the lane while you stand on the kerb.
+      const pin = mapTraffic[i] ?? (mapTraffic[i] = { x: c.x, z, dir: c.dir });
+      pin.x = xCur.current[i];
+      pin.z = z;
       const dx = p.x - xCur.current[i];
       const dz = p.z - z;
       // ── Horn + mouth: a Lagos driver leans on the horn the moment you're in his
       //    lane ahead of him, and shouts. Otherwise the road honks at nothing in
       //    particular, quieter with distance and panned to where the car is. ────
       honkT.current[i] -= dt;
-      if (honkT.current[i] <= 0) {
+      if (!learning && honkT.current[i] <= 0) {
         const ahead = dz * c.dir; // +ve = the player is in front of this car
         const dist = Math.hypot(dx, dz);
         const vol = THREE.MathUtils.clamp(1 - dist / 42, 0, 1);
         const pan = THREE.MathUtils.clamp(-dx / 7, -1, 1);
-        const inPath = playing && ahead > 1 && ahead < 16 && Math.abs(dx) < 1.9;
+        const inPath = playing && !onShoulder && ahead > 1 && ahead < 16 && Math.abs(dx) < 1.9;
         if (inPath) {
           playHorn(c.type === "keke" || c.type === "okada" ? "keke" : ahead < 7 ? "long" : c.type, pan, 1);
           if (Math.random() < 0.55) {
@@ -254,7 +230,7 @@ export default function Traffic() {
 
     // A near-miss (and you weren't actually clipped this frame): bank a DODGE.
     // (No dodging/hits while you're IN the keke — you're protected in the vehicle.)
-    if (nearMiss && !hit && playing && !worldControls.driving) {
+    if (nearMiss && !onShoulder && !hit && playing && !worldControls.driving) {
       worldControls.shake = Math.max(worldControls.shake, 0.16);
       useFx.getState().flash(false);
       if (restorePlaying) {
@@ -272,16 +248,14 @@ export default function Traffic() {
     }
 
     if (hit && worldControls.invuln <= 0 && playing && !worldControls.driving) {
-      // i-frames span the knock-down (2.38s) + a little, so no car can re-hit you
-      // while you're down — then you RESPAWN on the nearest kerb, safely off the
-      // road, so you never climb to your feet in the lane. Visuals are the same in
-      // both modes; only the cost (a life vs a strike) differs.
-      worldControls.invuln = 3.0;
-      worldControls.respawn = { x: p.x >= 0 ? 4.0 : -4.0, z: p.z };
-      worldControls.react = "hit"; // full Hit By Car knock-down reaction
-      worldControls.shake = 0.6;
-      worldControls.stun = 2.38; // knocked down + gets up — costs real time
-      useFx.getState().shock();
+      // Move towards the safe shoulder in the direction of the lane.
+      // Leave a short grace period after the worker stands back up.
+      worldControls.invuln = 3;
+      worldControls.respawn = impactLanding(p.x, p.z, restorePlaying);
+      playCollision();
+      worldControls.react = "hit";
+      worldControls.shake = .18;
+      worldControls.stun = HIT_SECONDS;
       useShout.getState().shout(pick(LINES.traffic), "bad");
       if (restorePlaying) {
         useRestoreStore.getState().loseLife(); // a heart gone
