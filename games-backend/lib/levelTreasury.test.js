@@ -6,7 +6,7 @@ const {token} = require('../scripts/record-level-payment.cjs');
 
 function setup() {
   const signer = e.Wallet.createRandom();
-  signer.populateTransaction = async tx => ({...tx, nonce:3,gasLimit:80000n,gasPrice:1000000000n,type:0});
+  signer.populateTransaction = async tx => ({...tx, nonce:3});
   const job = {signed_tx:null,tx_hash:null};
   const row = {id:1,automatic:true,status:'pending',tx_hash:null,paid_at:null,level_tier:5,reward_g:250,
     wallet_address:e.Wallet.createRandom().address,identity_root:signer.address,created_at:new Date(1000).toISOString(),level_payment_jobs:job};
@@ -21,7 +21,8 @@ function setup() {
     paid:async(...args)=>paid.push(args)
   };
   const rpc = {
-    send:async()=> '0xa4ec',
+    send:async method=> method === 'eth_gasPrice' ? 202500000000n : '0xa4ec',
+    estimateGas:async()=>215501n,
     call:async tx=>e.toBeHex(tx.from ? 1n : e.parseEther('300'),32),
     getBalance:async()=>e.parseEther('1'),
     getTransactionReceipt:async()=>null,
@@ -64,6 +65,9 @@ test('reject untrusted, over-budget, wrong-chain and unfunded requests before br
   await assert.rejects(run());
   row.reward_g=250;
   await assert.rejects(run(e.parseEther('51')));
+  rpc.estimateGas=async()=>1000000n;
+  await assert.rejects(run());
+  rpc.estimateGas=async()=>215501n;
   queue.reserve=async()=>false;
   await run();
   rpc.getBalance=async()=>0n;

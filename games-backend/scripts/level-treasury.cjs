@@ -42,9 +42,12 @@ async function tick(queue, rpc, signer, reserve) {
     assert(BigInt(balance) >= reserve + amount);
     const result = await rpc.call({from:signer.address,to:token,data});
     assert(abi.decodeFunctionResult('transfer',result)[0]);
-    const request = await signer.populateTransaction({to:token,data,chainId:42220});
-    const price = request.maxFeePerGas ?? request.gasPrice;
-    assert(request.gasLimit * price <= e.parseEther('0.05'));
+    // Use a bounded Celo gas quote. A first G$ transfer can exceed 200k gas.
+    const estimate = await rpc.estimateGas({from:signer.address,to:token,data});
+    const price = BigInt(await rpc.send('eth_gasPrice',[])) * 115n / 100n;
+    const request = await signer.populateTransaction({to:token,data,chainId:42220,
+      type:0,gasPrice:price,gasLimit:estimate * 12n / 10n});
+    assert(price > 0n && request.gasLimit * price <= e.parseEther('0.1'));
     assert(await rpc.getBalance(signer.address) >= request.gasLimit * price);
     raw = await signer.signTransaction(request);
     // No broadcast until the exact bytes are durable. Only one replica wins.
