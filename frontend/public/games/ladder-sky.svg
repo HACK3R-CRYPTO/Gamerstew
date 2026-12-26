@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="none">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#252377"/><stop offset=".37" stop-color="#9967dc"/><stop offset=".65" stop-color="#ffa991"/><stop offset="1" stop-color="#ffe59e"/></linearGradient>
+<radialGradient id="sun"><stop stop-color="#fffad4"/><stop offset=".25" stop-color="#ffdd8c"/><stop offset="1" stop-color="#ff9b74" stop-opacity="0"/></radialGradient>
+<linearGradient id="ridge" x2=".2" y2="1"><stop stop-color="#935eb6"/><stop offset="1" stop-color="#271754"/></linearGradient>
+<linearGradient id="mist" x2="0" y2="1"><stop stop-color="#ffe3d7"/><stop offset="1" stop-color="#fb8ab6"/></linearGradient>
+<g id="fir" fill="#1e174f"><path d="M0 0L-13 37H-8L-21 65H-12L-28 94H28L12 65H21L8 37H13Z"/><path d="M-3 90h6v23h-6z"/></g>
+<g id="star" fill="#fff4bd"><path d="M0-9Q1 0 7 0Q1 0 0 9Q-1 0-7 0Q-1 0 0-9"/></g>
+<g id="cloud"><path fill="url(#mist)" d="M0 0q5-24 40-20c13-55 91-49 101-5q29-6 42 14q46-2 50 11z"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h800v600H0z"/>
+<circle cx="675" cy="299" r="224" fill="url(#sun)"/><circle cx="675" cy="299" r="49" fill="#fff4c3"/>
+<use href="#star" x="100" y="95"/><use href="#star" x="664" y="66"/><use href="#star" x="564" y="144"/><use href="#star" x="222" y="46"/><use href="#star" x="158" y="215"/>
+<g fill="#fff" opacity=".7"><circle cx="62" cy="143" r="3"/><circle cx="720" cy="122" r="3"/><circle cx="608" cy="188" r="2"/><circle cx="184" cy="114" r="2"/></g>
+<use href="#cloud" transform="translate(-54 206) scale(.92 .6)" opacity=".66"/><use href="#cloud" transform="translate(630 222) scale(.9 .45)" opacity=".75"/>
+<path fill="#ce77ae" d="M0 408L222 255 388 420 542 312 620 370 800 252V600H0Z"/>
+<path fill="url(#ridge)" d="M0 315L112 189 310 422 438 358 520 411 697 280 800 380V600H0Z"/>
+<path fill="#f49aa6" d="M112 189L310 422 217 374 196 338 151 312ZM697 280L520 411 644 369Z"/>
+<path fill="#fff0e3" d="M49 260L112 189 173 261 128 235 111 251 98 232ZM633 328L697 280 747 329 699 311 681 323 672 312Z"/>
+<use href="#cloud" x="72" y="449"/><use href="#cloud" x="485" y="465"/>
+<path fill="#38246e" d="M0 323Q180 527 371 544Q620 498 800 341V600H0Z"/>
+<use href="#fir" x="45" y="347"/><use href="#fir" x="107" y="414"/><use href="#fir" x="741" y="397"/><use href="#fir" x="788" y="325"/>
+<path fill="#1e174f" d="M0 403Q186 523 421 589Q613 544 800 412V600H0Z"/>
+</svg>

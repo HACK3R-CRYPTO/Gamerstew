@@ -13,7 +13,7 @@ import AppBottomNav from "@/components/AppBottomNav";
 interface Live { /** an old-style Street Strike lane, watched in its own street */ lane?: boolean; watch: string; game: string; round: number; elapsed: number; players: string[]; watching: number; stake: boolean }
 const GAMES: Record<string, { name: string; art: string }> = {
   rhythm: { name: "Rhythm Rush", art: "/games/covers/rhythm.jpg" }, simon: { name: "Simon Memory", art: "/games/covers/simon-core.jpg" }, stack: { name: "Stack Tower", art: "/games/covers/stack-skyline.jpg" },
-  ladder: { name: "Word Ladder", art: "/games/covers/ladder.svg" }, strike: { name: "Street Strike", art: "/games/covers/streetstrike.jpg" }, nepa3d: { name: "UP NEPA 3D", art: "/games/covers/upnepa3d.jpg" },
+  ladder: { name: "Word Ladder", art: "/games/covers/ladder-summit.webp" }, strike: { name: "Street Strike", art: "/games/covers/streetstrike.jpg" }, nepa3d: { name: "UP NEPA 3D", art: "/games/covers/upnepa3d.jpg" },
 };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 

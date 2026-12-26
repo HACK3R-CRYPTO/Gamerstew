@@ -1,5 +1,8 @@
 "use client";
 
+import { strikeKey } from "./piano";
+import { concertBeat } from "./groove";
+import Concert from "./Concert";
 import { toast, startProblem } from "@/lib/toast";
 import { useRouter } from "next/navigation";
 import { ATTRIBUTION_SUFFIX } from "@/lib/attribution";
@@ -528,7 +531,7 @@ export default function RhythmGamePage() {
   }, []);
 
   const scheduleHihat = useCallback((ctx: AudioContext, when: number, volume = 0.12) => {
-    const v = volume * gainsRef.current.music;
+    const v = volume * 0.55 * gainsRef.current.music;
     if (v <= 0) return;
     // Reuse the hihat noise buffer — create it once on first call, then reuse.
     // Previously a new AudioBuffer was allocated on every hihat note (~180 times
@@ -558,13 +561,7 @@ export default function RhythmGamePage() {
   }, []);
 
   // ═══ Piano Tiles audio law: the player IS the song. ═══
-  // No backing band. No bass progression, no fills, no beat playing AT the
-  // player while they play. The tiles themselves are the metronome — your
-  // eyes keep time, and every sound in the run is a note the player earned
-  // with a finger. A miss = a hole in the melody, and that silence is the
-  // feedback. The only thing left underneath is a whisper-quiet hi-hat on
-  // the quarter notes (a subconscious pulse, mixed so low it disappears the
-  // moment the melody is playing over it).
+  // Quiet quarter-note pulse. The adaptive percussion follows the live run.
   const scheduleDrumTrack = useCallback((audioStartTime: number) => {
     const ctx = getAudioCtx();
     if (!ctx) return;
@@ -609,8 +606,7 @@ export default function RhythmGamePage() {
   }, [getAudioCtx]);
 
   // Bell/pluck for player taps — this is SFX, gated on the sfx gain.
-  // With the backing band gone (Piano Tiles law: the player IS the song),
-  // the bell carries the entire musical experience, so it gets a fuller
+  // Keep the player’s melody prominent with a full
   // voice: fundamental + octave shimmer + a warm sub-octave that gives it
   // piano-ish body instead of a thin ping.
   const playBell = useCallback((freq: number, volume = 0.18, ring = 0.6) => {
@@ -646,68 +642,12 @@ export default function RhythmGamePage() {
     o3.start(now); o3.stop(now + ring * 0.9);
   }, [getAudioCtx]);
 
-  // Hit sound — plays the tile's OWN melody pitch (Piano Tiles style).
-  // Each tile carries a freq in its NoteDef, so tapping the correct sequence of
-  // tiles literally plays the song's hook note-by-note. Perfect hits ring out
-  // loud; good hits are quieter but still play the same pitch (so missed timing
-  // doesn't corrupt the melody).
-  const playHitForNote = useCallback((freq: number, type: "perfect" | "good") => {
-    playBell(freq, type === "perfect" ? 0.3 : 0.2);
-  }, [playBell]);
-
-  // ─── Sustained hold tone — the note SINGS while the finger is down ─────────
-  // Starts on the hold's head press, stops (with a soft release ramp) the
-  // instant the finger lifts or the bar completes. This is the audio side
-  // of the hold contract: sound follows the finger, so the player's ear
-  // knows "still holding" without looking. Sine fundamental + warm
-  // sub-octave + gentle vibrato so the sustain feels alive, not like a
-  // test tone.
-  const playHoldTone = useCallback((freq: number): { stop: () => void } | null => {
-    const ctx = getAudioCtx();
-    if (!ctx) return null;
-    const v = 0.2 * gainsRef.current.sfx;
-    if (v <= 0) return null;
-    const now = ctx.currentTime;
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0, now);
-    master.gain.linearRampToValueAtTime(v, now + 0.03);
-    master.connect(ctx.destination);
-
-    const o1 = ctx.createOscillator();
-    o1.type = "sine"; o1.frequency.value = freq;
-    o1.connect(master);
-
-    const o2 = ctx.createOscillator();
-    const o2Gain = ctx.createGain();
-    o2Gain.gain.value = 0.25;
-    o2.type = "triangle"; o2.frequency.value = freq / 2;
-    o2.connect(o2Gain); o2Gain.connect(master);
-
-    // Vibrato — 5Hz, ±4 cents. Makes the sustain sound played, not held.
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    lfo.frequency.value = 5;
-    lfoGain.gain.value = freq * 0.0023;
-    lfo.connect(lfoGain); lfoGain.connect(o1.frequency);
-
-    o1.start(now); o2.start(now); lfo.start(now);
-    // Hard safety stop at 3s — no chart hold is longer than 1.5s, this
-    // only fires if a stop() call was somehow lost.
-    const hardStop = now + 3;
-    o1.stop(hardStop); o2.stop(hardStop); lfo.stop(hardStop);
-
-    let stopped = false;
-    return {
-      stop: () => {
-        if (stopped) return;
-        stopped = true;
-        const t = ctx.currentTime;
-        master.gain.cancelScheduledValues(t);
-        master.gain.setValueAtTime(master.gain.value, t);
-        master.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-        try { o1.stop(t + 0.15); o2.stop(t + 0.15); lfo.stop(t + 0.15); } catch { /* already stopped */ }
-      },
-    };
+  // The chart stays in its original key. Voice it one octave lower for
+  // a warmer piano register, with one attack per successful tile.
+  const playHitForNote = useCallback((note: NoteDef, type: "perfect" | "good") => {
+    const level = (type === "perfect" ? 0.36 : 0.28) * gainsRef.current.sfx;
+    const ctx = level > 0 ? getAudioCtx() : null;
+    return ctx ? strikeKey(ctx, note.freq / 2, level, !!note.hold) : null;
   }, [getAudioCtx]);
 
   // Haptic buzz on mobile — gated on the hapticsOn user preference.
@@ -761,7 +701,9 @@ export default function RhythmGamePage() {
       setSongIds(ok);
       if (busyRef.current) return; // a run is already being set up or played: leave its song alone
       const ch = readChallenge();
-      setSongId(ch && ok.includes(ch.song) ? ch.song : todaysSongId(ok)); // a friend's challenge picks their song; else today's
+      // Feature the new track only once this server can replay it.
+      const featured = ok.includes("lagos") ? "lagos" : todaysSongId(ok);
+      setSongId(ch && ok.includes(ch.song) ? ch.song : featured);
     }).catch(() => { /* older server or offline: the original song only */ });
     return () => { dead = true; };
   }, []);
@@ -1635,19 +1577,18 @@ export default function RhythmGamePage() {
       }
     }
 
+    const tone = playHitForNote(note, type);
     // HOLD head — register the sustain, mark the bar as held (it keeps
     // rendering, anchored at the line, being consumed), and start the
     // sustained tone that sings until the finger lifts. Bonus credits on
     // completion (RAF) or the hold breaks on early release. Encore has
     // no holds by design, so this only fires on main-track tiles.
     if (note.hold && phase === "playing") {
-      activeHoldsRef.current[lane] = { note, pressAt: now, tone: playHoldTone(note.freq) };
+      activeHoldsRef.current[lane] = { note, pressAt: now, tone };
       holdStateRef.current.set(note.id, "held");
       setHeldLanes(hl => { const next = [...hl]; next[lane] = true; return next; });
     }
 
-    // Audio + haptic feedback — play THIS tile's own melody pitch (Piano Tiles style)
-    playHitForNote(note.freq, type);
     haptic(type === "perfect" ? 12 : 8);
 
     setScore(s => s + gained);
@@ -1920,35 +1861,21 @@ export default function RhythmGamePage() {
         }
       }
 
-      // The band you earn. Silent at heat 0. A kick joins on the beat at heat 1,
-      // off-beat hats at heat 2, a bass root on each bar at heat 4. It stops the
-      // instant a miss drops the heat, and that silence is the feedback.
-      if (phase === "playing") {
-        const idx = Math.floor(now / (BEAT / 2));
-        if (idx !== beatIdxRef.current) {
+      // Queue just ahead of the frame. Skip stale steps after a slow frame
+      // instead of playing a burst of late percussion.
+      if (phase === "playing" && now >= 0 && now < TRACK_DURATION) {
+        const division = BEAT / 4;
+        const idx = Math.floor((now + 0.075) / division);
+        if (idx > beatIdxRef.current && idx * division < TRACK_DURATION) {
           beatIdxRef.current = idx;
-          const h = heatRef.current;
-          const ctx = h > 0 ? getAudioCtx() : null;
           const mg = gainsRef.current.music;
-          if (ctx && mg > 0) {
-            const t = ctx.currentTime + 0.005;
-            if (idx % 2 === 0) {
-              // kick: a short sine thump that drops in pitch
-              const o = ctx.createOscillator();
-              const g = ctx.createGain();
-              o.type = "sine";
-              o.frequency.setValueAtTime(140, t);
-              o.frequency.exponentialRampToValueAtTime(48, t + 0.11);
-              const v = (0.16 + h * 0.035) * mg;
-              g.gain.setValueAtTime(0.0001, t);
-              g.gain.exponentialRampToValueAtTime(v, t + 0.006);
-              g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-              o.connect(g); g.connect(ctx.destination);
-              o.start(t); o.stop(t + 0.22);
-              if (h >= 4 && idx % 8 === 0) scheduleBass(ctx, t, 110, 0.16); // bar root, A2
-            } else if (h >= 2) {
-              scheduleHihat(ctx, t, 0.05 + h * 0.012);
-            }
+          const ctx = mg > 0 ? getAudioCtx() : null;
+          if (ctx) {
+            const t = ctx.currentTime + Math.max(0.003, idx * division - now);
+            const h = heatRef.current;
+            concertBeat(ctx, scheduledNodesRef.current, t, idx, runSongRef.current, mg * 0.52, h, feverUntilRef.current > idx * division);
+            if (h >= 2 && idx % 4 === 2) scheduleHihat(ctx, t, 0.05 + h * 0.012);
+            if (h >= 4 && idx % 16 === 0) scheduleBass(ctx, t, 110, 0.08);
           }
         }
       }
@@ -2303,7 +2230,7 @@ export default function RhythmGamePage() {
 
       {/* ═══ PLAYING + ENCORE (same view, different HUD treatment) ═══ */}
       {(phase === "playing" || phase === "encore") && (
-        <PlayingView
+        <PlayingView song={runSongRef.current}
           paceDelta={phase === "playing" ? paceDelta : null}
           target={challenge && phase === "playing" ? { by: challenge.by, left: challenge.score - score } : null}
           heat={phase === "playing" ? heat : 0}
@@ -2466,7 +2393,7 @@ function IdleView({ room, songs, songId, todayId, onPickSong, mode, onPickMode, 
     <GameLobby
       title="Rhythm Rush" howTo="rhythm"
       headline={<>Tap the beat.<br />Chain the combo.</>}
-      rules={<>Tap each note as it reaches the line. Combos multiply your score. <b>On a keyboard: A S D F or the arrow keys.</b></>}
+      rules={<>Tap each note as it reaches the line. Chain {FEVER_TRIGGER} perfect taps for up to {FEVER_DURATION}s of double points. <b>On a keyboard: A S D F or the arrow keys.</b></>}
       cover="/games/covers/rhythm.jpg" focus="50% 40%"
       onExit={onExit} onStart={onStart}
       modes={MODES} mode={mode} onPickMode={onPickMode}
@@ -2543,31 +2470,22 @@ function PetCenter({
   const [bubble, setBubble] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!feedback) return;
-    if (feedback.type === "perfect") {
-      setReaction("jump");
-      const t = setTimeout(() => setReaction("idle"), 550);
-      return () => clearTimeout(t);
-    }
-    if (feedback.type === "miss") {
-      setReaction("wilt");
-      setBubble("💔");
-      const t1 = setTimeout(() => setReaction("idle"), 900);
-      const t2 = setTimeout(() => setBubble(null), 900);
-      return () => { clearTimeout(t1); clearTimeout(t2); };
-    }
+    const type = feedback?.type;
+    const frame = requestAnimationFrame(() => {
+      setReaction(type === "perfect" ? "jump" : type === "miss" ? "wilt" : "idle");
+    });
+    const timer = setTimeout(() => setReaction("idle"), type === "miss" ? 900 : 550);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [feedback?.ts, feedback?.type]);
 
-  // Combo milestone speech bubbles — pet cheers on every 10-streak.
-  // Different emoji per tier so the ceiling feels earned.
   useEffect(() => {
-    if (combo > 0 && combo % 10 === 0) {
-      const emoji = combo >= 40 ? "👑" : combo >= 30 ? "🔥" : combo >= 20 ? "⭐" : "✨";
-      setBubble(emoji);
-      const t = setTimeout(() => setBubble(null), 1100);
-      return () => clearTimeout(t);
-    }
-  }, [combo]);
+    const miss = feedback?.type === "miss";
+    const milestone = combo > 0 && combo % 10 === 0;
+    const emoji = combo >= 40 ? "👑" : combo >= 30 ? "🔥" : combo >= 20 ? "⭐" : "✨";
+    const frame = requestAnimationFrame(() => setBubble(miss ? "💔" : milestone ? emoji : null));
+    const timer = setTimeout(() => setBubble(null), miss ? 900 : 1100);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+  }, [combo, feedback?.type, feedback?.ts]);
 
   // Combo-driven aura + pulse — more dramatic progression than before so the
   // pet visibly grows and glows as you chain streaks. Max at 1.3x scale.
@@ -2667,7 +2585,7 @@ function PetCenter({
 }
 
 // ─── Playing: the actual game ─────────────────────────────────────────────────
-function PlayingView({
+function PlayingView({ song,
   paceDelta, heat, target,
   score, combo, timeLeft, bursts,
   comboToast, flashLane, feedback,
@@ -2677,6 +2595,7 @@ function PlayingView({
   isEncore, encoreLives, encoreLoop,
   fever, perfectStreak, heldLanes,
 }: {
+  song: string;
   paceDelta: number | null; // live score minus where your best run stood at this second
   heat: number; // 0..5, how fast the tiles are falling right now
   target: { by: string; left: number } | null; // a friend's score being chased: points still needed
@@ -2852,10 +2771,10 @@ function PlayingView({
         )}
       </div>
 
-      {/* ═══ PET — top center, reacts to hits ═══ */}
-      <PetCenter pet={pet} combo={combo} feedback={feedback} />
-
-
+      <div className="rr-stage">
+        <div className="rr-pet"><PetCenter pet={pet} combo={combo} feedback={feedback} /></div>
+        <Concert song={song} combo={combo} fever={fever} start={startRef} beat={BEAT}/>
+      </div>
       {/* ═══ PLAY FIELD (lanes + falling notes) ═══
           Still a flat 2D field, but tilted back into the screen so it reads as a
           highway running away from you: far tiles are small and slow, and they
@@ -2898,7 +2817,6 @@ function PlayingView({
 
           {/* Particle bursts */}
           {bursts.map(b => {
-            const age = (performance.now() - b.born) / 600;
             return (
               <div key={b.id} style={{
                 position: "absolute",
@@ -2906,11 +2824,11 @@ function PlayingView({
                 width: "80px", height: "80px",
                 transform: "translate(-50%, -50%)",
                 pointerEvents: "none",
-                opacity: 1 - age,
+                animation: "rr-burst 600ms linear both",
               }}>
                 {[...Array(8)].map((_, i) => {
                   const angle = (i / 8) * Math.PI * 2;
-                  const dist = age * 40;
+                  const dist = 40;
                   const x = Math.cos(angle) * dist;
                   const y = Math.sin(angle) * dist;
                   return (
@@ -3082,6 +3000,7 @@ function Lane({ theme, laneIdx: _laneIdx, flashing, feedback }: { theme: LaneThe
       overflow: "hidden",
       transition: "border-color 0.08s, box-shadow 0.08s",
     }}>
+      {feedback?.type === "perfect" && <span key={feedback.ts} className="rr-spark" />}
       {/* Neon side rails — the lane's edges glow in its color */}
       {["left", "right"].map(side => (
         <div key={side} style={{
@@ -3240,7 +3159,7 @@ function FinishedView({
   const saving = submitting || signingOnChain;
   return (
     <GameResult
-      eyebrow={grade.desc} tone={grade.color} badge={grade.letter} score={score}
+      banner="/games/covers/rhythm.jpg" eyebrow={grade.letter + " · " + grade.desc} tone={grade.color} badge={grade.letter} score={score}
       notes={<>
         {bankedScore != null && <span className="warm">Ranked score: <b>{bankedScore.toLocaleString()}</b>, from before your continue. The rest was for fun.</span>}
         {challenge && score > 0 && (

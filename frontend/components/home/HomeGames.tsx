@@ -22,7 +22,7 @@ interface GameCard { id: string; title: string; tag: Tag; line: string; cover: s
 
 export const HOME_GAMES: GameCard[] = [
   { id: "stack", title: "Stack Tower", tag: "skill", line: "Drop the block. Stack it clean.", cover: "/games/covers/stack-skyline.jpg", focus: "50% 14%", href: "/games/stack", accent: "#fb923c" },
-  { id: "ladder", title: "Word Ladder", tag: "skill", line: "Change one letter. Reach the word.", cover: "/games/covers/ladder.svg", focus: "50% 20%", href: "/games/ladder", accent: "#4ade80" },
+  { id: "ladder", title: "Word Ladder", tag: "skill", line: "Change one letter. Reach the word.", cover: "/games/covers/ladder-summit.webp", focus: "50% 20%", href: "/games/ladder", accent: "#4ade80" },
   { id: "streetstrike", title: "Street Strike", tag: "3d", line: "Roll the tyre. Scatter the bottles.", cover: "/games/covers/streetstrike.jpg", focus: "50% 55%", href: "/bowling", accent: "#c084fc" },
   { id: "simon", title: "Simon Memory", tag: "skill", line: "Watch. Remember. Repeat.", cover: "/games/covers/simon-core.jpg", focus: "50% 45%", href: "/games/simon", accent: "#22d3ee" },
   { id: "upnepa3d", title: "UP NEPA 3D", tag: "3d", line: "Bring the light back to the street.", cover: "/games/covers/upnepa3d.jpg", focus: "58% 45%", href: "/world", accent: "#fbbf24" },

@@ -4,6 +4,15 @@
   "default": "turca",
   "songs": [
     {
+      "id": "lagos", "name": "Lagos Bounce", "by": "Game Arena", "mood": "Afro groove",
+      "lanes": { "A4": 0, "C5": 1, "D5": 2, "E5": 3, "G5": 3 },
+      "T1": ["A4", "D5", "C5", "A4", "E5"],
+      "T2": ["C5", "G5", "D5", "C5", "A4"],
+      "T3": ["D5", "E5", "C5", "A4", "D5", "C5", "G5", "D5"],
+      "T4": ["E5", "C5", "A4"],
+      "outro": "A4"
+    },
+    {
       "id": "turca", "name": "Turkish March", "by": "Mozart", "mood": "Bouncy",
       "lanes": { "GS4": 0, "A4": 0, "B4": 1, "C5": 1, "D5": 2, "DS5": 2, "E5": 3, "F5": 3 },
       "T1": ["B4", "A4", "GS4", "A4", "C5"],
