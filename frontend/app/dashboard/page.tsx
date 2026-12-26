@@ -207,7 +207,7 @@ const COVERS: Record<string, { src: string; focus: string }> = {
   stack: { src: "/games/covers/stack-skyline.jpg", focus: "50% 14%" },
   rhythm: { src: "/games/covers/rhythm.jpg", focus: "62% 40%" },
   simon: { src: "/games/covers/simon.jpg", focus: "50% 45%" },
-  arena: { src: "/games/covers/challenge-ai.jpg", focus: "50% 55%" },
+  arena: { src: "/games/covers/markov-ring.jpg", focus: "50% 6%" },
 };
 const GAMES_3D: Game[] = [
   {

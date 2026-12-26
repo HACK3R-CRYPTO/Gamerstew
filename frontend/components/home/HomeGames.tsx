@@ -26,7 +26,7 @@ export const HOME_GAMES: GameCard[] = [
   { id: "streetstrike", title: "Street Strike", tag: "3d", line: "Roll the tyre. Scatter the bottles.", cover: "/games/covers/streetstrike.jpg", focus: "50% 55%", href: "/bowling", accent: "#c084fc" },
   { id: "simon", title: "Simon Memory", tag: "skill", line: "Watch. Remember. Repeat.", cover: "/games/covers/simon.jpg", focus: "50% 45%", href: "/games/simon", accent: "#22d3ee" },
   { id: "upnepa3d", title: "UP NEPA 3D", tag: "3d", line: "Bring the light back to the street.", cover: "/games/covers/upnepa3d.jpg", focus: "58% 45%", href: "/world", accent: "#fbbf24" },
-  { id: "arena", title: "Challenge AI", tag: "ai", line: "Beat MARKOV at mind games.", cover: "/games/covers/challenge-ai.jpg", focus: "50% 55%", href: "/games/challenge-ai", accent: "#fde68a" },
+  { id: "arena", title: "Challenge AI", tag: "ai", line: "Beat MARKOV at mind games.", cover: "/games/covers/markov-ring.jpg", focus: "50% 6%", href: "/games/challenge-ai", accent: "#fde68a" },
   { id: "rhythm", title: "Rhythm Rush", tag: "skill", line: "Tap the beat. Chain the combo.", cover: "/games/covers/rhythm.jpg", focus: "50% 40%", href: "/games/rhythm", accent: "#f0abfc" },
 ];
 const FILTERS: { id: "all" | Tag; label: string }[] = [
@@ -66,7 +66,7 @@ export default function HomeGames({ weekly, display }: { weekly: WeeklyStrip | n
       <div className="ga-top">
       {/* 1 · the one button */}
       <button className="ga-play" onClick={() => open(last)} style={{ fontFamily: display }} aria-label={`Play ${last.title}`}>
-        <span className="ga-play-cover" style={{ ...(last.id === "stack" ? { animation: "none" } : {}), backgroundImage: `url(${last.cover})`, backgroundPosition: last.focus }} aria-hidden />
+        <span className="ga-play-cover" style={{ ...(last.id === "stack" || last.id === "arena" ? { animation: "none" } : {}), backgroundImage: `url(${last.cover})`, backgroundPosition: last.focus }} aria-hidden />
         <span className="ga-play-shade" aria-hidden />
         <span className="ga-play-text">
           <span className="ga-play-kicker">{lastId ? "JUMP BACK IN" : "START HERE"}</span>

@@ -150,8 +150,8 @@ const GAMES = [
   },
   {
     id: "challenge-ai",
-    cover: "/games/covers/challenge-ai.jpg",
-    focus: "50% 55%",
+    cover: "/games/covers/markov-ring.jpg",
+    focus: "50% 6%",
     title: "Challenge AI",
     subtitle: "Outsmart MARKOV · or send your own AI",
     art: "/games/challenge-ais.png",
