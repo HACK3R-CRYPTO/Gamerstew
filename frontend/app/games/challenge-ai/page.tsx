@@ -24,6 +24,7 @@ import AgentArena, { agentHue as lobbyAgentHue, useAgentLaunch, type LaunchPhase
 import { useOwnedAgents, type OwnedAgent } from "@/hooks/useOwnedAgents";
 import { getSettingsCached, prefetchAgentData } from "@/lib/agentPrefetch";
 import AppHeader from "@/components/AppHeader";
+import { contactMs } from "../../../lib/fightTiming";
 import dynamic from "next/dynamic";
 // The 3D fight loads only when a match starts, so the lobby stays light.
 const FightStage3D = dynamic(() => import("@/components/FightStage3D"), { ssr: false });
@@ -65,7 +66,8 @@ function petForLevel(level: number): PetStage {
   return stage;
 }
 
-const MARKOV_ART = "/games/challenge-ai-v2/ai-bot-medium.png";
+const MARKOV_ART = "/games/challenge-ai-v2/markov.webp";
+const PLAYER_ART = "/games/challenge-ai-v2/challenger.webp";
 const RIM = "#fbbf24";
 
 // ─── app design tokens (in sync with /games, /dashboard, leaderboards) ──────
@@ -109,10 +111,13 @@ type RoundBeat = "banner" | "armed" | "shaking" | "impact";
 function useLocalRecord() {
   const [record, setRecord] = useState({ w: 0, l: 0, t: 0, streak: 0 });
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("arena_v3_record");
-      if (raw) setRecord(JSON.parse(raw));
-    } catch {}
+    const frame = requestAnimationFrame(() => {
+      try {
+        const raw = localStorage.getItem("arena_v3_record");
+        if (raw) setRecord(JSON.parse(raw));
+      } catch {}
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
   const update = useCallback((outcome: "player_won" | "ai_won" | "tie") => {
     setRecord((r) => {
@@ -215,14 +220,25 @@ export default function ChallengeAiPage() {
   const [matchStreak, setMatchStreak] = useState(0); // consecutive round wins inside this match
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const starting = useRef(false);
   const throwLock = useRef(false);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const generation = useRef(0);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const cancelMatch = useCallback(() => {
+    generation.current++;
+    timers.current.forEach(clearTimeout);
+    timers.current.clear();
+    throwLock.current = false;
+  }, []);
 
   const later = useCallback((fn: () => void, ms: number) => {
-    const t = setTimeout(fn, ms);
-    timers.current.push(t);
+    const t = setTimeout(() => {
+      timers.current.delete(t);
+      fn();
+    }, ms);
+    timers.current.add(t);
   }, []);
-  useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
+  useEffect(() => cancelMatch, [cancelMatch]);
 
   // Pet level from the games-backend (same source as simon/rhythm pages —
   // the Next app has no /api/user route, so this must hit BACKEND_URL).
@@ -359,15 +375,28 @@ export default function ChallengeAiPage() {
 
   // ─── Start a match ─────────────────────────────────────────────────────────
   const startMatch = useCallback(async () => {
-    if (busy) return;
+    if (busy || starting.current) return;
     // Guests play the local demo · no address, no API, nothing to farm.
     // Signed-in players hit the real engine.
     const isDemo = !authed;
     if (!isDemo && !address) return;
     setBusy(true);
     setError(null);
-    const res = isDemo ? startDemoMatch() : await startArenaMatch(address!);
-    setBusy(false);
+    cancelMatch();
+    const session = generation.current;
+    starting.current = true;
+    let res;
+    try {
+      res = isDemo ? startDemoMatch() : await startArenaMatch(address!);
+    } catch {
+      setError("Couldn’t reach the ring. Check your connection and try again.");
+      setPhase("lobby");
+      return;
+    } finally {
+      starting.current = false;
+      setBusy(false);
+    }
+    if (generation.current !== session) return;
     if (isDemo && res.error === "demo_limit") {
       // Out of demo matches · the lobby shows the sign-in CTA.
       setDemoLeft(0);
@@ -412,12 +441,13 @@ export default function ChallengeAiPage() {
       setPhase("match");
       later(() => setBeat("armed"), BANNER_MS);
     }, 1700);
-  }, [address, authed, busy, later, ladder, level, record, markovSpeak, markovStop]);
+  }, [address, authed, busy, later, ladder, level, record, markovSpeak, markovStop, cancelMatch]);
 
   // ─── Throw: fire request + run the shake in parallel ───────────────────────
   const throwMove = useCallback(
     async (move: number) => {
       if (!matchId || throwLock.current || beat !== "armed") return;
+      const session = generation.current;
       throwLock.current = true;
       setBeat("shaking");
       // Chant + pump are one audiovisual beat: word pops as the fists rise.
@@ -427,8 +457,20 @@ export default function ChallengeAiPage() {
 
       const started = Date.now();
       // Same contract, swapped implementation · demo runs in-browser.
-      const res = demoMatch ? throwDemoMove(matchId, move) : await throwArenaMove(matchId, move);
+      let res: RoundResult;
+      try {
+        res = demoMatch ? throwDemoMove(matchId, move) : await throwArenaMove(matchId, move);
+      } catch {
+        if (generation.current !== session) return;
+        cancelMatch();
+        setError("Connection lost. Start a fresh match.");
+        setPhase("lobby");
+        throwLock.current = false;
+        return;
+      }
+      if (generation.current !== session) return;
       if (res.error) {
+        cancelMatch();
         setError(res.error === "match_not_found" ? "Match expired · start a fresh one" : "Connection hiccup · try again");
         setPhase("lobby");
         throwLock.current = false;
@@ -439,26 +481,29 @@ export default function ChallengeAiPage() {
       const wait = Math.max(0, SHAKE_MS - (Date.now() - started));
       later(() => {
         setLastRound(res);
-        setScore(res.score);
-        setMatchStreak((s) => (res.result === "win" ? s + 1 : 0));
+        const contact = contactMs(res.playerMove, res.aiMove, res.result);
         setBeat("impact");
         // Impact = slam first (the physical hit), stinger rides on top a
         // beat later (the emotional read), CALLED IT stabs last if the
         // model predicted the throw. Layered, not simultaneous — mixes
         // clean and reads as cause → effect.
-        playRevealSlam();
+        later(() => {
+          setScore(res.score);
+          setMatchStreak((s) => (res.result === "win" ? s + 1 : 0));
+          playRevealSlam(res.result === "win" ? res.playerMove : res.aiMove, res.result);
+        }, contact);
         later(() => {
           if (res.result === "win") playRoundWin();
           else if (res.result === "loss") playRoundLose();
           else playRoundTie();
-        }, 120);
-        if (res.called) later(() => playCalledIt(), 300);
+        }, contact + 110);
+        if (res.called) later(() => playCalledIt(), contact + 250);
         // ── Voice · big-moment reactions. The backend/demo flag the lines worth
         // speaking (a read, a streak, sudden death) as `emphasis`; ordinary
         // rounds stay text-only so the per-round psych-out (mindGame) carries
         // the chatter and MARKOV's voice lands on beats that matter. ──
         if (res.markovLine && (res.emphasis || res.called)) {
-          later(() => markovSpeak(res.markovLine), 520);
+          later(() => markovSpeak(res.markovLine), contact + 450);
         }
 
         if (res.final) {
@@ -492,7 +537,7 @@ export default function ChallengeAiPage() {
         }
       }, wait);
     },
-    [matchId, beat, demoMatch, later, updateRecord],
+    [matchId, beat, demoMatch, later, updateRecord, markovSpeak, cancelMatch],
   );
 
   // WAAPI fallback: devices where CSS animations are suppressed (iOS
@@ -527,7 +572,7 @@ export default function ChallengeAiPage() {
       {inMatch && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px", position: "relative", zIndex: 2 }}>
           <button
-            onClick={() => setPhase("lobby")}
+            onClick={() => { cancelMatch(); markovStop(); setPhase("lobby"); }}
             style={{
               background: "rgba(0,0,0,0.45)", border: `1px solid ${T.hairline}`,
               color: T.inkDim, borderRadius: 999, padding: "7px 14px",
@@ -544,7 +589,7 @@ export default function ChallengeAiPage() {
 
       <div
         style={{
-          maxWidth: 560,
+          maxWidth: phase === "match" ? 760 : 560,
           margin: "0 auto",
           padding: inMatch ? "8px 16px 40px" : "12px 16px 110px",
           position: "relative",
@@ -759,7 +804,7 @@ function Lobby({
       {/* top chips row: record + ladder rank · info ON the scene, not cards */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 2 }}>
         {/* this week's record · same source of truth as the ladder */}
-        {(() => {
+        {!isGuest && (() => {
           const mine = ladder?.me ?? (ladder && myAddress ? ladder.top.find((e) => e.wallet === myAddress.toLowerCase()) : undefined);
           return (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "6px 12px", borderRadius: 999, background: "#fff", border: `1px solid ${L.hairline}`, fontFamily: T.body, fontSize: 11, fontWeight: 800 }}>
@@ -795,7 +840,7 @@ function Lobby({
               background: remaining === 0 ? "rgba(239,68,68,0.18)" : "#fff",
               border: `1px solid ${remaining === 0 ? "rgba(239,68,68,0.6)" : remaining <= 2 ? "rgba(251,191,36,0.55)" : L.hairline}`,
               fontFamily: T.display, fontSize: 12.5, letterSpacing: "0.04em",
-              color: remaining === 0 ? "#fca5a5" : remaining <= 2 ? RIM : "#fff",
+              color: remaining === 0 ? "#b91c1c" : remaining <= 2 ? "#864100" : "#22104f",
             }}
           >
             🎟 {remaining === 0 ? "NO MATCHES" : remaining}
@@ -834,51 +879,24 @@ function Lobby({
           <span style={{ position: "absolute", bottom: -7, left: "50%", transform: "translateX(-50%) rotate(45deg)", width: 12, height: 12, background: "#ffffff", borderRight: "1px solid rgba(251,191,36,0.4)", borderBottom: "1px solid rgba(251,191,36,0.4)" }} />
         </div>
 
-        {/* MARKOV · the boss */}
-        <img
-          src={MARKOV_ART}
-          alt="MARKOV"
-          style={{
-            width: "min(62vw, 250px)",
-            height: "auto",
-            objectFit: "contain",
-            animation: "idleBob 3.2s ease-in-out infinite",
-            position: "relative",
-            zIndex: 1,
-          }}
-        />
-        {/* stage floor glow */}
-        <div aria-hidden style={{ width: "min(58vw, 240px)", height: 30, borderRadius: "50%", background: `radial-gradient(ellipse, ${AI_GREEN}44 0%, transparent 70%)`, filter: "blur(5px)", marginTop: -14, animation: "floorPulse 3.2s ease-in-out infinite" }} />
-
-        {/* name plate */}
-        <div style={{ textAlign: "center", marginTop: 4 }}>
-          <div style={{ fontFamily: T.display, fontSize: 26, color: "#22104f", letterSpacing: "0.05em" }}>
-            MARKOV
-          </div>
-          <div style={{ fontFamily: T.body, fontSize: 11, color: L.inkDim, fontWeight: 700, marginTop: 2 }}>
-            Free · Best of 5 · it learns your patterns
+        <div style={{
+          width:"100%", position:"relative", overflow:"hidden", borderRadius:24, marginTop:8,
+          background:"linear-gradient(115deg,#0a3f8baa,transparent 50%,#a73b1655),url(/games/challenge-arena.webp) center 62% / cover",
+          boxShadow:"0 5px 0 #261358", aspectRatio:"1.67", maxHeight:270,
+        }}>
+          <img src={aiMode && agent ? "/games/challenge-ai-v2/ai-bot-easy.png" : PLAYER_ART}
+            alt={aiMode && agent ? agent.displayName : "Your fighter"}
+            style={{ position:"absolute", width:"64%", height:"108%", objectFit:"contain", bottom:"-6%", left:"-8%",
+              filter:aiMode && agent ? `hue-rotate(${lobbyAgentHue(agent.agentAddress)}deg)` : "drop-shadow(0 0 12px #46adff66)" }} />
+          <img src={MARKOV_ART} alt="MARKOV" style={{position:"absolute", width:"64%", height:"108%", objectFit:"contain", bottom:"-6%", right:"-8%", filter:"drop-shadow(0 0 12px #f59e0b55)"}} />
+          <div style={{position:"absolute",inset:0,display:"grid",placeItems:"center",color:"#fff",fontFamily:T.display,fontSize:36,transform:"skewX(-10deg)",textShadow:"0 3px 0 #492886,0 0 15px #490760"}}>VS</div>
+          <div style={{position:"absolute",bottom:0,left:0,right:0,display:"flex",justifyContent:"space-around",background:"linear-gradient(transparent,#080326 85%)",color:"white",padding:"26px 0 10px",fontFamily:T.display,letterSpacing:1}}>
+            <span>{aiMode ? "YOUR AI" : "YOU"}</span><span style={{color:"#ffdb68"}}>MARKOV</span>
           </div>
         </div>
-
-        {/* the challenger in the scene, facing the boss: YOU mode = your pet,
-            YOUR AI mode = your agent character (address-colored) */}
-        <img
-          key={aiMode ? "agent" : "pet"}
-          src={aiMode && agent ? "/games/challenge-ai-v2/ai-bot-easy.png" : pet.src}
-          alt={aiMode && agent ? agent.displayName : pet.name}
-          style={{
-            position: "absolute",
-            bottom: -4,
-            left: "6%",
-            width: 74,
-            height: 74,
-            objectFit: "contain",
-            transform: "scaleX(-1)",
-            animation: "idleBobAlt 2.8s ease-in-out infinite",
-            zIndex: 2,
-            filter: aiMode && agent ? `hue-rotate(${lobbyAgentHue(agent.agentAddress)}deg) drop-shadow(0 0 12px rgba(34,211,238,0.4))` : undefined,
-          }}
-        />
+        <div style={{fontFamily:T.body,fontSize:13,color:L.inkDim,fontWeight:700,marginTop:18,textAlign:"center"}}>
+          Rock, paper, scissors · First to 3 wins
+        </div>
       </div>
 
       {error && (
@@ -1063,6 +1081,14 @@ function Lobby({
             })() : (
               <div
                 role="button"
+                tabIndex={busy ? -1 : 0}
+                aria-disabled={busy}
+                onKeyDown={(e) => {
+                  if (!busy && !e.repeat && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    onStart();
+                  }
+                }}
                 onClick={busy ? undefined : onStart}
                 style={{ cursor: busy ? "wait" : "pointer", userSelect: "none", borderRadius: 18, background: "#4c1d95", paddingBottom: 6, boxShadow: "0 16px 26px -12px rgba(76,29,149,0.9), inset 0 -3px 8px rgba(0,0,0,0.4)", transition: "transform 0.15s cubic-bezier(0.34,1.56,0.64,1)" }}
                 onMouseDown={(e) => { if (!busy) (e.currentTarget as HTMLDivElement).style.transform = "scale(0.97) translateY(3px)"; }}
@@ -1087,7 +1113,7 @@ function Lobby({
             )}
 
             <div style={{ display: "flex", justifyContent: "center", gap: 14, marginTop: 8, fontFamily: T.body, fontSize: 10.5, color: L.inkSoft, fontWeight: 700 }}>
-              <span>🔒 provably fair{aiMode ? " · streams live" : ""}</span>
+              <span>{isGuest ? "Practice match · No ranking" : aiMode ? "Live AI match" : "Provably fair"}</span>
             </div>
             {/* Play a friend for a stake, in this game. */}
           </>
@@ -1111,7 +1137,7 @@ function VsSting({ pet }: { pet: PetStage }) {
       }}
     >
       <div style={{ textAlign: "center", animation: "slamL 0.5s cubic-bezier(0.22,1.4,0.36,1) both" }}>
-        <img src={pet.src} alt={pet.name} style={{ width: 130, height: 130, objectFit: "contain", filter: `drop-shadow(0 0 24px ${pet.color}88)` }} />
+        <img src={PLAYER_ART} alt="Your fighter" style={{ width: "min(30vw, 130px)", height: "min(30vw, 130px)", objectFit: "contain", filter: `drop-shadow(0 0 24px ${pet.color}88)` }} />
         <div style={{ fontWeight: 800, fontSize: 14, marginTop: 6 }}>YOU</div>
       </div>
       <div
@@ -1126,7 +1152,7 @@ function VsSting({ pet }: { pet: PetStage }) {
         VS
       </div>
       <div style={{ textAlign: "center", animation: "slamR 0.5s cubic-bezier(0.22,1.4,0.36,1) both" }}>
-        <img src={MARKOV_ART} alt="MARKOV" style={{ width: 130, height: 130, objectFit: "contain", filter: `drop-shadow(0 0 24px ${RIM}88)` }} />
+        <img src={MARKOV_ART} alt="MARKOV" style={{ width: "min(30vw, 130px)", height: "min(30vw, 130px)", objectFit: "contain", filter: `drop-shadow(0 0 24px ${RIM}88)` }} />
         <div style={{ fontWeight: 800, fontSize: 14, marginTop: 6 }}>MARKOV</div>
       </div>
     </div>
@@ -1155,7 +1181,20 @@ function MatchStage({
   onThrow: (m: number) => void;
 }) {
   const armed = beat === "armed";
-  const [fight3d, setFight3d] = useState(true);
+  const [canRender, setCanRender] = useState(true);
+  const [ready, setReady] = useState(false);
+  const showRing = useCallback(() => setReady(true), []);
+  const fight3d = canRender && ready;
+  const contact = lastRound ? contactMs(lastRound.playerMove, lastRound.aiMove, lastRound.result) : 0;
+  useEffect(() => {
+    if (!armed) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+      if (["1","2","3"].includes(e.key)) onThrow(Number(e.key) - 1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [armed, onThrow]);
   const impact = beat === "impact" && lastRound;
   const playerWonRound = impact && lastRound!.result === "win";
   const aiWonRound = impact && lastRound!.result === "loss";
@@ -1165,9 +1204,9 @@ function MatchStage({
   const hint = !impact ? lastRound?.mindGame?.text : null;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, animation: impact ? "screenShake 0.35s ease" : undefined }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, animation: impact && !fight3d ? `screenShake 0.35s ${contact}ms ease` : undefined }}>
       {/* impact flash overlay */}
-      {impact && (
+      {impact && !fight3d && (
         <div
           aria-hidden
           style={{
@@ -1181,7 +1220,7 @@ function MatchStage({
                 : lastRound!.result === "loss"
                   ? "radial-gradient(circle, rgba(252,165,165,0.5), transparent 65%)"
                   : "radial-gradient(circle, rgba(255,255,255,0.5), transparent 65%)",
-            animation: "impactFlash 0.5s ease-out both",
+            animation: `impactFlash 0.5s ${contact}ms ease-out`,
           }}
         />
       )}
@@ -1189,7 +1228,7 @@ function MatchStage({
       {/* score pips */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <ScorePips label="YOU" color={pet.color} count={score.player} align="left" />
-        <div style={{ fontSize: 12, fontWeight: 800, color: sudden ? "#fca5a5" : "rgba(220,210,255,0.6)", letterSpacing: "0.1em", textShadow: sudden ? "0 0 14px #ef4444" : undefined }}>
+        <div style={{ fontSize: 12, fontWeight: 800, color: sudden ? "#fca5a5" : "rgba(226,220,255,0.9)", letterSpacing: "0.1em", textShadow: sudden ? "0 0 14px #ef4444" : undefined }}>
           {sudden ? "FINAL ROUND" : `ROUND ${Math.min(roundNum, 9)}`}
         </div>
         <ScorePips label="MARKOV" color={RIM} count={score.ai} align="right" />
@@ -1197,8 +1236,8 @@ function MatchStage({
 
       {/* MARKOV's read meter — the model's grip on you, visible */}
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: "0.12em", color: readLevel >= 60 ? "#fca5a5" : "rgba(220,210,255,0.5)", whiteSpace: "nowrap" }}>
-          🧠 MARKOV'S READ
+        <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: "0.12em", color: readLevel >= 60 ? "#fca5a5" : "#ddd0ff", whiteSpace: "nowrap" }}>
+          🧠 MARKOV’S READ
         </span>
         <div style={{ flex: 1, height: 8, borderRadius: 999, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
           <div
@@ -1215,7 +1254,7 @@ function MatchStage({
             }}
           />
         </div>
-        <span style={{ fontSize: 10.5, fontWeight: 900, color: readLevel >= 60 ? "#fca5a5" : "rgba(220,210,255,0.6)", width: 34, textAlign: "right" }}>
+        <span style={{ fontSize: 10.5, fontWeight: 900, color: readLevel >= 60 ? "#fca5a5" : "rgba(226,220,255,0.9)", width: 34, textAlign: "right" }}>
           {readLevel}%
         </span>
       </div>
@@ -1226,7 +1265,7 @@ function MatchStage({
           position: "relative",
           // The stage is a painted night arena now, and taller: it used to be a
           // small dark box with half the screen empty beneath it.
-          minHeight: "clamp(300px, 47dvh, 440px)",
+          minHeight: "clamp(244px, min(48dvh, 113vw), 460px)",
           borderRadius: 22,
           background: "linear-gradient(180deg, rgba(8,2,32,0.5) 0%, rgba(8,2,32,0.15) 45%, rgba(10,4,34,0.55) 100%), url(/games/challenge-arena.webp) center 72% / cover no-repeat, #0a0424",
           border: `1px solid ${sudden ? "rgba(239,68,68,0.45)" : "rgba(255,255,255,0.1)"}`,
@@ -1286,10 +1325,11 @@ function MatchStage({
         {/* The fight itself, in 3D: two fighters on the platform acting out each
             round. The server still decides the round; this only shows it. If the
             3D scene cannot start on this device the 2D fighters below take over. */}
-        {fight3d && (
-          <FightGuard onFail={() => setFight3d(false)}>
-            <div aria-hidden style={{ position: "absolute", inset: 0, zIndex: 1 }}>
+        {canRender && (
+          <FightGuard onFail={() => setCanRender(false)}>
+            <div aria-hidden style={{ position: "absolute", inset: 0, zIndex: 1, opacity: fight3d ? 1 : 0 }}>
               <FightStage3D
+                onReady={showRing}
                 beat={beat}
                 result={impact ? lastRound!.result : null}
                 playerMove={lastRound ? lastRound.playerMove : null}
@@ -1303,12 +1343,27 @@ function MatchStage({
           </FightGuard>
         )}
 
+        {fight3d && beat !== "banner" && (
+          <div aria-live="polite" style={{ position:"absolute", top:12, left:8, right:8, textAlign:"center", zIndex:3, pointerEvents:"none" }}>
+            <div key={beat + chantIdx} style={{ display:"inline-block", padding:"6px 14px", borderRadius:16, background:"#0c062be6", color:impact ? playerWonRound ? "#86efac" : aiWonRound ? "#ffaaaa" : "#ddd6fe" : "#fff", fontWeight:900, letterSpacing:1, fontSize:14, animation:impact ? `resultPunch .28s ${contact}ms both` : "chantPop .23s both" }}>
+              {armed ? sudden ? "SUDDEN DEATH" : "PICK YOUR MOVE" : !impact ? CHANT[chantIdx] : playerWonRound ? "ROUND WON" : aiWonRound ? "MARKOV SCORES" : "DRAW"}
+            </div>
+            {impact && <div style={{marginTop:4, fontSize:12, color:"white",fontWeight:700,textShadow:"0 1px 4px black",animation:`linePop .25s ${contact}ms both`}}>
+              You · {MOVES[lastRound.playerMove].name} &nbsp; / &nbsp; {MOVES[lastRound.aiMove].name} · MARKOV
+            </div>}
+          </div>
+        )}
+        {fight3d && (impact || (armed && hint)) && (
+          <div style={{position:"absolute", bottom:8, zIndex:3, left:"5%", right:"5%", textAlign:"center", color:RIM,fontSize:13, background:"#090622e6",borderRadius:14,padding:"6px 10px",animation:impact ? `linePop .25s ${contact+150}ms both` : undefined}}>
+            {impact && lastRound.called && !/^called it/i.test(lastRound.markovLine) ? "CALLED IT · " : ""}{impact ? lastRound.markovLine : hint}
+          </div>
+        )}
         {/* combatants — corners, watching the fight */}
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: "14px 20px 22px", position: "relative", zIndex: 2 }}>
+        <div style={{ display: fight3d ? "none" : "flex", alignItems: "flex-end", justifyContent: "space-between", padding: "14px 20px 22px", position: "relative", zIndex: 2 }}>
           <div style={{ textAlign: "center", width: 124, position: "relative" }}>
             <div aria-hidden style={{ display: fight3d ? "none" : "block", position: "absolute", left: "50%", bottom: 12, width: 118, height: 30, marginLeft: -59, borderRadius: "50%", background: `radial-gradient(ellipse, ${pet.color}99 0%, ${pet.color}33 45%, transparent 72%)`, boxShadow: `0 0 0 2px ${pet.color}66, 0 6px 0 rgba(0,0,0,0.45)` }} />
             <img
-              src={pet.src}
+              src={PLAYER_ART}
               alt="you"
               style={{
                 position: "relative",
@@ -1324,14 +1379,14 @@ function MatchStage({
                     : "idleBob 2.6s ease-in-out infinite",
               }}
             />
-            <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(220,210,255,0.6)" }}>YOU</div>
+            <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(226,220,255,0.9)" }}>YOU</div>
           </div>
 
           {/* center: armed-state prompts only — the clash overlay owns shake/impact */}
           <div style={{ flex: 1, textAlign: "center", alignSelf: "center", minHeight: 90, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8 }}>
             {armed && (
               <>
-                <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: "0.1em", color: sudden ? "#fca5a5" : "rgba(220,210,255,0.75)", animation: "chantPop 0.3s ease both" }}>
+                <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: "0.1em", color: sudden ? "#fca5a5" : "rgba(226,220,255,0.95)", animation: "chantPop 0.3s ease both" }}>
                   {sudden ? "NEXT ROUND DECIDES IT 💀" : "PICK YOUR THROW ⚡"}
                 </div>
                 {hint && (
@@ -1379,13 +1434,13 @@ function MatchStage({
                     : "idleBobAlt 2.6s ease-in-out infinite",
               }}
             />
-            <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(220,210,255,0.6)" }}>MARKOV</div>
+            <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(226,220,255,0.9)" }}>MARKOV</div>
           </div>
         </div>
 
         {/* THE CLASH — Mortal Kombat center stage. Two big hands face off,
             pump in sync, then the thrown moves smash together mid-screen. */}
-        {(beat === "shaking" || impact) && (
+        {!fight3d && (beat === "shaking" || impact) && (
           <div
             style={{
               position: "absolute",
@@ -1449,7 +1504,7 @@ function MatchStage({
                     marginTop: -45,
                     borderRadius: "50%",
                     background: `radial-gradient(circle, rgba(255,255,255,0.9) 0%, ${RIM}66 40%, transparent 70%)`,
-                    animation: "clashBurst 0.5s 0.28s ease-out both",
+                    animation: `clashBurst 0.5s ${contact}ms ease-out both`,
                   }}
                 />
               )}
@@ -1464,13 +1519,9 @@ function MatchStage({
                 </>
               ) : (
                 <>
-                  {/* With the 3D fight on, the two moves are real objects acting out the
-                      rule in the ring, so the flat pictures step aside (a spacer keeps
-                      the result text where it was). */}
-                  {fight3d ? <div style={{ height: 118, width: 1 }} /> : (<>
+
                   <img src={MOVES[lastRound!.playerMove]!.art} alt={MOVES[lastRound!.playerMove]!.name} style={{ height: 118, filter: "drop-shadow(0 8px 20px rgba(0,0,0,0.65))", animation: "clashL 0.5s cubic-bezier(0.22,1.2,0.36,1) both" }} />
                   <img src={MOVES[lastRound!.aiMove]!.art} alt={MOVES[lastRound!.aiMove]!.name} style={{ height: 118, filter: "drop-shadow(0 8px 20px rgba(0,0,0,0.65))", animation: "clashR 0.5s cubic-bezier(0.22,1.2,0.36,1) both" }} />
-                  </>)}
                 </>
               )}
             </div>
@@ -1484,7 +1535,7 @@ function MatchStage({
                     letterSpacing: "0.06em",
                     color: lastRound!.result === "win" ? "#86efac" : lastRound!.result === "loss" ? "#fca5a5" : "#c4b5fd",
                     textShadow: "0 0 22px currentColor, 0 2px 8px rgba(0,0,0,0.7)",
-                    animation: "resultPunch 0.5s 0.25s cubic-bezier(0.22,1.4,0.36,1) both",
+                    animation: `resultPunch 0.5s ${contact}ms cubic-bezier(0.22,1.4,0.36,1) both`,
                   }}
                 >
                   {lastRound!.result === "win" ? "YOU TAKE IT!" : lastRound!.result === "loss" ? "MARKOV TAKES IT" : "TIE"}
@@ -1499,7 +1550,7 @@ function MatchStage({
                     fontStyle: "italic",
                     color: "rgba(240,230,255,0.92)",
                     maxWidth: 250,
-                    animation: "linePop 0.35s 0.45s ease both",
+                    animation: `linePop 0.35s ${contact+150}ms ease both`,
                   }}
                 >
                   “{lastRound!.markovLine}”
@@ -1515,6 +1566,9 @@ function MatchStage({
         {MOVES.map((m) => (
           <button
             key={m.id}
+            aria-label={m.name}
+            aria-keyshortcuts={String(m.id + 1)}
+            onPointerCancel={(e) => { e.currentTarget.style.transform = ""; }}
             onClick={() => onThrow(m.id)}
             disabled={!armed}
             style={{
@@ -1525,7 +1579,7 @@ function MatchStage({
               boxShadow: armed ? "inset 0 2px 0 rgba(255,255,255,0.22), 0 7px 0 #0a0527, 0 14px 22px rgba(0,0,0,0.55)" : "0 3px 0 #0a0527",
               marginBottom: 7,
               borderRadius: 18,
-              padding: "16px 0 12px",
+              padding: "clamp(6px, 1.7dvh, 16px) 0 8px",
               cursor: armed ? "pointer" : "default",
               opacity: armed ? 1 : 0.5,
               transform: "scale(1)",
@@ -1537,16 +1591,16 @@ function MatchStage({
             onMouseUp={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "scale(1)"; }}
             onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = "scale(1)"; }}
           >
-            <img src={m.art} alt={m.name} style={{ height: 52, filter: armed ? "drop-shadow(0 3px 8px rgba(0,0,0,0.5))" : "grayscale(0.5)" }} />
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(220,210,255,0.75)", marginTop: 4 }}>
+            <img src={m.art} alt={m.name} style={{ display:"block", margin:"0 auto", height: 52, filter: armed ? "drop-shadow(0 3px 8px rgba(0,0,0,0.5))" : "grayscale(0.5)" }} />
+            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(226,220,255,0.95)", marginTop: 4 }}>
               {m.name}
             </div>
           </button>
         ))}
       </div>
 
-      <div style={{ fontSize: 11, color: "rgba(220,210,255,0.4)", textAlign: "center" }}>
-        First to 3 round wins takes the match
+      <div style={{ fontSize: 11, color: "rgba(226,220,255,0.85)", textAlign: "center" }}>
+        First to 3 wins · Tap a move or press 1, 2, 3
       </div>
     </div>
   );
@@ -1555,7 +1609,7 @@ function MatchStage({
 function ScorePips({ label, color, count, align }: { label: string; color: string; count: number; align: "left" | "right" }) {
   return (
     <div style={{ textAlign: align }}>
-      <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(220,210,255,0.55)", marginBottom: 4 }}>
+      <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.1em", color: "rgba(226,220,255,0.85)", marginBottom: 4 }}>
         {label}
       </div>
       <div style={{ display: "flex", gap: 5, flexDirection: align === "right" ? "row-reverse" : "row" }}>
@@ -1644,34 +1698,32 @@ function ResultStage({
         style={{
           borderRadius: 24,
           border: `1px solid ${won ? "rgba(134,239,172,0.4)" : tied ? "rgba(196,181,253,0.4)" : "rgba(252,165,165,0.35)"}`,
-          background: `radial-gradient(circle at 50% 20%, ${won ? "rgba(34,197,94,0.16)" : tied ? "rgba(167,139,250,0.14)" : "rgba(239,68,68,0.12)"} 0%, rgba(8,2,32,0.9) 70%)`,
-          padding: "26px 20px",
+          background: "linear-gradient(#1d114583,#110730 76%),url(/games/challenge-arena.webp) center / cover",
+          padding: "20px",
           textAlign: "center",
         }}
       >
-        <img
-          src={won ? pet.src : MARKOV_ART}
-          alt=""
-          style={{
-            width: 110,
-            height: 110,
-            objectFit: "contain",
-            filter: `drop-shadow(0 0 26px ${won ? pet.color : RIM}77)`,
-            animation: "winnerBounce 0.9s 0.15s cubic-bezier(0.22,1.4,0.36,1)",
-          }}
-        />
+        <div style={{display:"flex",justifyContent:"center",gap:12}}>
+          {(tied ? [PLAYER_ART, MARKOV_ART] : [won ? PLAYER_ART : MARKOV_ART]).map(src=>(
+            <img key={src} src={src} alt="" style={{
+              width:112, height:112, objectFit:"cover", borderRadius:"50%",
+              background:"#1e134c", border:`2px solid ${src===PLAYER_ART ? pet.color : RIM}`,
+              animation:"winnerBounce .9s .15s cubic-bezier(.22,1.4,.36,1)"
+            }} />
+          ))}
+        </div>
         <div
           style={{
             fontSize: 32,
             fontWeight: 900,
             marginTop: 8,
-            color: won ? "#86efac" : tied ? "#6d28d9" : "#be123c",
+            color: won ? "#86efac" : tied ? "#ddd0ff" : "#ffb8ad",
             animation: "resultPunch 0.55s 0.1s cubic-bezier(0.22,1.4,0.36,1) both",
           }}
         >
           {won ? "VICTORY!" : tied ? "DEAD EVEN" : "MARKOV WINS"}
         </div>
-        <div style={{ fontSize: 15, fontWeight: 700, color: "#22104f", marginTop: 4 }}>
+        <div style={{ fontSize: 15, fontWeight: 700, color: "#fff", marginTop: 4 }}>
           {score.player} — {score.ai}{score.ties > 0 ? ` · ${score.ties} tied` : ""}
         </div>
         <div
@@ -1747,7 +1799,7 @@ function ResultStage({
               <>
                 {" "}After throwing <b>{reveal.pattern.after}</b> you play{" "}
                 <b style={{ color: RIM }}>{reveal.pattern.plays}</b> {reveal.pattern.pct}% of the
-                time — that's the pattern it hunted.
+                time — that’s the pattern it hunted.
               </>
             )}
           </div>
@@ -1779,7 +1831,7 @@ function ResultStage({
           <br />
           Seed revealed: <code>{final.seed}</code>
           <br />
-          keccak256(seed) must equal the commitment — MARKOV's moves derive
+          keccak256(seed) must equal the commitment — MARKOV’s moves derive
           deterministically from this seed, so the whole match is replayable.
         </div>
       </details>
