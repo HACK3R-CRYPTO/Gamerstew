@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccount, useReadContract } from "wagmi";
 import { CONTRACT_ADDRESSES, GAME_PASS_ABI } from "@/lib/contracts";
@@ -167,7 +167,7 @@ const GAMES = [
     // card art (no PNG asset needed): a glossy socket strip with a lit bulb,
     // neon purple/gold to match the lobby.
     id: "ladder",
-    cover: "/games/covers/ladder.svg",
+    cover: "/games/covers/ladder-summit.webp",
     focus: "50% 20%",
     title: "Word Ladder",
     subtitle: "Change one letter · reach the word",
@@ -399,8 +399,7 @@ export default function GamesPage() {
   // Framed inside a Vatar world? Hide the guest "sign in" banner — the Vatar
   // player is already authenticated and can't be sent through Privy/Google.
   // Computed after mount (SSR renders the standalone site).
-  const [embedded, setEmbedded] = useState(false);
-  useEffect(() => { setEmbedded(isEmbedded()); }, []);
+  const embedded = useSyncExternalStore(() => () => {}, isEmbedded, () => false);
   // Per-game loading overlay state · holds the tapped game's identity so
   // the loader shows the right art/title/glow. Cleared when the route
   // change unmounts the page (and re-cleared on back-nav return).

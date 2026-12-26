@@ -25,7 +25,7 @@ const GAMES: Record<string, { name: string; path: string; art: string; what: str
   rhythm: { name: "Rhythm Rush", path: "/games/rhythm", art: "/games/covers/rhythm.jpg", what: "Tap the beat. Chain the combo." },
   simon: { name: "Simon Memory", path: "/games/simon", art: "/games/covers/simon-core.jpg", what: "Watch. Remember. Repeat." },
   stack: { name: "Stack Tower", path: "/games/stack", art: "/games/covers/stack-skyline.jpg", what: "Drop the block. Stack it clean." },
-  ladder: { name: "Word Ladder", path: "/games/ladder", art: "/games/covers/ladder.svg", what: "Change one letter. Reach the word." },
+  ladder: { name: "Word Ladder", path: "/games/ladder", art: "/games/covers/ladder-summit.webp", what: "Change one letter. Reach the word." },
   nepa3d: { name: "UP NEPA 3D", path: "/world", art: "/games/covers/upnepa3d.jpg", what: "Bring the light back to the street." },
   strike: { name: "Street Strike", path: "/bowling", art: "/games/covers/streetstrike.jpg", what: "Roll the tyre. Scatter the bottles." },
 };

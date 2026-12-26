@@ -1,4 +1,5 @@
 "use client";
+import "./summit.css";
 import { track } from "@/lib/track";
 import { HowToButton } from "@/components/HowToPlay";
 import EnergyLine from "@/components/EnergyLine";
@@ -255,7 +256,7 @@ export default function WordLadderPage() {
     const t = setInterval(() => setSecs(Math.floor((Date.now() - t0.current) / 1000)), 500);
     return () => clearInterval(t);
   }, [phase, solved, ix]);
-  useEffect(() => { ladderEnd.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [rungs.length]);
+  useEffect(() => { const trail = ladderEnd.current; if (trail) trail.scrollLeft = trail.scrollWidth; }, [rungs.length]);
 
   // the host pressed start: begin the room's round with the mode & ladders it dealt
   useEffect(() => {
@@ -521,15 +522,15 @@ export default function WordLadderPage() {
   const tiles = ({ word, kind, from, onTap }: { word: string; kind: "start" | "target" | "rung" | "live" | "ghost"; from?: string; onTap?: (i: number) => void }, key?: string) => (
     <div className={`wl-row ${kind}`} key={key}>
       {word.split("").map((ch, i) => (
-        <button key={i} disabled={!onTap} onClick={() => { playLadderKey(); onTap?.(i); }} style={{ animationDelay: `${i * 70}ms` }}
-          className={`wl-tile${kind !== "target" && kind !== "ghost" && ch === target[i] ? " hit" : ""}${from && from[i] !== ch ? " moved" : ""}${kind === "live" && i === sel && !solved ? " sel" : ""}${guide && kind === "live" && guide[i] !== ch ? " nudge" : ""}`}
-          aria-label={kind === "live" ? `Letter ${i + 1}: ${ch}${i === sel ? ", selected" : ""}` : undefined}>
+        <button key={kind === "live" ? i + ch : i} disabled={!onTap} onClick={() => { playLadderKey(); onTap?.(i); }} style={{ animationDelay: kind === "live" ? "0ms" : `${i * 70}ms` }}
+          aria-pressed={kind === "live" ? i === sel && !solved : undefined} className={`wl-tile${kind !== "target" && kind !== "ghost" && ch === target[i] ? " hit" : ""}${from && from[i] !== ch ? " moved" : ""}${kind === "live" && i === sel && !solved ? " sel" : ""}${guide && kind === "live" && guide[i] !== ch ? " nudge" : ""}`}
+          aria-label={kind === "live" ? `Letter ${i + 1}: ${ch}${ch === target[i] ? ", matches target" : ""}` : undefined}>
           {kind === "ghost" ? "" : ch}
         </button>
       ))}
     </div>
   );
-  const ghosts = solved ? 0 : Math.max(0, Math.min(3, par - rungs.length - 1));
+
   const matched = [0, 1, 2, 3].filter((k) => current[k] === target[k]).length;
   // the five speed points drain one every 20 seconds: show them, so the clock means something
   const speedLeft = Math.max(0, 5 - Math.floor(secs / 20));
@@ -557,7 +558,7 @@ export default function WordLadderPage() {
           <strong style={{ fontFamily: DISPLAY }}>{Math.ceil(suddenLeft / 1000)}s</strong>
         </div>
       )}
-      {phase === "play" && practice && <div className="wl-practice"><b>PRACTICE</b> Nothing is scored. Follow the yellow.</div>}
+      {phase === "play" && practice && <div className="wl-practice"><b>PRACTICE</b> Follow the yellow tile.</div>}
       {phase === "play" && !climb && !sudden && !isRally && !practice && (
         <div className="wl-pips" aria-label={`Ladder ${ix + 1} of ${ROUND}`}>
           {Array.from({ length: ROUND }, (_, i) => {
@@ -572,14 +573,14 @@ export default function WordLadderPage() {
           <div className="wl-hero">
             <div className="wl-demo" aria-hidden>
               {["cold", "cord", "word"].map((w, r) => (
-                <div key={w} className="wl-row demo" style={{ animationDelay: `${r * 0.55}s` }}>
+                <div key={w} className="wl-row demo" style={{ animationDelay: `${r * 0.22}s` }}>
                   {w.split("").map((ch, i) => <span key={i} className={`wl-tile${ch === "word"[i] ? " hit" : ""}${r > 0 && ["cold", "cord", "word"][r - 1][i] !== ch ? " moved" : ""}`}>{ch}</span>)}
                 </div>
               ))}
             </div>
           </div>
-          <h1 style={{ fontFamily: DISPLAY }}>Turn one word<br />into another</h1>
-          <p>Change <b>one letter</b> at a time. Every step has to be a real word. Solve as many as you can in <b>3 minutes</b>.</p>
+          <h1 style={{ fontFamily: DISPLAY }}>Climb the ladder</h1>
+          <p>Change <b>one letter</b> to make a real word. How many ladders can you solve in <b>3 minutes</b>?</p>
           <button className="wl-primary" style={{ fontFamily: DISPLAY }} onClick={() => begin(false)} disabled={opening}>{opening ? "Dealing…" : "Play"}</button>
           {ready && <div className="wl-ready">You have got it. Now do it against the clock.</div>}
           {!learned && <div className="wl-first">First time? Play starts with a short practice ladder.</div>}
@@ -596,10 +597,10 @@ export default function WordLadderPage() {
           ) : (
             <div className="wl-daily done"><b>Daily ladder: {dailyDone} points</b><span>A new one comes tomorrow.</span></div>
           )}
-          <Link className="wl-rankline" href="/games/ladder/leaderboard">See this week's leaderboard</Link>
+          <Link className="wl-rankline" href="/games/ladder/leaderboard">See this week&apos;s leaderboard</Link>
           <div className="wl-facts">
             <span><b>3:00</b>on the clock</span>
-            <span><b>No limit</b>20 a ladder</span>
+            <span><b>Up to 20</b>pts per solve</span>
             <span><b>{best || "–"}</b>your best</span>
           </div>
         </main>
@@ -696,11 +697,11 @@ export default function WordLadderPage() {
               })}
             </div>
           )}
-          <div className="wl-stats">
+          {!practice && <div className="wl-stats">
             <span className={rungs.length > par ? "over" : ""}><b>{rungs.length}</b>steps</span>
             <span><b>{par}</b>par</span>
             <span><b>{secs}s</b>time</span>
-          </div>
+          </div>}
           <div className="wl-speed" style={practice ? { display: "none" } : undefined} aria-label={`Speed bonus: ${speedLeft} of 5 points left`}>
             <em>Speed bonus</em>
             <i>{[0, 1, 2, 3, 4].map((k) => <u key={k} className={k < speedLeft ? "on" : ""} />)}</i>
@@ -708,29 +709,24 @@ export default function WordLadderPage() {
             {streak >= 2 && <strong key={streak}>🔥 {streak} perfect in a row</strong>}
           </div>
 
-          {/* the ladder: start at the top, the target waiting at the bottom, your
-              words filling the gap. Empty rungs show roughly how far is left. */}
-          <div className="wl-ladder">
-            <div className={`wl-rails${flash ? ` wl-flash-${flash % 2}` : ""}${practice ? " coach" : ""}`} key={ix}>
-              {tiles({ word: start, kind: rungs.length ? "start" : "live", onTap: rungs.length || solved ? undefined : setSel })}
-              {rungs.map((w, i) => {
-                const live = i === rungs.length - 1;
-                if (live && w === target) return null; // the target row below shows it
-                return <div key={`${w}${i}`} className={live && !solved ? `wl-shake-${shake % 2}` : ""}>{tiles({ word: w, from: i ? rungs[i - 1] : start, kind: live ? "live" : "rung", onTap: live && !solved ? setSel : undefined })}</div>;
-              })}
-              {rungs.length === 0 && shake > 0 ? <span className={`wl-shake-${shake % 2}`} /> : null}
-              {Array.from({ length: ghosts }, (_, g) => tiles({ word: "    ", kind: "ghost" }, `g${g}`))}
+          <div className="wl-mountain" key={ix}>
+            <div className={`wl-rails${flash ? ` wl-flash-${flash % 2}` : ""}${practice ? " coach" : ""}`}>
               <div className={`wl-target${solved && !results[results.length - 1]?.skipped ? " won" : ""}`}>
                 <span>{solved ? (results[results.length - 1]?.skipped ? "SKIPPED" : rungs.length <= par ? "PERFECT ROUTE" : "SOLVED") : `TARGET · ${matched} of 4 letters in place`}</span>
                 {tiles({ word: target, kind: solved && !results[results.length - 1]?.skipped ? "rung" : "target", from: solved && rungs.length > 1 ? rungs[rungs.length - 2] : solved ? start : undefined })}
                 {solved && !results[results.length - 1]?.skipped && <em style={{ fontFamily: DISPLAY }}>+{results[results.length - 1]?.points}</em>}
                 {solved && !results[results.length - 1]?.skipped && <div className="wl-conf" aria-hidden>{Array.from({ length: 16 }, (_, k) => <i key={k} style={{ ["--a" as string]: `${(k * 360) / 16}deg`, ["--d" as string]: `${46 + (k % 4) * 14}px`, background: ["#22c55e", "#6d28d9", "#f59e0b", "#ec4899"][k % 4], animationDelay: `${(k % 3) * 40}ms` }} />)}</div>}
               </div>
-              <div ref={ladderEnd} />
+              <div className="wl-trail" ref={ladderEnd} aria-label="Your moves" tabIndex={0}>
+                {!rungs.length ? <span className="wl-route-goal">Aim for {par} {par === 1 ? "move" : "moves"}</span> : [start,...rungs].map((word,i) => <span key={i}>{i > 0 && <i aria-hidden>›</i>}<b>{word}</b></span>)}
+              </div>
+              <div className={flash ? `wl-shake-${shake % 2}` : ""}>
+                {tiles({word:current, kind:"live", from:rungs.length ? rungs[rungs.length-2] ?? start : undefined, onTap:solved ? undefined : setSel})}
+              </div>
             </div>
           </div>
 
-          <div className={`wl-msg${coachSay && !msg ? " coach" : ""}`} key={msg?.key ?? coachSay ?? "none"} role="status">{coachSay && !msg ? coachSay : hintWord ? `Try ${hintWord.toUpperCase()}` : msg?.text ?? (rungs.length === 0 ? "Tap a letter, then tap what to change it to" : "")}</div>
+          <div className={`wl-msg${coachSay && !msg ? " coach" : ""}`} key={msg?.key ?? coachSay ?? "none"} role="status">{coachSay && !msg ? coachSay : hintWord ? `Try ${hintWord.toUpperCase()}` : msg?.text ?? (rungs.length === 0 ? "Select a tile, then type its new letter" : "")}</div>
 
           <div className={practice ? "wl-keys coach" : "wl-keys"}>
             {KEYS.map((row, r) => (
@@ -749,8 +745,10 @@ export default function WordLadderPage() {
 
       {phase === "done" && (
         <main className="wl-done">
+          <div className="wl-summit-score">
           <div className="wl-kicker">{isRally ? "WORD RALLY" : sudden ? "SUDDEN DEATH" : isRoomRound ? "YOUR SCORE" : daily ? "DAILY LADDER" : climb ? (timeUp ? "TIME" : "ROUND ENDED") : "ROUND COMPLETE"}</div>
           <h1 style={{ fontFamily: DISPLAY }}><CountUp to={isRally ? (room.view?.players[room.view.you]?.score ?? 0) : total} /> <small>points</small></h1>
+          </div>
           {!isRally && total >= best && total > 0 && <div className="wl-new">New best</div>}
           {climb && <div className="wl-solved">{results.filter((r) => !r.skipped).length} ladder{results.filter((r) => !r.skipped).length === 1 ? "" : "s"} solved in 3 minutes</div>}
           {sudden && <div className="wl-solved">{results.filter((r) => !r.skipped).length} of {set.length} ladders survived</div>}
@@ -834,6 +832,17 @@ export default function WordLadderPage() {
               <li key={i}>
                 <b>{r.start.toUpperCase()} → {r.target.toUpperCase()}</b>
                 <span>{r.skipped ? "skipped" : `${r.steps} step${r.steps === 1 ? "" : "s"} (par ${r.par}) · ${r.seconds}s`}</span>
+                {!isRoomRound && !r.skipped && r.words.length > 0 && (
+                  <details className="wl-replay">
+                    <summary>Review moves</summary>
+                    <div>{[r.start, ...r.words].map((word, j) => (
+                      <span key={j}>{word.split("").map((letter, k) => (
+                        j && letter !== (j === 1 ? r.start : r.words[j - 2])[k]
+                          ? <strong key={k}>{letter}</strong> : letter
+                      ))}</span>
+                    ))}</div>
+                  </details>
+                )}
                 <i className={r.skipped ? "" : r.steps <= r.par ? "g" : "y"}>{r.points}</i>
               </li>
             ))}
@@ -1095,7 +1104,10 @@ export default function WordLadderPage() {
 function CountUp({ to }: { to: number }) {
   const [n, setN] = useState(0);
   useEffect(() => {
-    if (to <= 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { setN(to); return; }
+    if (to <= 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const frame = requestAnimationFrame(() => setN(to));
+      return () => cancelAnimationFrame(frame);
+    }
     const t0 = performance.now(); const ms = 700; let raf = 0;
     const tick = (t: number) => { const k = Math.min(1, (t - t0) / ms); setN(Math.round(to * (1 - (1 - k) ** 3))); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
