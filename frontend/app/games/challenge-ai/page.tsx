@@ -1983,9 +1983,9 @@ function ResultStage({
             src={shareUrl}
             alt="Match card"
             onClick={(e) => e.stopPropagation()}
-            style={{ width: "min(86vw, 420px)", borderRadius: 20, boxShadow: "0 24px 60px rgba(76,29,149,0.22)", animation: "riseIn 0.3s ease both" }}
+            style={{ width: "min(86vw, 420px, 70dvh)", borderRadius: 20, boxShadow: "0 24px 60px rgba(76,29,149,0.22)", animation: "riseIn 0.3s ease both" }}
           />
-          <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", gap: 10, width: "min(86vw, 420px)" }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", gap: 10, width: "min(86vw, 420px, 70dvh)" }}>
             <button
               onClick={async () => {
                 if (canNativeShare()) {
