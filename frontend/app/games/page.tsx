@@ -74,7 +74,7 @@ const GAMES = [
   },
   {
     id: "simon",
-    cover: "/games/covers/simon.jpg",
+    cover: "/games/covers/simon-core.jpg",
     focus: "50% 45%",
     title: "Simon Memory",
     subtitle: "Sequence memory · go deeper",

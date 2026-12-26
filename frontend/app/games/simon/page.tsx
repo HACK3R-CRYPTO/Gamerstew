@@ -22,7 +22,10 @@ import { guestPlaysLeft, bumpGuestPlayed } from "@/lib/guestLimit";
 import SaveRunOverlay from "@/components/SaveRunOverlay";
 import { getPerk } from "@/lib/perks";
 import { useGameJuice, JuiceOverlay } from "@/hooks/useGameJuice";
-import { useIsMobile } from "@/hooks/useIsMobile";
+import SimonMachine from "@/components/SimonMachine";
+import SimonSky from "@/components/SimonSky";
+import SimonShare from "@/components/SimonShare";
+import "./simon.css";
 import { useAudioSettings, effectiveGains } from "@/hooks/useAudioSettings";
 import { playRankReveal, playSaveSuccess, playLevelUp, playAchievementChime } from "@/hooks/useAppAudio";
 import {
@@ -110,70 +113,6 @@ function readChallenge(): Challenge | null {
 // must be cleared faster as the clock burns down.
 const GAME_DURATION_MS = 10 * 60 * 1000;
 
-// ─── V2 splash icons — ambient background ─────────────────────────────────────
-const D = "/splash_screen_icons/dice.png";
-const G = "/splash_screen_icons/gamepad.png";
-const J = "/splash_screen_icons/joystick.png";
-const M = "/splash_screen_icons/golden_music.png";
-
-const BG_ICONS = [
-  { src: G, top: "4%",  left: "-16px", size: 100, dur: 4.4, delay: 0,   rotate: -12 },
-  { src: D, top: "20%", right: "24px", size: 80,  dur: 5.0, delay: 0.5, rotate: 14  },
-  { src: J, top: "44%", left: "26px",  size: 90,  dur: 4.8, delay: 1.1, rotate: -8  },
-  { src: M, top: "62%", right: "-12px",size: 80,  dur: 5.6, delay: 0.3, rotate: 10  },
-  { src: G, top: "76%", left: "-16px", size: 95,  dur: 5.0, delay: 1.7, rotate: -16 },
-  { src: D, top: "90%", right: "32px", size: 72,  dur: 4.2, delay: 0.9, rotate: 20  },
-];
-
-// ─── Ambient starfield type (hoisted to module scope for the memo below) ──────
-type Star = { x: number; y: number; size: number; delay: number; dur: number; alpha: number };
-
-// ─── Ambient background layer — memoized so per-tap score/combo re-renders of
-// the parent skip re-rendering these ~50 animated divs. Animations always run
-// here (Simon never paused them mid-play), so the only prop is `stars`. ────────
-const AmbientLayer = React.memo(function AmbientLayer({ stars }: { stars: Star[] }) {
-  return (
-    <>
-      {stars.map((s, i) => (
-        <div key={i} className="dot-pulse" style={{
-          position: "absolute",
-          top: `${s.y}%`,
-          left: `${s.x}%`,
-          width: `${s.size}px`,
-          height: `${s.size}px`,
-          borderRadius: "50%",
-          background: "white",
-          boxShadow: `0 0 ${s.size * 3}px rgba(232,121,249,0.85)`,
-          ["--dur" as string]: `${s.dur}s`,
-          ["--delay" as string]: `${s.delay}s`,
-          opacity: s.alpha,
-          pointerEvents: "none", zIndex: 1,
-        }} />
-      ))}
-
-      {BG_ICONS.map((ic, i) => (
-        <div key={i} className="icon-float" style={{
-          position: "absolute",
-          top: ic.top,
-          ...("left" in ic ? { left: ic.left } : { right: ic.right }),
-          width: ic.size, height: ic.size,
-          transform: `rotate(${ic.rotate}deg)`,
-          filter: "drop-shadow(0 0 6px rgba(232,121,249,0.4))",
-          ["--dur" as string]: `${ic.dur}s`, ["--delay" as string]: `${ic.delay}s`,
-          opacity: 0.22, pointerEvents: "none", zIndex: 0,
-        }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={ic.src} alt="" width={ic.size} height={ic.size} style={{ objectFit: "contain" }} />
-        </div>
-      ))}
-    </>
-  );
-});
-
-// ─── Button palette — retro Simon colors styled in the V2 wall+face language ─
-// Four base colors (each a C minor scale root note) + one purple bonus unlocked
-// at round 5. Keeping classic Simon colors for instant recognition, rendered
-// with V2's 3D button discipline so they match the app's visual identity.
 type BtnTheme = {
   id: string;
   wall: string;
@@ -273,7 +212,16 @@ export default function SimonGamePage() {
   // Stacked 80/160/240px box-shadow blurs + triple drop-shadow filters
   // cause "Aww, snap!" renderer OOMs on low-end Android and the MiniPay
   // webview. Mobile gets slimmer shadows; desktop keeps the full drama.
-  const isMobile = useIsMobile();
+
+  // Decode the six small renders while the lobby is open.
+  useEffect(() => {
+    const images = ["idle", ...ALL_COLORS.map(c => c.id)].map(id => {
+      const img = new Image();
+      img.src = "/games/simon/" + id + ".webp";
+      return img;
+    });
+    return () => { images.length = 0; };
+  }, []);
   const [phase, setPhase] = useState<Phase>("idle");
 
   // Count a guest's free run once it finishes (guarded so it fires once per
@@ -343,8 +291,10 @@ export default function SimonGamePage() {
 
     const o2 = ctx.createOscillator();
     const o2Gain = ctx.createGain();
-    o2Gain.gain.value = 0.3;
-    o2.type = "triangle"; o2.frequency.value = freq * 2;
+    // Short mallet attack over a longer pitched body. Higher pads sound glassier.
+    o2Gain.gain.setValueAtTime(.22 + freq / 2600, now);
+    o2Gain.gain.exponentialRampToValueAtTime(.004, now + .14);
+    o2.type = "triangle"; o2.frequency.value = freq * 2.01;
     o2.connect(o2Gain); o2Gain.connect(master);
     o2.start(now); o2.stop(now + 0.35);
   }, [getAudioCtx]);
@@ -353,12 +303,12 @@ export default function SimonGamePage() {
   const playWrong = useCallback(() => {
     const ctx = getAudioCtx();
     if (!ctx) return;
-    const v = 0.18 * gainsRef.current.music;
+    const v = 0.18 * gainsRef.current.sfx;
     if (v <= 0) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = "sawtooth";
+    osc.type = "triangle";
     osc.frequency.setValueAtTime(220, now);
     osc.frequency.exponentialRampToValueAtTime(80, now + 0.35);
     gain.gain.setValueAtTime(0, now);
@@ -379,6 +329,15 @@ export default function SimonGamePage() {
   const [score, setScore] = useState(0);
   const [sequences, setSequences] = useState(0);        // cleared rounds
   const [bonusUnlocked, setBonusUnlocked] = useState(false);
+  const [miss, setMiss] = useState<{tap:string; expected:string; count:number; length:number} | null>(null);
+  const [breaking, setBreaking] = useState(false);
+  useEffect(() => {
+    if (!breaking) return;
+    const t = setTimeout(() => setBreaking(false), 480);
+    return () => clearTimeout(t);
+  }, [breaking]);
+  const inputOpen = useRef(false);
+  const tapLight = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeBtn, setActiveBtn] = useState<string | null>(null); // flashing button id
   const [tappedCount, setTappedCount] = useState(0);     // taps this round (for progress dots)
   const [isShowingSequence, setIsShowingSequence] = useState(false);
@@ -397,25 +356,6 @@ export default function SimonGamePage() {
     setPetEvent({ type, ts: performance.now() });
   }, []);
 
-  // ─── Ambient starfield — cosmic atmosphere behind the device ─────────────
-  // Lazily generated on mount so server and client render the same initial
-  // empty array (no hydration mismatch from Math.random).
-  const [stars, setStars] = useState<Star[]>([]);
-  useEffect(() => {
-    // 44 animated dots on desktop; mobile gets 18 to cut the composite-
-    // layer count and keep the phone cool. Each star runs an infinite
-    // dot-pulse animation — at 44 that's 44 always-running GPU timers.
-    const count = isMobile ? 18 : 44;
-    setStars(Array.from({ length: count }, () => ({
-      x: Math.random() * 100,
-      y: Math.random() * 100,
-      size: Math.random() * 1.6 + 0.6,
-      delay: Math.random() * 4,
-      dur: Math.random() * 3 + 2.5,
-      alpha: Math.random() * 0.5 + 0.4,
-    })));
-  }, [isMobile]);
-
   const patternRef     = useRef<string[]>([]);       // sequence the player must match
   const userPatternRef = useRef<string[]>([]);       // what they've tapped so far this round
   // Shadow anti-cheat: every color id the player taps, in order, across the run.
@@ -429,6 +369,8 @@ export default function SimonGamePage() {
   const startTimeRef   = useRef(0);                  // wall-clock start (for speed bonus)
   const timeoutsRef    = useRef<ReturnType<typeof setTimeout>[]>([]);
   const clearTimeouts = useCallback(() => {
+    inputOpen.current = false;
+    if (tapLight.current) clearTimeout(tapLight.current);
     timeoutsRef.current.forEach(clearTimeout);
     timeoutsRef.current = [];
   }, []);
@@ -560,6 +502,7 @@ export default function SimonGamePage() {
     roomRef.current.progress(round, { round: pattern.length, pts: scoreRef.current, show: show ? 1 : 0, seq: pattern.slice(-12).map(ix), fd: getFlashDur(round), sd: getSeqDelay(round), n: taps, bad: wrongPad ? ix(wrongPad) + 1 : 0 });
   };
   const showSequence = useCallback((pattern: string[], round: number) => {
+    inputOpen.current = false;
     setIsShowingSequence(true);
     userPatternRef.current = [];
     const flashDur = getFlashDur(round);
@@ -570,7 +513,7 @@ export default function SimonGamePage() {
       timeoutsRef.current.push(t);
     });
     const doneAt = pattern.length * seqDelay + flashDur;
-    const done = setTimeout(() => { setIsShowingSequence(false); tellRoom(pattern, false, 0); }, doneAt);
+    const done = setTimeout(() => { inputOpen.current = true; setIsShowingSequence(false); tellRoom(pattern, false, 0); }, doneAt);
     timeoutsRef.current.push(done);
   }, [flashButton]);
 
@@ -812,7 +755,7 @@ export default function SimonGamePage() {
 
   // ─── Button click handler — validates against the pattern ────────────────────
   const handleButtonClick = useCallback((colorId: string) => {
-    if (phase !== "playing" || isShowingSequence) return;
+    if (phase !== "playing" || isShowingSequence || !inputOpen.current) return;
     const btn = ALL_COLORS.find(b => b.id === colorId);
     if (!btn) return;
     // Shadow anti-cheat: record every real tap (including the run-ending wrong
@@ -821,7 +764,8 @@ export default function SimonGamePage() {
     playBell(btn.freq, 0.24);
     haptic(8);
     setActiveBtn(colorId);
-    setTimeout(() => setActiveBtn(null), 150);
+    if (tapLight.current) clearTimeout(tapLight.current);
+    tapLight.current = setTimeout(() => setActiveBtn(null), 150);
 
     const newUserPat = [...userPatternRef.current, colorId];
     userPatternRef.current = newUserPat;
@@ -834,8 +778,9 @@ export default function SimonGamePage() {
     const want = runModeRef.current === "reverse" ? patternRef.current[patternRef.current.length - 1 - idx] : patternRef.current[idx];
     tellRoom(patternRef.current, false, newUserPat.length, want !== colorId ? colorId : "");
     if (want !== colorId) {
-      juice.bump(22);
-      juice.lossPopup(50, 60, "WRONG");
+      inputOpen.current = false;
+      setMiss({tap:colorId,expected:want,count:idx,length:patternRef.current.length});
+      setBreaking(runModeRef.current !== "room");
       // Offer a retry (casual) before ending — signed-in, minted players only,
       // and only for a run that will actually be submitted.
       if (runModeRef.current !== "room" && address && !needsMint) { // any solo run: a continue is for fun, and a continued run is never ranked
@@ -854,13 +799,10 @@ export default function SimonGamePage() {
     setTappedCount(newUserPat.length);
     firePetEvent("correct");
 
-    // Per-tap "+10" feedback popup, sized up by how many taps you've
-    // built without missing. Positioned center-low so it rises into the
-    // play area rather than overlapping the buttons.
-    juice.scorePopup(50, 58, 10, "good");
-
     // Completed the round → award points, unlock bonus at round 5, advance
     if (newUserPat.length === patternRef.current.length) {
+      inputOpen.current = false;
+      setIsShowingSequence(true);
       const newSeqs = sequencesRef.current + 1;
       sequencesRef.current = newSeqs;
       setSequences(newSeqs);
@@ -872,30 +814,14 @@ export default function SimonGamePage() {
       scoreRef.current = newScore;
       setScore(newScore);
 
-      setRoundFlash(`ROUND ${newSeqs} CLEAR!`);
-      setTimeout(() => setRoundFlash(null), 800);
-      firePetEvent("clear");  // pet celebrates the round
-
-      // Big center callouts at milestone rounds — the existing roundFlash
-      // is small/inline; this is the "wow" moment.
-      const milestones: Record<number, { text: string; sub: string; color: string }> = {
-        5:  { text: "ROUND 5",  sub: "5th color unlocked",   color: "#a78bfa" },
-        10: { text: "DOUBLE DIGITS", sub: "Memory of steel", color: "#f0abfc" },
-        15: { text: "ELITE",    sub: "Most players quit by now", color: "#fbbf24" },
-        25: { text: "MASTER",   sub: "You're built different",   color: "#fbbf24" },
-        50: { text: "LEGENDARY", sub: "How are you still going", color: "#fbbf24" },
-      };
-      const big = milestones[newSeqs];
-      if (big) juice.fireCallout(big, newSeqs);
-
-      // Unlock the purple bonus button at round 5
-      if (newSeqs === BONUS_UNLOCK_ROUND && !bonusUnlocked) {
+      const bonus = newSeqs === BONUS_UNLOCK_ROUND && !bonusUnlocked;
+      if (bonus) {
         setBonusUnlocked(true);
         colorsRef.current = ALL_COLORS;
-        setTimeout(() => setRoundFlash("5TH COLOR UNLOCKED!"), 900);
-        setTimeout(() => setRoundFlash(null), 2100);
-        setTimeout(() => firePetEvent("bonus"), 900);  // rainbow celebration
       }
+      firePetEvent(bonus ? "bonus" : "clear");
+      setRoundFlash(bonus ? "Core unlocked!" : `Round ${newSeqs} clear!`);
+      timeoutsRef.current.push(setTimeout(() => setRoundFlash(null), 880));
 
       const t = setTimeout(() => addNext(patternRef.current), 700);
       timeoutsRef.current.push(t);
@@ -913,6 +839,7 @@ export default function SimonGamePage() {
     usedPerkRef.current = true;
     pendingEndRef.current = null;
     userPatternRef.current = [];
+    setMiss(null);
     setTappedCount(0);
     setPhase("playing");
     // Re-show the same sequence so the player can attempt this round again.
@@ -974,6 +901,9 @@ export default function SimonGamePage() {
     startingRef.current = true;
 
     // Reset everything for a fresh run
+    setMiss(null);
+    setBreaking(false);
+    inputOpen.current = false;
     patternRef.current = [];
     userPatternRef.current = [];
     tapLogRef.current = [];
@@ -1107,6 +1037,10 @@ export default function SimonGamePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.inRoom, room.view?.status]);
 
+  // The wallet callbacks can change identity on every render. Keep the interval stable.
+  const endAtTimeout = useRef(handleGameOver);
+  useEffect(() => { endAtTimeout.current = handleGameOver; }, [handleGameOver]);
+
   // ─── Hard 10-minute timer ─────────────────────────────────────────────────
   // Ticks 4×/sec while playing, computes remaining time off startTimeRef so
   // pauses for sequence-flashes don't desync the countdown. At 0, ends the
@@ -1118,7 +1052,7 @@ export default function SimonGamePage() {
       const remaining = GAME_DURATION_MS - (Date.now() - startTimeRef.current);
       if (remaining <= 0) {
         setTimeLeftMs(0);
-        handleGameOver(scoreRef.current, GAME_DURATION_MS);
+        endAtTimeout.current(scoreRef.current, GAME_DURATION_MS);
         return;
       }
       setTimeLeftMs(remaining);
@@ -1126,7 +1060,7 @@ export default function SimonGamePage() {
     tick();
     const id = setInterval(tick, 250);
     return () => clearInterval(id);
-  }, [phase, handleGameOver]);
+  }, [phase]);
 
   // Countdown ticks (same pattern as rhythm)
   useEffect(() => {
@@ -1135,6 +1069,7 @@ export default function SimonGamePage() {
       playBell(783.99, 0.28);  // GO = G5
       startTimeRef.current = Date.now();
       setPhase("playing");
+      setIsShowingSequence(true);
       // Kick off the first round after a brief delay
       const t = setTimeout(() => addNext([]), 500);
       timeoutsRef.current.push(t);
@@ -1151,27 +1086,12 @@ export default function SimonGamePage() {
   return (
     <div style={{
       position: "fixed", inset: 0,
-      // Deep cosmic void — the device is the ONLY bright thing in the scene.
-      // Background darkens outward so the glow from the Simon orb reads as
-      // the room's light source, not just a colored sticker on a web page.
-      // A painted place to play in (a Lagos street-party stage / a retro arcade)
-      // under a dark wash, so the game on top stays the brightest thing on screen.
-      // The old plain gradient stays underneath as the colour while the image loads.
-      background: "linear-gradient(rgba(5,2,26,0.38), rgba(5,2,26,0.6)), url(/games/simon-arcade.webp) center / cover no-repeat, radial-gradient(ellipse 65% 55% at 50% 50%, #1a0a5a 0%, #0c0430 35%, #05021a 70%, #010008 100%)",
+      background: "#0e0528",
       overflow: "hidden",
       fontFamily: "inherit",
       touchAction: "manipulation",
     }}>
-      {/* Starfield + splash icons — extracted to a memoized child so per-tap
-          parent re-renders skip this ~50-div subtree. */}
-      <AmbientLayer stars={stars} />
-
-      {/* Magenta halo behind the device — intensifies with rounds for tension */}
-      <div style={{
-        position: "absolute", inset: 0,
-        background: `radial-gradient(ellipse 40% 30% at 50% 55%, rgba(232,121,249,${Math.min(0.28, 0.1 + sequences * 0.012)}) 0%, transparent 70%)`,
-        pointerEvents: "none", zIndex: 1,
-      }} />
+      <SimonSky round={sequences + 1} mode={mode} />
 
       <FriendsPlay room={room} gameName="Simon Memory" sharePath="/games/simon" atStart={phase === "idle"} progressWord="round" part="overlays" />
 
@@ -1209,7 +1129,7 @@ export default function SimonGamePage() {
       )}
 
       {/* RETRY PERK · the M1 in-game prompt (casual mode only) */}
-      {phase === "saving" && (
+      {!breaking && phase === "saving" && (
         <SaveRunOverlay
           open
           score={score}
@@ -1226,24 +1146,25 @@ export default function SimonGamePage() {
       {phase === "countdown" && <CountdownView n={countdown} />}
 
       {/* PLAYING (shows the sequence OR accepts input, same layout either way) */}
-      {(phase === "playing" || phase === "showing") && (
+      {(breaking || phase === "countdown" || phase === "playing" || phase === "showing") && (
         <PlayingView
+          preparing={phase === "countdown"}
+          breaking={breaking}
           score={score}
           round={sequences + 1}
           bestRounds={bestRounds}
           target={challenge ? { by: challenge.by, rounds: challenge.rounds } : null}
           backwards={mode === "reverse"}
-          speed={Math.round((BASE_DELAY / Math.max(MIN_DELAY, BASE_DELAY - (sequences + headStart) * 35)) * 10) / 10}
-          fastStart={headStart > 0 && sequences === 0}
+          speed={Math.round((BASE_DELAY / Math.max(MIN_DELAY, BASE_DELAY - (sequences + 1 + headStart) * 35)) * 10) / 10}
+          modeName={modeById(mode).name}
           bonusUnlocked={bonusUnlocked}
-          activeBtn={activeBtn}
-          isShowingSequence={isShowingSequence}
+          activeBtn={breaking && miss ? miss.expected : activeBtn}
+          isShowingSequence={phase === "countdown" || breaking || isShowingSequence}
           roundFlash={roundFlash}
           pet={pet}
           petEvent={petEvent}
           tappedCount={tappedCount}
           totalInRound={Math.max(1, sequences + 1)}
-          isMobile={isMobile}
           timeLeftMs={timeLeftMs}
           onButtonClick={handleButtonClick}
           onQuit={() => handleGameOver(scoreRef.current, Date.now() - startTimeRef.current)}
@@ -1258,8 +1179,9 @@ export default function SimonGamePage() {
 
       {/* FINISHED */}
       {/* in a friend room the room's standings are the result screen */}
-      {phase === "finished" && runModeRef.current !== "room" && (
+      {!breaking && phase === "finished" && runModeRef.current !== "room" && (
         <FinishedView
+          miss={miss}
           bankedScore={bankedScore}
           grade={grade}
           score={score}
@@ -1350,8 +1272,8 @@ function IdleView({ room, mode, onPickMode, challenge, onStart, onExit, onLeader
     <GameLobby
       title="Simon Memory" howTo="simon"
       headline={<>Watch. Remember.<br />Repeat.</>}
-      rules={<>Watch the sequence, then tap it back in order. Each round adds one more. <b>One mistake ends the run.</b></>}
-      cover="/games/covers/simon.jpg" focus="50% 45%"
+      rules={<>Follow the lights. Tap them back when it’s your turn. <b>Clear five rounds to unlock the purple core.</b></>}
+      cover={<div className="sm-lobby-art" />}
       onExit={onExit} onStart={onStart}
       modes={MODES} mode={mode} onPickMode={onPickMode}
       gameType={1} onLeaderboard={onLeaderboard}
@@ -1391,22 +1313,13 @@ function CountdownView({ n }: { n: number }) {
 // Each event lasts 700ms (longer than the old 420ms so players actually notice).
 function PetCompanion({ pet, event }: { pet: PetStage; event: PetEvent | null }) {
   type Reaction = "idle" | "correct" | "wrong" | "clear" | "bonus";
-  const [reaction, setReaction] = useState<Reaction>("idle");
-  const [bubble, setBubble] = useState<string | null>(null);
-
+  const [expired, setExpired] = useState<PetEvent | null>(null);
+  const reaction: Reaction = event && event !== expired ? event.type : "idle";
+  const bubble = {idle:"", correct:"✓", wrong:"💔", clear:"✨", bonus:"🎉"}[reaction];
   useEffect(() => {
     if (!event) return;
-    setReaction(event.type);
-    // Emojis chosen to avoid echoing button colors — no single-color stars.
-    // ✓ / 💔 / ✨ / 🎉 all render as multi-chromatic glyphs that don't imply
-    // "this was the red / green / yellow button" to a color-primed player.
-    const bubbles: Record<Reaction, string> = {
-      idle: "", correct: "✓", wrong: "💔", clear: "✨", bonus: "🎉",
-    };
-    setBubble(bubbles[event.type]);
-    // Wrong (game over) holds a bit longer — players should SEE the wilt
     const hold = event.type === "wrong" ? 1600 : event.type === "bonus" ? 1100 : 700;
-    const t = setTimeout(() => { setReaction("idle"); setBubble(null); }, hold);
+    const t = setTimeout(() => setExpired(event), hold);
     return () => clearTimeout(t);
   }, [event]);
 
@@ -1508,13 +1421,16 @@ function PetCompanion({ pet, event }: { pet: PetStage; event: PetEvent | null })
 //   once unlocked at round 5).
 // Bottom: SCORE chip + progress dots showing taps remaining this round.
 function PlayingView({
-  bestRounds, speed, fastStart, target, backwards,
+  preparing, breaking,
+  bestRounds, speed, modeName, target, backwards,
   score, round, bonusUnlocked, activeBtn, isShowingSequence, roundFlash,
-  pet, petEvent, tappedCount, totalInRound, isMobile, timeLeftMs, onButtonClick, onQuit,
+  pet, petEvent, tappedCount, totalInRound, timeLeftMs, onButtonClick, onQuit,
 }: {
+  preparing: boolean;
+  breaking: boolean;
   bestRounds: number | null; // deepest round ever cleared on this device
   speed: number; // how much faster the sequence plays now than in round 1
-  fastStart: boolean; // true in round 1 when this player's history earned a quicker start
+  modeName: string;
   target: { by: string; rounds: number } | null; // a friend's round being chased
   backwards: boolean; // Reverse mode: tap the sequence from the end
   score: number;
@@ -1527,536 +1443,74 @@ function PlayingView({
   petEvent: PetEvent | null;
   tappedCount: number;
   totalInRound: number;
-  isMobile: boolean;
   timeLeftMs: number;
   onButtonClick: (id: string) => void;
   onQuit: () => void;
 }) {
-  const statusLabel = isShowingSequence ? "WATCH" : backwards ? "TAP IT BACKWARDS" : "YOUR TURN";
-  const statusColor = isShowingSequence ? "#fbbf24" : "#67e8f9";
-
-  // Timer display · MM:SS countdown with color escalation as time burns down.
-  // > 1 min · white (calm), 1 min - 30s · yellow (warning), < 30s · red (critical),
-  // < 10s · pulsing red (do something). Always renders so deep-round players can
-  // pace themselves visually instead of guessing.
-  const totalSecLeft = Math.max(0, Math.ceil(timeLeftMs / 1000));
-  const mm = Math.floor(totalSecLeft / 60);
-  const ss = totalSecLeft % 60;
-  const timeStr = `${mm}:${ss.toString().padStart(2, "0")}`;
-  const timerColor =
-    totalSecLeft <= 10 ? "#ef4444" :
-    totalSecLeft <= 30 ? "#ef4444" :
-    totalSecLeft <= 60 ? "#fbbf24" :
-    "rgba(220,210,255,0.9)";
-  const timerPulse = totalSecLeft <= 10;
+  const [symbols,setSymbols] = useState(() => {
+    try { return localStorage.getItem("simon-symbols")==="on"; } catch { return false; }
+  });
+  const status = breaking ? "Missed it!" : roundFlash || (isShowingSequence ? "Watch" : backwards ? "Tap backwards" : "Your turn");
+  const color = roundFlash ? "#ffe2a2" : isShowingSequence ? "#fff0c8" : "#79ffed";
+  const seconds = Math.ceil(timeLeftMs / 1000);
+  const padIds = ["red","cyan","yellow","green","purple"];
+  const positions = [[29,28],[71,28],[29,62],[71,62],[50,45]];
+  const glyphs = ["▲","◆","●","■"];
+  const active = ALL_COLORS.find(c => c.id === activeBtn);
+  const unlocked = bonusUnlocked ? 5 : 4;
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (isShowingSequence || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      const index = Number(e.key) - 1;
+      if (index >= 0 && index < unlocked && Number.isInteger(index)) onButtonClick(ALL_COLORS[index].id);
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, [onButtonClick, isShowingSequence, unlocked]);
 
   return (
-    <div style={{ position: "absolute", inset: 0, zIndex: 5, display: "flex", flexDirection: "column" }}>
-
-      {/* Two quiet readouts either side of the pet. Left: how fast the sequence
-          now plays (it speeds up every round). Right: the chase, your best round
-          and how far off it is, turning gold the moment you pass it. */}
-      {(() => {
-        const cleared = round - 1;
-        const chip: React.CSSProperties = {
-          position: "absolute", top: 70, zIndex: 6, pointerEvents: "none", padding: "5px 10px", borderRadius: 12, textAlign: "center",
-          fontFamily: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif', lineHeight: 1.15,
-          background: "rgba(20,10,50,0.72)", border: "1px solid rgba(167,139,250,0.3)",
-        };
-        const lab: React.CSSProperties = { display: "block", fontSize: 8.5, fontWeight: 900, letterSpacing: "0.16em", color: "rgba(200,180,255,0.6)" };
-        const beat = bestRounds != null && cleared > bestRounds;
-        const ms = nextSimonMilestone(cleared);
-        return (
-          <>
-            <div style={{ ...chip, left: 14, borderColor: speed >= 1.5 ? "rgba(251,146,60,0.6)" : speed > 1 ? "rgba(103,232,249,0.5)" : "rgba(167,139,250,0.3)" }}>
-              <span style={lab}>{fastStart ? "FAST START" : "SPEED"}</span>
-              <b style={{ fontSize: 14, color: speed >= 1.5 ? "#fb923c" : speed > 1 ? "#67e8f9" : "#e9e2ff", fontVariantNumeric: "tabular-nums" }}>×{speed.toFixed(1)}</b>
-            </div>
-            <div style={{ ...chip, right: 14, borderColor: beat ? "rgba(251,191,36,0.75)" : "rgba(167,139,250,0.3)", boxShadow: beat ? "0 0 14px rgba(251,191,36,0.35)" : "none" }}>
-              {target ? (
-                cleared > target.rounds
-                  ? <><span style={{ ...lab, color: "#86efac" }}>AHEAD OF</span><b style={{ fontSize: 12.5, color: "#4ade80" }}>{target.by}</b></>
-                  : <><span style={{ ...lab, color: "#fdba74" }}>BEAT {target.by.toUpperCase()}</span><b style={{ fontSize: 11.5, color: "#e9e2ff" }}>{target.rounds - cleared + 1} rounds to go</b></>
-              ) : bestRounds == null ? (
-                ms ? (<><span style={lab}>NEXT</span><b style={{ fontSize: 11.5, color: "#e9e2ff" }}>{ms.name} · {ms.at - cleared} to go</b></>) : null
-              ) : beat ? (
-                <><span style={{ ...lab, color: "#fde68a" }}>NEW BEST</span><b style={{ fontSize: 14, color: "#fbbf24" }}>🏆 ROUND {cleared}</b></>
-              ) : (
-                <><span style={lab}>BEST · ROUND {bestRounds}</span><b style={{ fontSize: 11.5, color: "#e9e2ff" }}>{bestRounds - cleared + 1} to beat it</b></>
-              )}
-            </div>
-          </>
-        );
-      })()}
-
-      {/* ═══ TOP HUD — quit (left) · score pill (right). Pet moves to its own
-               centered stage below so it's a present companion, not a corner widget. */}
-      <div style={{ padding: "14px 16px 6px", display: "flex", alignItems: "center", gap: "12px" }}>
-        <button onClick={onQuit} aria-label="Quit run"
-          style={{
-            flexShrink: 0, borderRadius: "10px",
-            background: "linear-gradient(180deg, #3a0a0a 0%, #2a0606 100%)",
-            border: "1.5px solid rgba(255,80,80,0.45)",
-            color: "#fca5a5",
-            fontSize: "10px", fontWeight: 900, letterSpacing: "0.14em",
-            cursor: "pointer", fontFamily: "inherit",
-            padding: "8px 12px",
-            display: "flex", alignItems: "center", gap: "6px",
-            boxShadow: "0 0 12px rgba(239,68,68,0.25), 0 4px 10px rgba(0,0,0,0.4)",
-          }}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-          QUIT
-        </button>
-
-        <div style={{ flex: 1 }} />
-
-        {/* Timer chip — visible countdown, colour escalates as time burns down */}
-        <div style={{
-          flexShrink: 0,
-          padding: "7px 14px", borderRadius: "999px",
-          background: totalSecLeft <= 30
-            ? "linear-gradient(180deg, rgba(239,68,68,0.18) 0%, rgba(239,68,68,0.08) 100%)"
-            : totalSecLeft <= 60
-              ? "linear-gradient(180deg, rgba(251,191,36,0.16) 0%, rgba(251,191,36,0.06) 100%)"
-              : "linear-gradient(180deg, rgba(167,139,250,0.14) 0%, rgba(167,139,250,0.05) 100%)",
-          border: `1.5px solid ${timerColor}66`,
-          display: "flex", alignItems: "center", gap: "6px",
-          boxShadow: `0 0 14px ${timerColor}33`,
-          animation: timerPulse ? "simon-timer-pulse 0.8s ease-in-out infinite" : undefined,
-        }}>
-          <span style={{
-            color: "rgba(200,180,255,0.55)", fontSize: "9px", fontWeight: 900, letterSpacing: "0.18em",
-          }}>TIME</span>
-          <span style={{
-            color: timerColor, fontSize: "15px", fontWeight: 900, lineHeight: 1,
-            fontVariantNumeric: "tabular-nums",
-            textShadow: totalSecLeft <= 30 ? `0 0 10px ${timerColor}cc` : `0 0 8px ${timerColor}55`,
-          }}>{timeStr}</span>
+    <main className="sm-game" data-mode={modeName} data-break={breaking} inert={breaking || preparing} style={{visibility:preparing?"hidden":"visible"}}>
+      <header>
+        <button aria-label="Quit run" onClick={onQuit}>✕</button>
+        <button className="sm-symbols" aria-label="Pad symbols" aria-pressed={symbols} title="Pad symbols" onClick={()=>{
+          setSymbols(!symbols);
+          try {localStorage.setItem("simon-symbols",symbols?"off":"on");} catch { /* session only */ }
+        }}><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="6" cy="16" r="4"/><path d="M14 12h8v8h-8zM12 2l5 7H7z"/></svg></button>
+        <div className="sm-time" style={{color:seconds < 30 ? "#ff9c98" : "#eeeaff"}}>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</div>
+        <div className="sm-score"><small>Score</small> {score}</div>
+      </header>
+      <div className="sm-play">
+        <div className="sm-status">
+          <small>{modeName === "Ranked" ? "Simon Memory" : modeName} · Round {round}</small>
+          <div role="status" style={{color}}>{status}</div>
         </div>
-
-        <div style={{ flex: 1 }} />
-
-        {/* Score pill — moved from bottom to top-right so bottom stays calm */}
-        <div style={{
-          flexShrink: 0,
-          padding: "7px 16px", borderRadius: "999px",
-          background: "linear-gradient(180deg, rgba(251,191,36,0.16) 0%, rgba(251,191,36,0.06) 100%)",
-          border: "1.5px solid rgba(251,191,36,0.4)",
-          display: "flex", alignItems: "center", gap: "8px",
-          boxShadow: "0 0 14px rgba(251,191,36,0.2)",
-        }}>
-          <span style={{
-            color: "rgba(200,180,255,0.55)", fontSize: "9px", fontWeight: 900, letterSpacing: "0.18em",
-          }}>SCORE</span>
-          <span style={{
-            color: "#fbbf24", fontSize: "16px", fontWeight: 900, lineHeight: 1,
-            textShadow: "0 0 10px rgba(251,191,36,0.75)",
-            fontVariantNumeric: "tabular-nums",
-          }}>{score}</span>
+        <div className="sm-dial" data-clear={!!roundFlash} style={{"--light":active?.accent || "#7c59ff"} as React.CSSProperties}>
+          <div className="sm-fallback" />
+          {["idle",...padIds].map(id =>
+            <div key={id} className="sm-layer" style={{backgroundImage:`url(/games/simon/${id}.webp)`,opacity:id==="idle" || id===activeBtn ? 1 : 0}} />)}
+          <SimonMachine pad={activeBtn} mode={modeName} energy={Math.min(round-1,10)} failed={breaking}/>
+          {padIds.map((id,i)=>{
+            const center=i===4;
+            const lit=activeBtn===id;
+            const [x,y]=positions[i];
+            return <button key={id} aria-label={id} data-lit={lit} disabled={isShowingSequence || i>=unlocked}
+              style={{left:center?"34%":i%2?"50%":"2%",top:center?"32%":i>1?"45%":"6%",width:center?"32%":"48%",height:center?"26%":"39%",borderRadius:center?"50%":"0",clipPath:center?undefined:`ellipse(100% 100% at ${i%2?0:100}% ${i>1?0:100}%)`}}
+              onPointerDown={e=>{if(e.button===0 && e.isPrimary)onButtonClick(id)}}
+              onClick={e=>{if(e.detail===0)onButtonClick(id)}}>
+              {(center || symbols) && <span style={{left:center?"50%":i%2?`${(x-50)/.48}%`:`${(x-2)/.48}%`,top:center?"50%":`${(y-(i>1?45:6))/.39}%`, background:center && bonusUnlocked?"radial-gradient(ellipse at 50% 65%,#a634ffe0,#6e10c3a6 60%,transparent 75%)":undefined}}>
+                {center ? <><b>ROUND</b>{round}</> : glyphs[i]}
+              </span>}
+            </button>
+          })}
+        </div>
+        <div className="sm-progress">
+          <div className="sm-dots">{Array.from({length:Math.min(totalInRound,16)},(_,i)=>
+            <i key={i} style={{background:i<Math.floor(tappedCount*Math.min(16,totalInRound)/totalInRound)?"#76ffdd":"#ffffff4a"}}/>)}</div>
+          <div>{target ? `${target.by} · ${target.rounds} rounds` : totalInRound>16 ? `${tappedCount} / ${totalInRound}` : bonusUnlocked ? "Purple core unlocked" : bestRounds ? `Best · ${bestRounds} rounds` : "Clear 5 rounds to unlock the core"} · {speed}×</div>
         </div>
       </div>
-
-      {/* ═══ PET + STATUS ZONE — the companion is center-stage, a present
-               character, not a widget. Status chip sits under it so they read
-               as a single unit ("your pet says: WATCH"). */}
-      <div style={{
-        padding: "6px 16px 4px",
-        display: "flex", flexDirection: "column", alignItems: "center", gap: "8px",
-      }}>
-        <PetCompanion pet={pet} event={petEvent} />
-        <span style={{
-          display: "inline-block", padding: "6px 18px", borderRadius: "999px",
-          background: isShowingSequence ? "rgba(251,191,36,0.12)" : "rgba(6,182,212,0.14)",
-          border: `1.5px solid ${statusColor}80`,
-          color: statusColor,
-          fontSize: "11px", fontWeight: 900, letterSpacing: "0.22em",
-          textShadow: `0 0 12px ${statusColor}88`,
-          boxShadow: `0 0 14px ${statusColor}33`,
-          transition: "all 0.2s",
-        }}>
-          {statusLabel}
-        </span>
-      </div>
-
-      {/* ═══ CENTER STAGE — the Simon device ═══ */}
-      <div style={{
-        flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-        padding: "0 16px", position: "relative",
-        // The device is a thick disc lying on the arcade floor, seen from where
-        // you stand: this gives the tilt its depth. Taps still land exactly on
-        // the slices, because the browser hit-tests the tilted shape.
-        perspective: "900px", perspectiveOrigin: "50% 30%",
-      }}>
-        <SimonCircle
-          round={round}
-          statusLabel={statusLabel}
-          bonusUnlocked={bonusUnlocked}
-          activeBtn={activeBtn}
-          disabled={isShowingSequence}
-          isMobile={isMobile}
-          onTap={onButtonClick}
-        />
-
-        {roundFlash && (
-          <div style={{
-            position: "absolute", top: "6%", left: "50%",
-            transform: "translateX(-50%)",
-            // Fluid padding — static 12/26 wrapped or clipped on small
-            // phones for long strings like "5TH COLOR UNLOCKED!"
-            padding: "clamp(8px, 2.4vw, 12px) clamp(14px, 4.5vw, 26px)",
-            maxWidth: "92vw",
-            borderRadius: "999px",
-            background: "linear-gradient(180deg, #fbbf24 0%, #d97706 100%)",
-            border: "3px solid rgba(255,255,255,0.6)",
-            boxShadow: "0 0 40px rgba(251,191,36,0.8), 0 0 80px rgba(251,191,36,0.4), 0 12px 24px rgba(0,0,0,0.5)",
-            animation: "bounce-scale-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both",
-            zIndex: 8,
-          }}>
-            <span style={{
-              color: "white",
-              fontSize: "clamp(13px, 3.8vw, 24px)",
-              fontWeight: 900,
-              letterSpacing: "0.08em", textShadow: "0 2px 4px rgba(0,0,0,0.5)",
-              whiteSpace: "nowrap",
-            }}>{roundFlash}</span>
-          </div>
-        )}
-      </div>
-
-      {/* ═══ BOTTOM STRIP — progress dots only (score moved to top HUD) ═══ */}
-      <div style={{ padding: "12px 18px 20px", minHeight: "22px" }}>
-        {/* Progress dots — shown during the player's turn, hidden during WATCH */}
-        {!isShowingSequence && (
-          <div style={{
-            display: "flex", justifyContent: "center", gap: "7px",
-            flexWrap: "wrap",
-          }}>
-            {Array.from({ length: Math.min(totalInRound, 12) }).map((_, i) => {
-              const done = i < tappedCount;
-              return (
-                <div key={i} style={{
-                  width: "10px", height: "10px", borderRadius: "50%",
-                  background: done
-                    ? "radial-gradient(circle at 30% 30%, #86efac, #22c55e)"
-                    : "rgba(167,139,250,0.15)",
-                  border: done ? "none" : "1px solid rgba(167,139,250,0.35)",
-                  boxShadow: done ? "0 0 8px rgba(34,197,94,0.8)" : "inset 0 1px 2px rgba(0,0,0,0.5)",
-                  transition: "all 0.15s",
-                }} />
-              );
-            })}
-            {totalInRound > 12 && (
-              <span style={{
-                marginLeft: "8px",
-                color: "rgba(200,180,255,0.6)",
-                fontSize: "10px", fontWeight: 900, letterSpacing: "0.12em",
-              }}>{tappedCount}/{totalInRound}</span>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ─── SimonCircle — 4 colored pie slices + glowing center dome ────────────────
-// The center dome shows the current round number and doubles as the purple
-// bonus button once unlocked at round 5. Tapping outside the slices does
-// nothing. Slices dim when the sequence is being revealed (to discourage
-// premature taps) and pop with a full-bright glow when the active one fires.
-function SimonCircle({
-  round, statusLabel, bonusUnlocked, activeBtn, disabled, isMobile, onTap,
-}: {
-  round: number;
-  statusLabel: string;
-  bonusUnlocked: boolean;
-  activeBtn: string | null;
-  disabled: boolean;
-  isMobile: boolean;
-  onTap: (id: string) => void;
-}) {
-  // Halo color is ALWAYS neutral magenta — out of Simon's button palette
-  // (red / cyan / yellow / green / purple-bonus). The slice itself carries
-  // the button color (gameplay info). The surrounding halo only pulses in
-  // INTENSITY when anything fires, never hue. This clean split means the
-  // device's ambient glow can never leak which color was played, in either
-  // WATCH or YOUR TURN phases.
-  const activeTheme = ALL_COLORS.find(c => c.id === activeBtn);
-  const haloColor = "rgba(232, 121, 249, 0.55)";  // magenta — NOT in the palette
-  const haloActive = !!activeTheme;                // pulse on ANY flash
-
-  return (
-    <div style={{
-      position: "relative",
-      width: "min(380px, 88vw)",
-      aspectRatio: "1",
-      transform: "rotateX(42deg) scale(0.88)", transformOrigin: "50% 60%",
-      // Desktop: triple drop-shadow for depth + colored bleed + wide ambient.
-      // Mobile: single modest shadow — the 200px blur filter was causing
-      // renderer OOMs ("Aww, snap!" / "Can't open this page") on low-end
-      // phones and the MiniPay webview. Each filter creates a full-screen
-      // composite layer; a 200px blur radius paints ~160,000px² per frame.
-      filter: isMobile
-        ? `drop-shadow(0 18px 24px rgba(0,0,0,0.85))`
-        : `drop-shadow(0 40px 50px rgba(0,0,0,0.9)) drop-shadow(0 0 80px ${haloColor}) drop-shadow(0 0 200px ${haloColor}${haloActive ? "" : "44"})`,
-      transition: "filter 0.12s ease-out",
-    }}>
-      {/* Floor glow pool — device reads as floating above a surface */}
-      <div style={{
-        position: "absolute",
-        bottom: "-14%", left: "8%",
-        width: "84%", height: "18%",
-        borderRadius: "50%",
-        background: `radial-gradient(ellipse at 50% 50%, ${haloColor} 0%, transparent 72%)`,
-        filter: "blur(8px)",
-        opacity: haloActive ? 0.85 : 0.4,
-        transition: "opacity 0.15s, background 0.15s",
-        pointerEvents: "none",
-      }} />
-
-      {/* The body of the device: the same disc pushed down, so a thick side wall
-          shows below the face and the wheel reads as a solid object on the floor. */}
-      {[44, 30, 16].map((dy, i) => (
-        <div key={dy} style={{
-          position: "absolute", inset: "-12px", borderRadius: "50%", pointerEvents: "none",
-          transform: `translateY(${dy}px)`,
-          background: ["#0d0428", "#1a0a45", "#2a1266"][i],
-          boxShadow: i === 0 ? "0 3px 0 rgba(192,132,252,0.75), 0 22px 34px rgba(0,0,0,0.75)" : "none",
-        }} />
-      ))}
-
-      {/* Outer bezel — dark ring that frames the "screen" */}
-      <div style={{
-        position: "absolute", inset: "-12px",
-        borderRadius: "50%",
-        background: "radial-gradient(circle at 30% 25%, #3a1a7a 0%, #1a0a45 45%, #05011a 100%)",
-        boxShadow: `
-          0 0 60px ${haloColor}88,
-          inset 0 0 40px rgba(0,0,0,0.95),
-          inset 0 0 0 2px rgba(167,139,250,0.4),
-          inset 0 0 0 5px rgba(0,0,0,0.75),
-          inset 0 0 0 7px rgba(167,139,250,0.2),
-          0 12px 0 #3a1a8a,
-          0 24px 0 #2a1266,
-          0 36px 0 #1a0a45,
-          0 48px 0 #0d0428,
-          0 52px 0 rgba(192,132,252,0.6)
-        `,
-        transition: "box-shadow 0.15s",
-      }} />
-
-      {/* Recessed inner panel — the "screen" where the slices live */}
-      <div style={{
-        position: "absolute", inset: 0,
-        borderRadius: "50%",
-        background: "radial-gradient(circle at 50% 50%, #0a0428 0%, #03010f 100%)",
-        boxShadow: "inset 0 0 60px rgba(0,0,0,0.95), inset 0 4px 12px rgba(0,0,0,0.9)",
-      }} />
-
-      {/* 4 pie-slice buttons around the circle */}
-      <Slice pos="tl" theme={BASE_COLORS[0]} active={activeBtn === BASE_COLORS[0].id} disabled={disabled} isMobile={isMobile} onTap={() => onTap(BASE_COLORS[0].id)} />
-      <Slice pos="tr" theme={BASE_COLORS[1]} active={activeBtn === BASE_COLORS[1].id} disabled={disabled} isMobile={isMobile} onTap={() => onTap(BASE_COLORS[1].id)} />
-      <Slice pos="bl" theme={BASE_COLORS[2]} active={activeBtn === BASE_COLORS[2].id} disabled={disabled} isMobile={isMobile} onTap={() => onTap(BASE_COLORS[2].id)} />
-      <Slice pos="br" theme={BASE_COLORS[3]} active={activeBtn === BASE_COLORS[3].id} disabled={disabled} isMobile={isMobile} onTap={() => onTap(BASE_COLORS[3].id)} />
-
-      {/* Center dome — round number + bonus purple button */}
-      <CenterDome
-        round={round}
-        statusLabel={statusLabel}
-        bonusUnlocked={bonusUnlocked}
-        isBonusActive={activeBtn === BONUS_COLOR.id}
-        disabled={disabled}
-        onTap={bonusUnlocked ? () => onTap(BONUS_COLOR.id) : undefined}
-      />
-    </div>
-  );
-}
-
-// ─── Slice — a single pie-quadrant button ────────────────────────────────────
-// Classic CSS trick: a 50% × 50% square in the quadrant with the OUTER corner
-// rounded to 100%, which carves a quarter-circle shape. Insetting from center
-// creates a visible gap between neighbours.
-type SlicePos = "tl" | "tr" | "bl" | "br";
-function Slice({ pos, theme, active, disabled, isMobile, onTap }: {
-  pos: SlicePos;
-  theme: BtnTheme;
-  active: boolean;
-  disabled: boolean;
-  isMobile: boolean;
-  onTap: () => void;
-}) {
-  const posStyle: Record<SlicePos, React.CSSProperties> = {
-    tl: { top: 0,    left: 0,   borderRadius: "100% 0 0 0" },
-    tr: { top: 0,    right: 0,  borderRadius: "0 100% 0 0" },
-    bl: { bottom: 0, left: 0,   borderRadius: "0 0 0 100%" },
-    br: { bottom: 0, right: 0,  borderRadius: "0 0 100% 0" },
-  };
-  return (
-    <button
-      type="button"
-      aria-label={`${theme.id} button`}
-      // Opts out of the app-wide UI click blip. Simon's bell tone carries
-      // the color info; a UI tick on top would muddle that audio cue.
-      data-no-click-sound="true"
-      data-game-pad="true"
-      onPointerDown={(e) => {
-        if (disabled) return;
-        // Belt-and-suspenders against mobile refresh:
-        //   - preventDefault cancels the default tap behavior
-        //   - stopPropagation keeps the event off the document where
-        //     pull-to-refresh is tracked on iOS Safari.
-        e.preventDefault();
-        e.stopPropagation();
-        onTap();
-      }}
-      disabled={disabled}
-      style={{
-        position: "absolute",
-        ...posStyle[pos],
-        width: "calc(50% - 5px)",
-        height: "calc(50% - 5px)",
-        border: "none",
-        padding: 0,
-        cursor: disabled ? "default" : "pointer",
-        background: theme.face,
-        // Dim-to-bright delta is THE most important visual for rhythm game feel.
-        // Idle slices sit at 45% brightness — almost silhouetted — so they're
-        // visibly "off". When active, slices JUMP to 200% brightness with a
-        // massive glow that bleeds onto neighbours. That's what reads as "the
-        // light turned on" — classic Simon device drama.
-        filter: active
-          ? "brightness(2.0) saturate(1.5)"
-          : (disabled ? "brightness(0.45) saturate(0.65)" : "brightness(0.75) saturate(0.9)"),
-        boxShadow: active
-          // Mobile: single 30px glow. Desktop: the original stacked
-          // 80/160/240px bleed. Stacking three large blur radii forces
-          // the renderer to paint giant offscreen buffers — on low-end
-          // phones and the MiniPay webview this crashed the tab.
-          ? (isMobile
-              ? `0 0 30px ${theme.glow}, inset 0 0 40px rgba(255,255,255,0.65), inset 0 0 0 2px rgba(255,255,255,0.8)`
-              : `0 0 80px ${theme.glow}, 0 0 160px ${theme.glow}88, 0 0 240px ${theme.glow}55, inset 0 0 60px rgba(255,255,255,0.7), inset 0 0 0 2px rgba(255,255,255,0.8)`)
-          : `inset 0 2px 22px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.4), 0 0 14px ${theme.glow}22`,
-        transform: active ? "scale(1.015)" : "scale(1)",
-        transformOrigin: "center",
-        transition: "filter 0.08s ease-out, box-shadow 0.08s ease-out, transform 0.08s ease-out",
-        // `none` — block every native gesture starting on the pad. With
-        // `manipulation`, a vertical finger travel at tap-start gave iOS
-        // Safari the first frame it needed to trigger pull-to-refresh.
-        touchAction: "none",
-        fontFamily: "inherit",
-      }}
-    />
-  );
-}
-
-// ─── CenterDome — round display (and bonus button once unlocked) ─────────────
-function CenterDome({
-  round, statusLabel, bonusUnlocked, isBonusActive, disabled, onTap,
-}: {
-  round: number;
-  statusLabel: string;
-  bonusUnlocked: boolean;
-  isBonusActive: boolean;
-  disabled: boolean;
-  onTap?: () => void;
-}) {
-  const tappable = !!onTap && !disabled;
-  return (
-    <button
-      type="button"
-      aria-label={bonusUnlocked ? "Purple bonus button" : "Round display"}
-      data-no-click-sound="true"
-      data-game-pad="true"
-      onPointerDown={(e) => {
-        if (!tappable) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onTap?.();
-      }}
-      disabled={!tappable}
-      style={{
-        position: "absolute",
-        top: "50%", left: "50%",
-        transform: "translate(-50%, -50%)",
-        width: "38%", aspectRatio: "1",
-        borderRadius: "50%",
-        border: "none", padding: 0,
-        cursor: tappable ? "pointer" : "default",
-        // Glass-orb gradients: radial with bright top-left for specular feel.
-        // Pre-bonus: cosmic dark core. Post-bonus: deep purple core that can
-        // flare to full purple when tapped.
-        background: bonusUnlocked
-          ? (isBonusActive
-              ? BONUS_COLOR.face
-              : "radial-gradient(circle at 32% 28%, #5a0099 0%, #2a0060 35%, #10002a 75%, #030010 100%)")
-          : "radial-gradient(circle at 32% 28%, #2a1560 0%, #15083a 40%, #08031c 75%, #020008 100%)",
-        filter: isBonusActive ? "brightness(1.8) saturate(1.4)" : "brightness(1)",
-        boxShadow: isBonusActive
-          ? `0 0 80px ${BONUS_COLOR.glow}, 0 0 160px ${BONUS_COLOR.glow}88, inset 0 0 50px rgba(255,255,255,0.6), 0 0 0 3px rgba(255,255,255,0.8), inset 0 4px 30px rgba(255,255,255,0.4)`
-          : (bonusUnlocked
-              ? `0 0 24px ${BONUS_COLOR.glow}66, inset 0 0 30px rgba(0,0,0,0.9), inset 0 0 0 2px ${BONUS_COLOR.accent}88, inset 0 -6px 20px rgba(0,0,0,0.7)`
-              : "inset 0 0 40px rgba(0,0,0,0.95), 0 0 18px rgba(167,139,250,0.35), inset 0 0 0 2px rgba(167,139,250,0.4), inset 0 -8px 24px rgba(0,0,0,0.75)"),
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: "1px",
-        transition: "filter 0.1s, box-shadow 0.1s, background 0.1s",
-        fontFamily: "inherit",
-        color: "white",
-        overflow: "hidden",
-      }}
-    >
-      {/* Specular highlight — the "gloss" on top of a glass ball */}
-      <div style={{
-        position: "absolute",
-        top: "8%", left: "18%",
-        width: "58%", height: "38%",
-        borderRadius: "50%",
-        background: "radial-gradient(ellipse at 50% 50%, rgba(255,255,255,0.35) 0%, transparent 65%)",
-        filter: "blur(4px)",
-        pointerEvents: "none",
-        opacity: isBonusActive ? 0.85 : 0.45,
-        transition: "opacity 0.15s",
-      }} />
-
-      <div style={{
-        position: "relative", zIndex: 1,
-        fontSize: "8px", fontWeight: 900, letterSpacing: "0.28em",
-        color: isBonusActive ? "rgba(255,255,255,0.95)" : "rgba(200,180,255,0.55)",
-        textShadow: isBonusActive ? "0 0 8px white" : undefined,
-        marginBottom: "2px",
-      }}>{statusLabel}</div>
-      <div style={{
-        position: "relative", zIndex: 1,
-        fontSize: "clamp(44px, 12vw, 62px)",
-        fontWeight: 900, lineHeight: 0.95,
-        letterSpacing: "0.03em",
-        fontVariantNumeric: "tabular-nums",
-        color: isBonusActive ? "white" : "#fbbf24",
-        textShadow: isBonusActive
-          ? "0 0 22px white, 0 0 40px rgba(255,255,255,0.6)"
-          : "0 0 18px rgba(251,191,36,0.95), 0 0 36px rgba(251,191,36,0.4), 0 2px 4px rgba(0,0,0,0.6)",
-      }}>{round}</div>
-      <div style={{
-        position: "relative", zIndex: 1,
-        fontSize: "8px", fontWeight: 800, letterSpacing: "0.3em",
-        color: isBonusActive ? "rgba(255,255,255,0.75)" : "rgba(200,180,255,0.45)",
-        marginTop: "3px",
-      }}>ROUND</div>
-      {bonusUnlocked && !isBonusActive && (
-        <div style={{
-          position: "absolute", bottom: "9%", left: "50%",
-          transform: "translateX(-50%)",
-          fontSize: "8px", fontWeight: 900, letterSpacing: "0.22em",
-          color: BONUS_COLOR.accent,
-          textShadow: `0 0 10px ${BONUS_COLOR.glow}`,
-          whiteSpace: "nowrap",
-        }}>★ TAP ★</div>
-      )}
-    </button>
+      <div className="sm-pet"><PetCompanion pet={pet} event={petEvent}/></div>
+    </main>
   );
 }
 
@@ -2073,6 +1527,7 @@ type FinishedSubmit = {
 };
 
 function FinishedView({
+  miss,
   bankedScore,
   bestResult, practice, challenge, onChallenge,
   grade, score, rounds, gameTimeMs,
@@ -2080,6 +1535,7 @@ function FinishedView({
   submitting, signingOnChain, submitResult, submitError, txError,
   guest, needsMint,
 }: {
+  miss: {tap:string; expected:string; count:number; length:number} | null;
   bankedScore: number | null; // the ranked score of a continued run: what it was worth before the continue
   bestResult: { prev: number | null; isNew: boolean } | null; // deepest round before this run, and whether this run beat it
   practice: string | null; // name of the free mode just played, null for a ranked run
@@ -2099,10 +1555,20 @@ function FinishedView({
 }) {
   const seconds = Math.max(0, Math.floor(gameTimeMs / 1000));
   const ms = nextSimonMilestone(rounds);
+  const padLabel = (id: string) => (
+    <b><i aria-hidden style={{background: ALL_COLORS.find(c => c.id === id)?.accent}} />{id}</b>
+  );
   return (
     <GameResult
-      eyebrow={grade.desc} tone={grade.color} badge={grade.letter} score={score}
+      eyebrow="Simon Memory" scoreLabel={bankedScore != null ? "Total after retry" : "Final score"} tone={grade.color} banner="/games/covers/simon-core.jpg" score={score}
       notes={<>
+        {miss && <div className="sm-recap">
+          <strong>You remembered {miss.count} of {miss.length}.</strong>
+          <div>
+            <span>You tapped {padLabel(miss.tap)}</span>
+            <span>Next was {padLabel(miss.expected)}</span>
+          </div>
+        </div>}
         {bankedScore != null && <span className="warm">Ranked score: <b>{bankedScore.toLocaleString()}</b>, from before your continue. The rest was for fun.</span>}
         {challenge && rounds > 0 && (
           <span className={rounds > challenge.rounds ? "good" : "warm"}>
@@ -2118,7 +1584,7 @@ function FinishedView({
         )}
         {ms && ms.at - rounds <= 3 && <span>Only <b>{ms.at - rounds}</b> round{ms.at - rounds === 1 ? "" : "s"} from <b>{ms.name}</b></span>}
       </>}
-      stats={[{ label: "Rounds", value: rounds }, { label: "Time", value: `${seconds}s` }]}
+      stats={[{ label: "Cleared", value: rounds }, { label: "Grade", value: grade.letter, tone: grade.color }, { label: "Time", value: `${seconds}s` }]}
       saving={submitting || signingOnChain}
       onPlayAgain={onPlayAgain} onExit={onExit}
       challengeLabel={rounds > 0 ? `Challenge a friend to beat round ${rounds}` : null} onChallenge={onChallenge}
@@ -2127,7 +1593,7 @@ function FinishedView({
         : guest ? <GuestScorePrompt nextPath="/games/simon" />
         : needsMint ? <MintScorePrompt score={score} />
         : <RunSaveStatus submitting={submitting} signingOnChain={signingOnChain} result={submitResult} error={submitError} txError={txError} score={score} />}
-      after={<><NextUp />{!(submitting || signingOnChain) && <ArenaCrossPromo />}</>}
+      after={<><SimonShare guest={guest} continued={bankedScore != null} score={score} rounds={rounds} mode={(practice ?? "ranked").toLowerCase()} /><NextUp />{!(submitting || signingOnChain) && <ArenaCrossPromo />}</>}
     />
   );
 }
