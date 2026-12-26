@@ -272,17 +272,16 @@ function resumeCtx() {
   if (_ctx && _ctx.state === "suspended") _ctx.resume().catch(() => {});
 }
 
-// FIGHT! slam — bass thump + descending whip + sustained bell. Lands on
-// the same frame the FIGHT text scales in. Volumes pumped vs initial
-// version because the previous 0.18–0.22 peaks were inaudible under
-// modest device output levels.
+// Opening bell: a short mallet strike and inharmonic metal resonances.
 export function playFightSlam() {
   const ctx = _ctx; if (!ctx || !_sfxMaster) return;
   resumeCtx();
   const now = ctx.currentTime;
-  scheduleSine(ctx, _sfxMaster, 140,  now,        0.40, 0.9,  60);   // low thump
-  scheduleSine(ctx, _sfxMaster, 1800, now,        0.20, 0.5,  400);  // high whip
-  scheduleBell(ctx, _sfxMaster, 587.33, now + 0.05, 0.7, 0.55);      // sustain
+  scheduleNoise(ctx, _sfxMaster, now, .06, .25, 2300);
+  scheduleSine(ctx, _sfxMaster, 195, now, .24, .34, 65);
+  scheduleSine(ctx, _sfxMaster, 682, now, .84, .29);
+  scheduleSine(ctx, _sfxMaster, 1078, now, .59, .15);
+  scheduleSine(ctx, _sfxMaster, 1761, now, .35, .08);
 }
 
 // AI rolling — rising arpeggio of short pulses, like a dial spinning up.
@@ -328,14 +327,19 @@ export function playLose() {
 // ─── Noise burst helper (arena impacts/whooshes) ────────────────────────────
 // White-noise buffer through a bandpass + gain envelope. freq shapes the
 // character: ~500Hz = weighty thud crack, ~2000Hz = airy whoosh.
+// Reuse a half second of mono noise. Offset each burst to avoid a repeated
+// sample and avoid allocating/filling a new buffer on each impact.
+let noiseBed: AudioBuffer | null = null;
 function scheduleNoise(ctx: AudioContext, out: AudioNode, startAt: number, duration: number, volume: number, freq: number, q = 0.9) {
   if (volume <= 0) return;
-  const len = Math.ceil(ctx.sampleRate * duration);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  if (!noiseBed || noiseBed.sampleRate !== ctx.sampleRate) {
+    noiseBed = ctx.createBuffer(1, Math.ceil(ctx.sampleRate / 2), ctx.sampleRate);
+    const data = noiseBed.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
   const src = ctx.createBufferSource();
-  src.buffer = buf;
+  src.buffer = noiseBed;
+  src.loop = true;
   const bp = ctx.createBiquadFilter();
   bp.type = "bandpass"; bp.frequency.value = freq; bp.Q.value = q;
   const gain = ctx.createGain();
@@ -343,7 +347,7 @@ function scheduleNoise(ctx: AudioContext, out: AudioNode, startAt: number, durat
   gain.gain.linearRampToValueAtTime(volume, startAt + 0.005);
   gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
   src.connect(bp); bp.connect(gain); gain.connect(out);
-  src.start(startAt); src.stop(startAt + duration + 0.02);
+  src.start(startAt, Math.random() * noiseBed.duration); src.stop(startAt + duration + 0.02);
 }
 
 // ═══ Arena (Challenge AI) SFX kit ═══════════════════════════════════════════
@@ -370,49 +374,73 @@ export function playChantTick(idx: number) {
   if (idx === 2) scheduleBell(ctx, _sfxMaster, f * 2, now + 0.04, 0.3, 0.3);
 }
 
-// Reveal slam — the fists open. Heavy: sub thump + mid crack + air.
-export function playRevealSlam() {
-  const ctx = _ctx; if (!ctx || !_sfxMaster) return;
+// The stage owns the contact clock. A low pulse carries the hit on headphones,
+// while the material transient and midrange knock survive small phone speakers.
+export function playRevealSlam(winningMove = 0, result: "win" | "loss" | "tie" = "win") {
+  const ctx = _ctx;
+  const out = _sfxMaster;
+  if (!ctx || !out) return;
   resumeCtx();
   const now = ctx.currentTime;
-  scheduleSine(ctx, _sfxMaster, 130, now, 0.35, 0.85, 55);           // sub thump
-  scheduleNoise(ctx, _sfxMaster, now, 0.16, 0.5, 500, 0.8);          // crack
-  scheduleNoise(ctx, _sfxMaster, now + 0.01, 0.25, 0.22, 2400, 0.6); // air
+  const pitch = 0.97 + Math.random() * 0.06;
+  if (result === "tie") {
+    // Two short rebounds, no heavy body hit.
+    for (const delay of [0, .068]) {
+      scheduleNoise(ctx, out, now + delay, .065, .35, 1180);
+      scheduleSine(ctx, out, 375 * pitch, now + delay, .085, .29, 210);
+    }
+    return;
+  }
+  scheduleSine(ctx, out, 155 * pitch, now, .215, result === "loss" ? .46 : .36, 54);
+  if (winningMove === 1) {
+    // The sheet crumples in stages as it closes around the rock.
+    for (const delay of [0, .016, .046, .091]) {
+      scheduleNoise(ctx, out, now + delay, .074, .29, 3450 - delay * 24000, .55);
+    }
+    scheduleSine(ctx, out, 310, now, .145, .16, 127);
+  } else if (winningMove === 2) {
+    // Blade snap, metal ring and torn edges.
+    scheduleNoise(ctx, out, now, .055, .42, 4050, .65);
+    scheduleSine(ctx, out, 2450 * pitch, now, .12, .12, 2150);
+    scheduleNoise(ctx, out, now + .027, .21, .35, 1840, .6);
+  } else {
+    // Stone hits steel, then fragments rattle away.
+    scheduleNoise(ctx, out, now, .14, .42, 765, .74);
+    scheduleSine(ctx, out, 355 * pitch, now, .088, .24, 126);
+    scheduleNoise(ctx, out, now + .025, .16, .28, 2950);
+    scheduleNoise(ctx, out, now + .105, .11, .16, 1650);
+  }
 }
 
-// Per-round stingers — lighter than the match-end playWin/playLose so five
-// rounds don't fatigue. Two notes each; direction tells the story.
+// Compact outcome cues leave space for MARKOV's voice.
 export function playRoundWin() {
   const ctx = _ctx; if (!ctx || !_sfxMaster) return;
   resumeCtx();
   const now = ctx.currentTime;
-  scheduleBell(ctx, _sfxMaster, 659.25, now, 0.3, 0.5);         // E5
-  scheduleBell(ctx, _sfxMaster, 987.77, now + 0.09, 0.4, 0.5);  // B5 up
+  scheduleBell(ctx, _sfxMaster, 659.25, now, .18, .24);
+  scheduleBell(ctx, _sfxMaster, 987.77, now + .075, .26, .28);
 }
 export function playRoundLose() {
   const ctx = _ctx; if (!ctx || !_sfxMaster) return;
   resumeCtx();
   const now = ctx.currentTime;
-  scheduleBell(ctx, _sfxMaster, 349.23, now, 0.3, 0.45);        // F4
-  scheduleBell(ctx, _sfxMaster, 261.63, now + 0.10, 0.4, 0.45); // C4 down
+  scheduleSine(ctx, _sfxMaster, 368, now, .245, .28, 109);
+  scheduleNoise(ctx, _sfxMaster, now + .034, .19, .17, 720);
 }
 export function playRoundTie() {
   const ctx = _ctx; if (!ctx || !_sfxMaster) return;
   resumeCtx();
-  const now = ctx.currentTime;
-  scheduleBell(ctx, _sfxMaster, 523.25, now, 0.25, 0.4);        // C5
-  scheduleBell(ctx, _sfxMaster, 523.25, now + 0.12, 0.3, 0.3);  // echo
+  scheduleBell(ctx, _sfxMaster, 523.25, ctx.currentTime, .145, .18);
 }
 
-// CALLED IT — menacing two-stab minor second + low dread. MARKOV read you;
-// it should feel slightly wrong on purpose.
+// MARKOV read the move. Keep this behind the outcome cue.
 export function playCalledIt() {
   const ctx = _ctx; if (!ctx || !_sfxMaster) return;
   resumeCtx();
   const now = ctx.currentTime;
-  scheduleSine(ctx, _sfxMaster, 466.16, now, 0.12, 0.5);          // Bb4 stab
-  scheduleSine(ctx, _sfxMaster, 493.88, now + 0.11, 0.30, 0.5);   // B4 rub
-  scheduleSine(ctx, _sfxMaster, 98, now, 0.3, 0.4, 70);           // low dread
+  scheduleSine(ctx, _sfxMaster, 466.16, now, .085, .19);
+  scheduleSine(ctx, _sfxMaster, 493.88, now + .093, .135, .2);
+  scheduleSine(ctx, _sfxMaster, 112, now, .205, .18, 70);
 }
 
 // Sudden death — FINAL ROUND banner. Low pedal swell + tritone.

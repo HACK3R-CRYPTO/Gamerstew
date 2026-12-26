@@ -12,17 +12,20 @@
 //                   it hits, the loser is knocked back; a tie is a mid-air clash
 // A match win ends with the winner celebrating and the loser slumped.
 //
-// Characters and clips are the ones the street games already ship, so this
-// adds almost nothing to download.
+// The Blender fighters share the existing street animation skeleton.
 
-import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
+import { equipFighter } from "./fighterKit";
+import { contactMs } from "../lib/fightTiming";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import { clone as skeletonClone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
+import FightRing from "./FightRing";
 
 export type FightBeat = "banner" | "armed" | "shaking" | "impact";
 export interface FightProps {
+  onReady?: () => void;
   beat: FightBeat;
   result: "win" | "loss" | "tie" | null; // the round just resolved, from the player's side
   playerMove: number | null;
@@ -33,8 +36,8 @@ export interface FightProps {
   danger: boolean; // sudden death
 }
 
-const HERO = "/world/models/player.glb";
-const BOT = "/world/models/peds/ch06.glb";
+const HERO = "/games/challenge-ai-v2/models/challenger.glb";
+const BOT = "/games/challenge-ai-v2/models/markov.glb";
 const CLIPS = {
   stance: "/world/models/anim/idle-heavy.glb",
   hit: "/world/models/anim/hit.glb",
@@ -62,7 +65,7 @@ function bind(clip: THREE.AnimationClip, prefix: string, name: string, hips: num
 }
 
 // One fighter. `dir` is +1 for the player (left, facing right) and -1 for MARKOV.
-function Fighter({ url, dir, tint, state }: { url: string; dir: 1 | -1; tint: string | null; state: React.MutableRefObject<Shared> }) {
+function Fighter({ url, dir, bot, state }: { url: string; dir: 1 | -1; bot: boolean; state: React.MutableRefObject<Shared> }) {
   const model = useGLTF(url);
   const files = useGLTF(CLIP_KEYS.map((k) => CLIPS[k]));
   const root = useRef<THREE.Group>(null);
@@ -76,24 +79,6 @@ function Fighter({ url, dir, tint, state }: { url: string; dir: 1 | -1; tint: st
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.frustumCulled = false;
-      const paint = (src: THREE.Material) => {
-        const c = (src as THREE.MeshStandardMaterial).clone();
-        if (tint) {
-          // MARKOV: the same body cast in gold, so it reads as a machine
-          c.map = null;
-          c.color = new THREE.Color(tint);
-          c.metalness = 0.85;
-          c.roughness = 0.28;
-          c.emissive = new THREE.Color(tint);
-          c.emissiveIntensity = 0.16;
-        } else if (c.map) {
-          c.emissive = new THREE.Color("#ffffff");
-          c.emissiveMap = c.map;
-          c.emissiveIntensity = 0.22;
-        }
-        return c;
-      };
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(paint) : paint(mesh.material);
     });
     const box = new THREE.Box3().setFromObject(obj);
     const tall = box.max.y - box.min.y;
@@ -103,20 +88,23 @@ function Fighter({ url, dir, tint, state }: { url: string; dir: 1 | -1; tint: st
       const src = (files as unknown as { animations: THREE.AnimationClip[] }[])[i].animations[0];
       acts[k] = src ? mixer.clipAction(bind(src, prefix, k, hips)) : null;
     });
-    return { obj, mixer, acts, scale: tall > 0.5 ? 1.62 / tall : 1 };
-  }, [model, files, tint]);
+    if (acts.hit) {
+      acts.hit.setLoop(THREE.LoopOnce, 1);
+      acts.hit.clampWhenFinished = true;
+    }
+    return { obj, mixer, acts, kit: equipFighter(obj, bot), scale: tall > 0.5 ? 1.62 / tall : 1 };
+  }, [model, files, bot]);
   const cur = useRef<Clip>("stance");
   useEffect(() => {
     const a = built.acts.stance;
-    if (a) { a.play(); a.time = dir > 0 ? 0 : 1.7; }
-    return () => { built.mixer.stopAllAction(); };
+    if (a) { a.play(); built.mixer.setTime(dir > 0 ? 0 : 1.7); }
+    return () => { built.mixer.stopAllAction(); built.kit.reset(); };
   }, [built, dir]);
   const to = (name: Clip, fade = 0.18) => {
     if (cur.current === name) return;
     const from = built.acts[cur.current], next = built.acts[name];
     if (!next) return;
     next.reset().play();
-    if (name === "hit") { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; }
     if (from) next.crossFadeFrom(from, fade, false);
     cur.current = name;
   };
@@ -128,56 +116,62 @@ function Fighter({ url, dir, tint, state }: { url: string; dir: 1 | -1; tint: st
     const me = dir > 0 ? "player" : "ai";
     const iWon = s.winner === me, iLost = s.winner !== null && s.winner !== "tie" && !iWon;
     let x = -dir * SIDE, y = 0, lean = 0, squash = 1;
-    if (s.over) {
+    const since = s.t - s.contact;
+    const celebrate = s.over && since > .54;
+    const pulse = s.beat === "shaking" ? Math.abs(Math.sin(s.t * Math.PI / .35)) : 0;
+    let punch = 0;
+    if (celebrate) {
       to(s.over === me ? "win" : "lose", 0.35);
     } else if (s.beat === "shaking") {
       to("stance");
       // wind-up: three bounces in time with the chant, leaning in
-      const b = Math.abs(Math.sin(s.t * 9));
-      y = b * 0.13;
-      lean = 0.16 + b * 0.08;
+      const b = pulse;
+      y = b * (bot ? .029 : .046);
+      lean = 0.05 + b * 0.05;
       squash = 1 - b * 0.04;
     } else if (s.beat === "impact") {
       const e = s.t;
-      if (s.winner === "tie") {
-        // both charge, meet in the middle, bounce back
-        const k = e < 0.22 ? e / 0.22 : Math.max(0, 1 - (e - 0.22) / 0.45);
-        x += dir * 0.62 * k;
-        lean = 0.3 * k;
+      if (iWon || s.winner === "tie") {
+        const peak = s.winner === "tie" ? .3 : .18;
+        punch = THREE.MathUtils.smoothstep(e, 0, peak) * (1 - THREE.MathUtils.smoothstep(e, peak, peak + .32));
+        x += dir * .22 * punch;
+        lean = .12 * punch;
         to("stance");
-      } else if (iWon) {
-        // lunge forward as the move is thrown, then settle back
-        const k = e < 0.16 ? e / 0.16 : Math.max(0, 1 - (e - 0.16) / 0.5);
-        x += dir * 0.62 * k;
-        lean = 0.5 * k;
-        y = Math.sin(Math.min(1, e / 0.3) * Math.PI) * 0.1;
-        to("stance");
-      } else if (iLost) {
-        // the throw lands at ~0.26 s: knocked back
-        if (e > 0.26) {
-          to("hit", 0.06);
-          const k = Math.min(1, (e - 0.26) / 0.22);
-          x -= dir * 0.5 * (1 - Math.pow(1 - k, 2));
-          lean = -0.42 * (1 - Math.min(1, (e - 0.26) / 0.7));
-        } else to("stance");
-      }
+      } else if (iLost && since >= 0) {
+        to("hit", .055);
+        const power = s.contact > .7 ? .65 : 1;
+        const kick = (1 - Math.exp(-since * 22)) * (1 - THREE.MathUtils.smoothstep(since, .23, .94));
+        x -= dir * .35 * power * kick;
+        lean = -.21 * kick;
+        y = Math.sin(Math.min(1, since / .34) * Math.PI) * power * .08;
+      } else to("stance");
     } else {
       to("stance", 0.3);
+    }
+    if (!celebrate && !(iLost && since >= 0)) {
+      y -= .034;
+      if (s.beat === "armed") {
+        const rhythm = Math.sin(s.t * (bot ? 3.2 : 5.6));
+        lean = (bot ? .028 : .064) + rhythm * .021;
+        y += (bot ? .006 : .013) * rhythm;
+      }
     }
     g.position.x += (x - g.position.x) * Math.min(1, dt * 22);
     g.position.y += (y - g.position.y) * Math.min(1, dt * 26);
     g.rotation.z += (-dir * lean - g.rotation.z) * Math.min(1, dt * 18);
     g.scale.set(built.scale, built.scale * squash, built.scale);
+    built.kit.reset();
     built.mixer.update(dt);
+    if (!celebrate && !(iLost && since >= 0)) built.kit.guard(dir, punch, pulse, 1);
   });
   return (
-    <group ref={root} position={[-dir * SIDE, 0, 0]} rotation={[0, (dir * Math.PI) / 2, 0]}>
+    <group name={dir > 0 ? "player-fighter" : "ai-fighter"} ref={root} position={[-dir * SIDE, 0, 0]} rotation={[0, dir * 1.22, 0]}>
       <primitive object={built.obj} />
     </group>
   );
 }
 
-interface Shared { beat: FightBeat; t: number; winner: "player" | "ai" | "tie" | null; over: "player" | "ai" | null; pMove: number; aMove: number }
+interface Shared { contact: number; beat: FightBeat; t: number; winner: "player" | "ai" | "tie" | null; over: "player" | "ai" | null; pMove: number; aMove: number }
 
 // ─── The moves themselves, as real objects that do what the rule says ────────
 // Each fighter throws their move into the middle of the ring, and then the
@@ -189,7 +183,7 @@ interface Shared { beat: FightBeat; t: number; winner: "player" | "ai" | "tie" |
 // All three are built here from simple shapes (no model files): a chipped
 // boulder, a flexible sheet in two halves, and two blades on a pin.
 const ROCK = 0, PAPER = 1, SCISSORS = 2;
-const MID_Y = 1.22;
+const MID_Y = 1.02;
 const SHEET_W = 0.6, SHEET_H = 0.78;
 const ROCK_GLB = "/games/challenge-ai-v2/models/rock.glb";
 const SCISSORS_GLB = "/games/challenge-ai-v2/models/scissors.glb";
@@ -269,7 +263,7 @@ function MoveObject({ slot }: { slot: React.MutableRefObject<Slot | null> }) {
     root.visible = false;
     return { root, rock, paper, halves, base, scissors, blades };
   }, [rockFile, scFile]);
-  useEffect(() => { slot.current = built; return () => { slot.current = null; }; }, [built, slot]);
+  useImperativeHandle(slot, () => built, [built]);
   return <primitive object={built.root} />;
 }
 
@@ -303,13 +297,9 @@ function Clash({ state }: { state: React.MutableRefObject<Shared> }) {
   const ease = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
   useFrame(() => {
     const s = state.current;
-    if (process.env.NODE_ENV !== "production") {
-      const f = (window as unknown as { __fightForce?: { p: number; a: number } }).__fightForce;
-      if (f && s.winner) { s.pMove = f.p; s.aMove = f.a; const d = (f.p - f.a + 3) % 3; s.winner = d === 0 ? "tie" : d === 1 ? "player" : "ai"; }
-    }
     const A = a.current, B = b.current;
     if (!A || !B) return;
-    const on = s.beat === "impact" && s.winner !== null;
+    const on = s.beat === "impact" && s.winner !== null && s.t < s.contact + .86;
     A.root.visible = on; B.root.visible = on;
     if (flash.current) flash.current.visible = false;
     if (!on) return;
@@ -318,7 +308,7 @@ function Clash({ state }: { state: React.MutableRefObject<Shared> }) {
     set(A, s.pMove); set(B, s.aMove);
     // reset poses each frame; the rules below then act on them
     for (const sl of [A, B]) {
-      sl.root.scale.setScalar(1); sl.root.rotation.set(0, 0, 0);
+      sl.root.scale.setScalar(.76 * (1 - ease((e - s.contact - .56) / .3))); sl.root.rotation.set(0, 0, 0);
       sl.rock.position.set(0, 0, 0); sl.rock.rotation.set(0, Math.sin(e * 5) * 0.25, Math.sin(e * 7) * 0.12); sl.rock.scale.setScalar(1.1);
       sl.paper.position.set(0, 0, 0); sl.paper.rotation.set(0, 0, 0);
       sl.halves[0].position.set(0, 0, 0); sl.halves[1].position.set(0, 0, 0); sl.halves[0].rotation.set(0, 0, 0); sl.halves[1].rotation.set(0, 0, 0);
@@ -331,8 +321,8 @@ function Clash({ state }: { state: React.MutableRefObject<Shared> }) {
 
     // 1. both moves are thrown in from their fighter and meet near the middle
     const fly = ease(e / 0.3);
-    const meet = 0.34;
-    const arc = Math.sin(fly * Math.PI) * 0.3;
+    const meet = 0.285;
+    const arc = Math.sin(fly * Math.PI) * 0.125;
     A.root.position.set(-(SIDE - 0.2) + (SIDE - 0.2 - meet) * fly, MID_Y + arc, 0.55);
     B.root.position.set((SIDE - 0.2) - (SIDE - 0.2 - meet) * fly, MID_Y + arc, 0.55);
     // scissors point at the opponent; paper faces the camera
@@ -341,7 +331,7 @@ function Clash({ state }: { state: React.MutableRefObject<Shared> }) {
     const ring = (x: number, at: number, len = 0.32) => {
       const f = flash.current; if (!f) return;
       const k = e >= at ? Math.max(0, 1 - (e - at) / len) : 0;
-      f.visible = k > 0; f.position.set(x, MID_Y, 0.7); f.scale.setScalar(0.35 + (1 - k) * 1.5);
+      f.visible = k > 0; f.position.set(x, MID_Y, 1.05); f.scale.setScalar(0.35 + (1 - k) * 1.5);
       (f.material as THREE.MeshBasicMaterial).opacity = k * 0.9;
     };
 
@@ -349,8 +339,8 @@ function Clash({ state }: { state: React.MutableRefObject<Shared> }) {
       // crash together and bounce off
       const k = e < 0.3 ? 0 : Math.min(1, (e - 0.3) / 0.5);
       const back = Math.sin(k * Math.PI) * 0.26 + k * 0.1;
-      A.root.position.x = -meet + 0.2 * (e < 0.3 ? 0 : 1) - back - 0.2;
-      B.root.position.x = meet - 0.2 * (e < 0.3 ? 0 : 1) + back + 0.2;
+      A.root.position.x -= back;
+      B.root.position.x += back;
       A.root.rotation.z = k * 1.4; B.root.rotation.z = -k * 1.4;
       ring(0, 0.3);
       return;
@@ -411,57 +401,47 @@ function Clash({ state }: { state: React.MutableRefObject<Shared> }) {
       <MoveObject slot={a} />
       <MoveObject slot={b} />
       <mesh ref={flash} visible={false}>
-        <ringGeometry args={[0.3, 0.46, 24]} />
+        <ringGeometry args={[0.35, 0.378, 48]} />
         <meshBasicMaterial color="#fff7d6" transparent depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
       </mesh>
     </>
   );
 }
 
-function Rig({ state }: { state: React.MutableRefObject<Shared> }) {
-  useFrame(({ camera }, rawDt) => {
+function Rig({ state, advance }: { state: React.MutableRefObject<Shared>; advance: (dt: number) => void }) {
+  const reduced = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  useFrame(({ camera, size }, rawDt) => {
     const s = state.current;
-    s.t += Math.min(rawDt, 0.05);
+    advance(rawDt);
     // a short shake when the throw lands
     const e = s.t;
-    const k = s.beat === "impact" && s.winner && e > 0.26 && e < 0.55 ? 1 - (e - 0.26) / 0.29 : 0;
-    camera.position.set(Math.sin(e * 70) * 0.05 * k, 1.75 + Math.cos(e * 55) * 0.04 * k, 5.3);
-    camera.lookAt(0, 0.82, 0);
-  });
+    const since = e - s.contact;
+    const k = !reduced && s.winner && since >= 0 ? Math.max(0, 1 - since / .24) ** 2 : 0;
+    const zoom = !reduced && s.winner ? .42 * Math.sin(Math.PI * Math.min(1,e / (s.contact + .6))) : 0;
+    const distance = Math.max(4.85 - zoom, 5.35 * size.height / size.width);
+    camera.position.set(Math.sin(since * 70) * .045 * k, 1.58 + Math.cos(since * 55) * .035 * k, distance);
+    camera.lookAt(0, .84, 0);
+  }, -1);
   return null;
 }
 
-function Platform({ playerColor, danger }: { playerColor: string; danger: boolean }) {
-  const rim = danger ? "#f87171" : "#c084fc";
-  return (
-    <group>
-      <mesh position={[0, -0.09, 0]}>
-        <cylinderGeometry args={[1.85, 2.0, 0.18, 6]} />
-        <meshStandardMaterial color="#160b3d" metalness={0.5} roughness={0.45} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-        <ringGeometry args={[1.68, 1.84, 6]} />
-        <meshBasicMaterial color={rim} toneMapped={false} />
-      </mesh>
-      {([[-SIDE, playerColor], [SIDE, GOLD]] as [number, string][]).map(([x, c]) => (
-        <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.008, 0]}>
-          <ringGeometry args={[0.4, 0.48, 28]} />
-          <meshBasicMaterial color={c} toneMapped={false} transparent opacity={0.85} />
-        </mesh>
-      ))}
-    </group>
-  );
+function Ready({ onReady }: { onReady?: () => void }) {
+  useEffect(() => { onReady?.(); }, [onReady]);
+  return null;
 }
 
 export default function FightStage3D(p: FightProps) {
-  const state = useRef<Shared>({ beat: p.beat, t: 0, winner: null, over: null, pMove: 0, aMove: 0 });
+  const state = useRef<Shared>({ contact: 0, beat: p.beat, t: 0, winner: null, over: null, pMove: 0, aMove: 0 });
   // Mirror the page's beat into the scene, restarting the beat clock on a change.
-  const s = state.current;
-  if (s.beat !== p.beat) { s.beat = p.beat; s.t = 0; }
-  s.winner = p.beat === "impact" && p.result ? (p.result === "win" ? "player" : p.result === "loss" ? "ai" : "tie") : null;
-  s.over = p.matchOver === "win" ? "player" : p.matchOver === "loss" ? "ai" : null;
-  s.pMove = p.playerMove ?? 0;
-  s.aMove = p.aiMove ?? 0;
+  useLayoutEffect(() => {
+    const s = state.current;
+    if (s.beat !== p.beat) { s.beat = p.beat; s.t = 0; }
+    s.winner = p.beat === "impact" && p.result ? (p.result === "win" ? "player" : p.result === "loss" ? "ai" : "tie") : null;
+    s.over = p.matchOver === "win" ? "player" : p.matchOver === "loss" ? "ai" : null;
+    s.pMove = p.playerMove ?? 0;
+    s.aMove = p.aiMove ?? 0;
+    s.contact = p.result ? contactMs(s.pMove, s.aMove, p.result) / 1000 : 0;
+  }, [p.beat, p.matchOver, p.result, p.playerMove, p.aiMove]);
   return (
     <Canvas
       dpr={[1, 1.5]}
@@ -475,12 +455,13 @@ export default function FightStage3D(p: FightProps) {
       <directionalLight position={[-3, 5, 4]} intensity={1.5} color="#e9ddff" />
       <pointLight position={[-2.2, 2.4, 1.6]} intensity={14} distance={8} color={p.playerColor} />
       <pointLight position={[2.2, 2.4, 1.6]} intensity={16} distance={8} color={GOLD} />
-      <Rig state={state} />
-      <Platform playerColor={p.playerColor} danger={p.danger} />
+      <Rig state={state} advance={dt => { state.current.t += dt; }} />
+      <FightRing side={SIDE} playerColor={p.playerColor} danger={p.danger} />
       <Suspense fallback={null}>
-        <Fighter url={HERO} dir={1} tint={null} state={state} />
-        <Fighter url={BOT} dir={-1} tint={GOLD} state={state} />
+        <Fighter url={HERO} dir={1} bot={false} state={state} />
+        <Fighter url={BOT} dir={-1} bot state={state} />
         <Clash state={state} />
+        <Ready onReady={p.onReady} />
       </Suspense>
     </Canvas>
   );

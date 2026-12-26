@@ -189,7 +189,7 @@ const LINES = {
     "this loss goes in my training data. see you in the rematch",
   ],
   calledIt: [
-    "CALLED IT. you are a open book",
+    "CALLED IT. you’re an open book",
     "predicted that exact throw. change something",
     "my model saw that coming two rounds ago",
     "that was in the forecast. literally",
