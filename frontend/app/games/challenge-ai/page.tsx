@@ -199,6 +199,9 @@ export default function ChallengeAiPage() {
   const { buyPerk } = usePerks();
 
   const [phase, setPhase] = useState<Phase>("lobby");
+  const [introDone, setIntroDone] = useState(false);
+  const [stageReady, setStageReady] = useState(false);
+  const revealStage = useCallback(() => setStageReady(true), []);
   const [pet, setPet] = useState<PetStage>(PET_STAGES[0]!);
   const { record, update: updateRecord } = useLocalRecord();
   // MARKOV's voice · speaks its existing taunt text at 3+ moments per match.
@@ -380,6 +383,9 @@ export default function ChallengeAiPage() {
     // Signed-in players hit the real engine.
     const isDemo = !authed;
     if (!isDemo && !address) return;
+    void import("@/components/FightStage3D").then(m => m.preloadRing()).catch(() => {
+      // FightGuard handles unavailable chunks or models on mount.
+    });
     setBusy(true);
     setError(null);
     cancelMatch();
@@ -425,6 +431,8 @@ export default function ChallengeAiPage() {
     setMatchStreak(0);
     setRoundNum(1);
     setBeat("banner");
+    setIntroDone(false);
+    setStageReady(false);
     setPhase("vs");
     playFightSlam();
     // ── Voice moment 1/3+ · rank-aware opening taunt ──
@@ -437,11 +445,14 @@ export default function ChallengeAiPage() {
       markovIntro(tier, introRank, record.w + record.l + record.t),
       tier === "rookie" ? { pitch: 0.55, rate: 1.0 } : undefined,
     ), 750);
-    later(() => {
-      setPhase("match");
-      later(() => setBeat("armed"), BANNER_MS);
-    }, 1700);
+    later(() => setIntroDone(true), 1700);
   }, [address, authed, busy, later, ladder, level, record, markovSpeak, markovStop, cancelMatch]);
+
+  useEffect(() => {
+    if (phase !== "vs" || !introDone || !stageReady) return;
+    setPhase("match");
+    later(() => setBeat("armed"), BANNER_MS);
+  }, [phase, introDone, stageReady, later]);
 
   // ─── Throw: fire request + run the shake in parallel ───────────────────────
   const throwMove = useCallback(
@@ -589,7 +600,7 @@ export default function ChallengeAiPage() {
 
       <div
         style={{
-          maxWidth: phase === "match" ? 760 : 560,
+          maxWidth: inMatch ? 760 : 560,
           margin: "0 auto",
           padding: inMatch ? "8px 16px 40px" : "12px 16px 110px",
           position: "relative",
@@ -635,18 +646,26 @@ export default function ChallengeAiPage() {
             autoPlay={false}
           />
         )}
-        {phase === "vs" && <VsSting pet={pet} />}
-        {phase === "match" && (
-          <MatchStage
-            pet={pet}
-            score={score}
-            roundNum={roundNum}
-            beat={beat}
-            chantIdx={chantIdx}
-            lastRound={lastRound}
-            matchStreak={matchStreak}
-            onThrow={throwMove}
-          />
+        {phase === "vs" && (
+          <div style={{ position: "absolute", inset: "0 16px auto" }}>
+            <VsSting pet={pet} />
+            {introDone && <div role="status" style={{ textAlign: "center", color: "#dfd5ff" }}>Getting the ring ready…</div>}
+          </div>
+        )}
+        {inMatch && (
+          <div style={{ visibility: phase === "vs" ? "hidden" : "visible" }} inert={phase === "vs"}>
+            <MatchStage
+              onStageReady={revealStage}
+              pet={pet}
+              score={score}
+              roundNum={roundNum}
+              beat={beat}
+              chantIdx={chantIdx}
+              lastRound={lastRound}
+              matchStreak={matchStreak}
+              onThrow={throwMove}
+            />
+          </div>
         )}
         {phase === "result" && finalData && (
           <ResultStage
@@ -1169,7 +1188,7 @@ class FightGuard extends Component<{ onFail: () => void; children: ReactNode }, 
 }
 
 function MatchStage({
-  pet, score, roundNum, beat, chantIdx, lastRound, matchStreak, onThrow,
+  onStageReady, pet, score, roundNum, beat, chantIdx, lastRound, matchStreak, onThrow,
 }: {
   pet: PetStage;
   score: { player: number; ai: number; ties: number };
@@ -1178,6 +1197,7 @@ function MatchStage({
   chantIdx: number;
   lastRound: RoundResult | null;
   matchStreak: number;
+  onStageReady: () => void;
   onThrow: (m: number) => void;
 }) {
   const armed = beat === "armed";
@@ -1185,6 +1205,15 @@ function MatchStage({
   const [ready, setReady] = useState(false);
   const showRing = useCallback(() => setReady(true), []);
   const fight3d = canRender && ready;
+  useEffect(() => {
+    if (ready || !canRender) {
+      onStageReady();
+      return;
+    }
+    // Settle on one stage for the match, even if a slow request finishes later.
+    const timeout = window.setTimeout(() => setCanRender(false), 12000);
+    return () => window.clearTimeout(timeout);
+  }, [canRender, ready, onStageReady]);
   const contact = lastRound ? contactMs(lastRound.playerMove, lastRound.aiMove, lastRound.result) : 0;
   useEffect(() => {
     if (!armed) return;
@@ -1954,9 +1983,9 @@ function ResultStage({
             src={shareUrl}
             alt="Match card"
             onClick={(e) => e.stopPropagation()}
-            style={{ width: "min(86vw, 420px)", borderRadius: 20, boxShadow: "0 24px 60px rgba(76,29,149,0.22)", animation: "riseIn 0.3s ease both" }}
+            style={{ width: "min(86vw, 420px, 70dvh)", borderRadius: 20, boxShadow: "0 24px 60px rgba(76,29,149,0.22)", animation: "riseIn 0.3s ease both" }}
           />
-          <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", gap: 10, width: "min(86vw, 420px)" }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", gap: 10, width: "min(86vw, 420px, 70dvh)" }}>
             <button
               onClick={async () => {
                 if (canNativeShare()) {
