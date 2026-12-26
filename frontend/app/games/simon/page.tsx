@@ -1,4 +1,5 @@
 "use client";
+import ScoreCard from "@/components/ScoreCard";
 
 import { useFriendRoom, type FriendRoom } from "@/hooks/useFriendRoom";
 import FriendsPlay from "@/components/FriendsPlay";
@@ -24,7 +25,7 @@ import { getPerk } from "@/lib/perks";
 import { useGameJuice, JuiceOverlay } from "@/hooks/useGameJuice";
 import SimonMachine from "@/components/SimonMachine";
 import SimonSky from "@/components/SimonSky";
-import SimonShare from "@/components/SimonShare";
+
 import "./simon.css";
 import { useAudioSettings, effectiveGains } from "@/hooks/useAudioSettings";
 import { playRankReveal, playSaveSuccess, playLevelUp, playAchievementChime } from "@/hooks/useAppAudio";
@@ -1593,7 +1594,7 @@ function FinishedView({
         : guest ? <GuestScorePrompt nextPath="/games/simon" />
         : needsMint ? <MintScorePrompt score={score} />
         : <RunSaveStatus submitting={submitting} signingOnChain={signingOnChain} result={submitResult} error={submitError} txError={txError} score={score} />}
-      after={<><SimonShare guest={guest} continued={bankedScore != null} score={score} rounds={rounds} mode={(practice ?? "ranked").toLowerCase()} /><NextUp />{!(submitting || signingOnChain) && <ArenaCrossPromo />}</>}
+      after={<><ScoreCard game="simon" guest={guest} continued={bankedScore != null} score={score} rounds={rounds} mode={(practice ?? "ranked").toLowerCase()} /><NextUp />{!(submitting || signingOnChain) && <ArenaCrossPromo />}</>}
     />
   );
 }
