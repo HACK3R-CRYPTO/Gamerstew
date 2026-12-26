@@ -1,4 +1,5 @@
 "use client";
+import ScoreCard from "@/components/ScoreCard";
 import "./summit.css";
 import { track } from "@/lib/track";
 import { HowToButton } from "@/components/HowToPlay";
@@ -848,7 +849,10 @@ export default function WordLadderPage() {
             ))}
           </ul>
           {!isRoomRound && <button className="wl-primary" style={{ fontFamily: DISPLAY }} onClick={() => begin(false)}>Play again</button>}
-          <div className="wl-pair" style={isRoomRound ? { display: "none" } : undefined}><button className="wl-ghost" onClick={share}>Share</button><button className="wl-ghost" onClick={() => router.push("/games/ladder/leaderboard")}>Leaderboard</button></div>
+          {!isRoomRound && <ScoreCard game="ladder" mode={daily ? "Daily ladder" : "3 minute climb"} score={total}
+            solved={results.filter(r => !r.skipped).length}
+            perfect={results.filter(r => !r.skipped && r.steps <= r.par).length} />}
+          <div className="wl-pair" style={isRoomRound ? { display: "none" } : undefined}><button className="wl-ghost" onClick={share}>Share text</button><button className="wl-ghost" onClick={() => router.push("/games/ladder/leaderboard")}>Leaderboard</button></div>
           {!isRoomRound && <button className="wl-skip" onClick={() => router.push("/dashboard")}>Home</button>}
           {msg && <div className="wl-msg" key={msg.key}>{msg.text}</div>}
         </main>

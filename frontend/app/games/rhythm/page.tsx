@@ -1,4 +1,5 @@
 "use client";
+import ScoreCard from "@/components/ScoreCard";
 
 import { strikeKey } from "./piano";
 import { concertBeat } from "./groove";
@@ -2296,6 +2297,7 @@ export default function RhythmGamePage() {
       {/* in a friend room the room's standings are the result screen */}
       {phase === "finished" && runModeRef.current !== "room" && (
         <FinishedView
+          song={songById(runSongRef.current)} runMode={runModeRef.current}
           bankedScore={bankedScore}
           grade={grade}
           score={score} maxCombo={maxCombo} hits={hits}
@@ -3121,6 +3123,7 @@ type FinishedSubmit = {
 };
 
 function FinishedView({
+  song, runMode,
   bankedScore,
   bestResult, gradeGap, topSpeed, practice, challenge, onChallenge,
   grade, score, maxCombo, hits, accuracy, encoreLoop,
@@ -3128,6 +3131,7 @@ function FinishedView({
   submitting, signingOnChain, submitResult, submitError, txError,
   guest, needsMint,
 }: {
+  song: Song; runMode: ModeId;
   bankedScore: number | null; // the ranked score of a continued run: what it was worth before the continue
   // personal best on this device: what it was before this run, and whether this run beat it
   bestResult: { prev: number | null; isNew: boolean } | null;
@@ -3193,7 +3197,8 @@ function FinishedView({
         : guest ? <GuestScorePrompt nextPath="/games/rhythm" />
           : needsMint ? <MintScorePrompt score={score} />
             : <RunSaveStatus submitting={submitting} signingOnChain={signingOnChain} result={submitResult} error={submitError} txError={txError} score={score} />}
-      after={<><NextUp />{!saving && <ArenaCrossPromo />}</>}
+      after={<><ScoreCard game="rhythm" mode={runMode} song={song.name} songId={song.id} guest={guest}
+        continued={bankedScore != null} score={score} grade={grade.letter} accuracy={accuracy} combo={maxCombo} /><NextUp />{!saving && <ArenaCrossPromo />}</>}
     />
   );
 }
