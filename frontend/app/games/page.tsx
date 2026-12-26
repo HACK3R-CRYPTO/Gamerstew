@@ -118,8 +118,8 @@ const GAMES = [
     // identity. Schema also normalized from artGrad/path to bg/href so
     // the card actually paints (the render reads game.bg, game.href).
     id: "stack",
-    cover: "/games/covers/stack.jpg",
-    focus: "50% 60%",
+    cover: "/games/covers/stack-skyline.jpg",
+    focus: "50% 14%",
     title: "Stack Tower",
     subtitle: "Stack & survive · don't drop",
     art: (

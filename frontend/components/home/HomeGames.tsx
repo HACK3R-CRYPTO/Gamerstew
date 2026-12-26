@@ -14,14 +14,14 @@
 // Tapping a card opens that game's own start screen. Nothing starts on its
 // own: the player presses start when they are ready.
 
-import { useEffect, useMemo, useState } from "react";
+import { useSyncExternalStore, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type Tag = "skill" | "3d" | "ai";
 interface GameCard { id: string; title: string; tag: Tag; line: string; cover: string; focus: string; href: string; accent: string }
 
 export const HOME_GAMES: GameCard[] = [
-  { id: "stack", title: "Stack Tower", tag: "skill", line: "Drop the block. Stack it clean.", cover: "/games/covers/stack.jpg", focus: "50% 60%", href: "/games/stack", accent: "#fb923c" },
+  { id: "stack", title: "Stack Tower", tag: "skill", line: "Drop the block. Stack it clean.", cover: "/games/covers/stack-skyline.jpg", focus: "50% 14%", href: "/games/stack", accent: "#fb923c" },
   { id: "ladder", title: "Word Ladder", tag: "skill", line: "Change one letter. Reach the word.", cover: "/games/covers/ladder.svg", focus: "50% 20%", href: "/games/ladder", accent: "#4ade80" },
   { id: "streetstrike", title: "Street Strike", tag: "3d", line: "Roll the tyre. Scatter the bottles.", cover: "/games/covers/streetstrike.jpg", focus: "50% 55%", href: "/bowling", accent: "#c084fc" },
   { id: "simon", title: "Simon Memory", tag: "skill", line: "Watch. Remember. Repeat.", cover: "/games/covers/simon.jpg", focus: "50% 45%", href: "/games/simon", accent: "#22d3ee" },
@@ -38,14 +38,21 @@ const FILTERS: { id: "all" | Tag; label: string }[] = [
 const TAG_LABEL: Record<Tag, string> = { skill: "SKILL", "3d": "3D", ai: "VS AI" };
 const LAST_KEY = "gamearena:lastGame";
 
+function subscribeLastGame(refresh: () => void) {
+  window.addEventListener("storage", refresh);
+  return () => window.removeEventListener("storage", refresh);
+}
+
+function readLastGame() {
+  try { return localStorage.getItem(LAST_KEY); } catch { return null; }
+}
+
 export interface WeeklyStrip { target: number; progress: number; hit: boolean; daysLeft: number; rewardG: number; perGameG: number; myContribution: number | null }
 
 export default function HomeGames({ weekly, display }: { weekly: WeeklyStrip | null; display: string }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"all" | Tag>("all");
-  const [lastId, setLastId] = useState<string | null>(null);
-  useEffect(() => { try { setLastId(localStorage.getItem(LAST_KEY)); } catch { /* private window */ } }, []);
-
+  const lastId = useSyncExternalStore(subscribeLastGame, readLastGame, () => null);
   const last = HOME_GAMES.find((g) => g.id === lastId) ?? HOME_GAMES[0];
   const shown = useMemo(() => HOME_GAMES.filter((g) => filter === "all" || g.tag === filter), [filter]);
   const open = (g: GameCard) => {
@@ -59,7 +66,7 @@ export default function HomeGames({ weekly, display }: { weekly: WeeklyStrip | n
       <div className="ga-top">
       {/* 1 · the one button */}
       <button className="ga-play" onClick={() => open(last)} style={{ fontFamily: display }} aria-label={`Play ${last.title}`}>
-        <span className="ga-play-cover" style={{ backgroundImage: `url(${last.cover})`, backgroundPosition: last.focus }} aria-hidden />
+        <span className="ga-play-cover" style={{ ...(last.id === "stack" ? { animation: "none" } : {}), backgroundImage: `url(${last.cover})`, backgroundPosition: last.focus }} aria-hidden />
         <span className="ga-play-shade" aria-hidden />
         <span className="ga-play-text">
           <span className="ga-play-kicker">{lastId ? "JUMP BACK IN" : "START HERE"}</span>

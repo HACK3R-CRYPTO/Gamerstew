@@ -204,7 +204,7 @@ const STACK_ART = (
 const COVERS: Record<string, { src: string; focus: string }> = {
   upnepa3d: { src: "/games/covers/upnepa3d.jpg", focus: "58% 45%" },
   streetstrike: { src: "/games/covers/streetstrike.jpg", focus: "50% 55%" },
-  stack: { src: "/games/covers/stack.jpg", focus: "50% 60%" },
+  stack: { src: "/games/covers/stack-skyline.jpg", focus: "50% 14%" },
   rhythm: { src: "/games/covers/rhythm.jpg", focus: "62% 40%" },
   simon: { src: "/games/covers/simon.jpg", focus: "50% 45%" },
   arena: { src: "/games/covers/challenge-ai.jpg", focus: "50% 55%" },

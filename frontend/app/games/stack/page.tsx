@@ -36,7 +36,9 @@ import GameResult, { FreePlayNote } from "@/components/GameResult";
 import { useFriendRoom } from "@/hooks/useFriendRoom";
 import FriendsPlay from "@/components/FriendsPlay";
 import GuestLimitPrompt from "@/components/GuestLimitPrompt";
-import { BLOCK_H, HUES, drawSlab } from "@/lib/stackDraw";
+import StackPreview from "@/components/StackPreview";
+import { sfxLevel } from "@/hooks/useAppAudio";
+import { BLOCK_H, FIELD, REACH, stackSpeed, advance, rail, place, drawIso, type Slab } from "@/lib/stackDraw";
 import { guestPlaysLeft, bumpGuestPlayed } from "@/lib/guestLimit";
 import LevelUpToast from "@/components/LevelUpToast";
 import PetEvolveToast from "@/components/PetEvolveToast";
@@ -76,14 +78,9 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:300
 const GAME_DURATION_MS = 10 * 60 * 1000;
 
 // ─── Tuning ──────────────────────────────────────────────────────────────────
-const START_W_MIN = 180;            // initial block width on narrow phones
-const START_W_FRAC = 0.62;          // …scaled to 62% of viewport on wider
+const START_W_FRAC = 0.62;          // fraction of the fixed logical playfield
 const PERFECT_TOL = 7;              // px tolerance to count as a perfect drop
-const BASE_SPEED = 2.4;             // px / frame at level 1
-const SPEED_RAMP = 0.12;            // extra px / frame per stacked block
-const SPEED_RAMP_QUAD = 0.002;      // tiny quadratic component (caps at 2)
-const SPEED_RAMP_QUAD_CAP = 2;
-const CAM_FOLLOW = 0.08;            // 0..1 — camera ease toward target
+const CAM_FOLLOW = 0.17;            // 0..1 — camera ease toward target
 const SHARD_GRAVITY = 0.45;
 
 type Phase = "idle" | "countdown" | "playing" | "saving" | "finished";
@@ -102,7 +99,6 @@ const MODES: { id: ModeId; name: string; tag: string; blurb: string; color: stri
   { id: "thin", name: "Thin Ice", tag: "FREE", blurb: "You start with a block half the width. No room for error.", color: "#c084fc" },
 ];
 const modeById = (id: ModeId) => MODES.find((m) => m.id === id) ?? MODES[0];
-const TURBO = 1.6;
 const THIN = 0.5;
 
 // A challenge from a friend arrives as a link: /games/stack?beat=14&mode=ranked&by=Tunde
@@ -116,10 +112,10 @@ function readChallenge(): Challenge | null {
   const by = (q.get("by") || "A friend").replace(/[^\p{L}\p{N} _.@-]/gu, "").slice(0, 18) || "A friend";
   return { blocks: Math.floor(blocks), mode: MODES.some((m) => m.id === mode) ? mode : "ranked", by };
 }
-type Block = { x: number; w: number; hue: number };
-type Moving = { x: number; w: number; dir: 1 | -1; speed: number; hue: number };
-type Shard = { x: number; y: number; w: number; vx: number; vy: number; rot: number; vr: number; hue: number };
-type Sparkle = { x: number; y: number; born: number; life: number };
+type Block = Slab;
+type Moving = { x: number; w: number; dir: 1 | -1; speed: number };
+type Shard = { slab: Slab; level: number; y: number; vy: number; rot: number; vr: number };
+type Sparkle = { level: number; born: number; life: number };
 // One entry per drop · fed to the backend shadow re-scorer (ANTICHEAT.md).
 // `t` is a coarse timestamp for a FUTURE humanness check · NOT used for scoring.
 type DropLogEntry = { dropIndex: number; level: number; landed: boolean; perfect: boolean; offset: number; t: number };
@@ -138,7 +134,16 @@ export default function StackTowerPage() {
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [countdown, setCountdown] = useState(3);
+  // Keep the last pointer release from activating a newly mounted result button.
+  const [falling, setFalling] = useState(false);
+  useEffect(() => {
+    if (!falling) return;
+    const timer = window.setTimeout(() => setFalling(false), 420);
+    return () => window.clearTimeout(timer);
+  }, [falling]);
+  const [floors, setFloors] = useState(0);
   const [score, setScore] = useState(0);
+  const [bestCombo, setBestCombo] = useState(0);
   const [combo, setCombo] = useState(0);
   const [localBest, setLocalBest] = useState(0);
   const [timeLeftMs, setTimeLeftMs] = useState(GAME_DURATION_MS);
@@ -290,12 +295,13 @@ export default function StackTowerPage() {
   const blip = useCallback((freq: number, dur = 0.08, gain = 0.15, type: OscillatorType = "triangle") => {
     const ctx = getAudioCtx();
     if (!ctx) return;
+    if (!sfxLevel()) return;
     const now = ctx.currentTime;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = type; o.frequency.value = freq;
-    g.gain.setValueAtTime(gain, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    g.gain.setValueAtTime(Math.max(.0001, gain * sfxLevel()), now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     o.connect(g); g.connect(ctx.destination);
     o.start(now); o.stop(now + dur);
   }, [getAudioCtx]);
@@ -330,7 +336,7 @@ export default function StackTowerPage() {
   // block's position on every drop.
   const blockCenterY = (level: number) => {
     const { h } = sizeRef.current;
-    return h - 90 - level * BLOCK_H;
+    return h * .56 - (level - 1) * BLOCK_H + BLOCK_H / 2;
   };
 
   // ─── Finish ───────────────────────────────────────────────────────────────
@@ -342,7 +348,7 @@ export default function StackTowerPage() {
   const roomRound = useRef(0);
 
   const finish = useCallback(() => {
-    blip(140, 0.4, 0.22, "sawtooth");
+    blip(98, 0.42, 0.24, "triangle");
     haptic([30, 40, 60]);
     juice.bump(22);
     setLocalBest(prev => {
@@ -369,18 +375,24 @@ export default function StackTowerPage() {
   const tellRoom = (over = false) => {
     if (runModeRef.current !== "room") return;
     const st = stackRef.current; const m = movingRef.current; const lv = Math.max(0, st.length - 1);
-    roomRef.current.progress(lv, { lv, pts: scoreRef.current, combo: comboRef.current, cw: Math.round(sizeRef.current.w), spd: m ? m.speed : 0, mw: m ? Math.round(m.w) : 0, over: over ? 1 : 0, blocks: st.slice(-11).map((b) => [Math.round(b.x), Math.round(b.w)]) });
+    roomRef.current.progress(lv, { lv, pts: scoreRef.current, combo: comboRef.current, cw: FIELD, spd: m ? m.speed : 0, mw: m ? Math.round(m.w) : 0, over: over ? 1 : 0, blocks: st.slice(-11).map((b) => [b.x, b.w, b.z, b.d]) });
   };
   const drop = useCallback(() => {
     if (phase !== "playing" || !movingRef.current) return;
     const stack = stackRef.current;
-    const below = stack[stack.length - 1];
+    const parent = stack[stack.length - 1];
+    const level = levelRef.current;
+    const below = rail(parent, level);
     const m = movingRef.current;
 
     const overlapL = Math.max(m.x, below.x);
     const overlapR = Math.min(m.x + m.w, below.x + below.w);
     const overlap = overlapR - overlapL;
-    const yCenter = blockCenterY(levelRef.current);
+    const yCenter = blockCenterY(level + 1) + camYRef.current;
+    const shed = (x: number, width: number) => {
+      const sign = (x < below.x ? -1 : 1) * (level % 2 ? 1 : -1);
+      shardsRef.current.push({ slab: place(parent, level, x, width), level, y: 0, vy: 0, rot: 0, vr: sign * .042 });
+    };
 
     // Complete miss — block falls. Offer a save (casual mode) before ending.
     if (overlap <= 0) {
@@ -389,10 +401,8 @@ export default function StackTowerPage() {
         dropIndex: dropLogRef.current.length, level: levelRef.current,
         landed: false, perfect: false, offset: Math.abs(m.x - below.x), t: Date.now(),
       });
-      shardsRef.current.push({
-        x: m.x + m.w / 2, y: yCenter,
-        w: m.w, vx: m.dir * 1.5, vy: 0, rot: 0, vr: m.dir * 0.04, hue: m.hue,
-      });
+      shed(m.x, m.w);
+      setFalling(true);
       movingRef.current = null;
       tellRoom(true); // a watcher sees the block miss
       // Only signed-in, minted players can buy a save on-chain. Guests and
@@ -418,17 +428,15 @@ export default function StackTowerPage() {
 
     if (offset <= PERFECT_TOL) {
       // PERFECT — snap aligned, no slice, combo + bonus
-      stack.push({ x: below.x, w: below.w, hue: m.hue });
+      stack.push(place(parent, level, below.x, below.w));
       comboRef.current += 1;
       const c = comboRef.current;
+      setBestCombo(best => Math.max(best, c));
       const points = 2 + Math.min(c, 8);
       scoreRef.current += points;
-      // Sparkles at the top corners — sells the "perfect" tactile snap
-      sparklesRef.current.push({ x: below.x, y: yCenter, born: performance.now(), life: 600 });
-      sparklesRef.current.push({ x: below.x + below.w, y: yCenter, born: performance.now(), life: 600 });
-      // Shared juice: floating "+X PERFECT" + milestone callouts
-      const wPct = (m.x + m.w / 2) / sizeRef.current.w * 100;
-      const yPct = (yCenter / sizeRef.current.h) * 100;
+      sparklesRef.current.push({ level, born: performance.now(), life: 480 });
+      const wPct = 50;
+      const yPct = (yCenter / sizeRef.current.h) * 100 - 15;
       juice.scorePopup(wPct, yPct, points, "perfect");
       if (c >= 2 && (c === 3 || c === 5 || c === 10 || c === 20)) {
         juice.fireCallout({
@@ -437,22 +445,21 @@ export default function StackTowerPage() {
           color: c >= 10 ? "#fbbf24" : "#f0abfc",
         }, c);
       }
-      blip(660 + Math.min(c, 8) * 60, 0.12, 0.2);
+      const pitch = 440 * 2 ** (Math.min(c, 12) / 12);
+      blip(pitch, .32, .21, "sine");
+      blip(pitch * 2.01, .14, .08, "sine");
+      blip(124, .11, .18);
       haptic(18);
     } else {
       // Normal drop — slice the overhang into a falling shard
       const shardW = m.w - overlap;
       const shardX = m.x < below.x ? m.x : overlapR;
-      const sliceLeftSide = m.x < below.x;
-      shardsRef.current.push({
-        x: shardX + shardW / 2, y: yCenter,
-        w: shardW, vx: (sliceLeftSide ? -1 : 1) * 1.2, vy: 0,
-        rot: 0, vr: (sliceLeftSide ? -1 : 1) * 0.05, hue: m.hue,
-      });
-      stack.push({ x: overlapL, w: overlap, hue: m.hue });
+      shed(shardX, shardW);
+      stack.push(place(parent, level, overlapL, overlap));
       comboRef.current = 0;
       scoreRef.current += 1;
-      blip(330, 0.07, 0.14);
+      blip(152, .13, .2);
+      blip(310, .08, .095, "sine");
       haptic(8);
       juice.bump(Math.min(8, Math.round(shardW / 8)));
     }
@@ -464,25 +471,24 @@ export default function StackTowerPage() {
       juice.fireCallout({ text: "NEW HEIGHT!", sub: `PAST YOUR BEST OF ${lineHeightRef.current}`, color: "#4ade80" }, 900);
       haptic([20, 30, 60]);
     }
+    if ((newLevel - 1) % 10 === 0) {
+      haptic([12, 38, 18]);
+      blip(1046, .54, .14, "sine");
+    }
+    setFloors(newLevel - 1);
     setScore(scoreRef.current);
     setCombo(comboRef.current);
 
-    // New moving block: alternate entry side, speed creeps up with height
+    // Alternate rails, with a faster approach at each height.
     const top = stack[stack.length - 1];
-    const fromLeft = newLevel % 2 === 0;
-    const speed = (BASE_SPEED + newLevel * SPEED_RAMP
-      + Math.min(newLevel * newLevel * SPEED_RAMP_QUAD, SPEED_RAMP_QUAD_CAP)) * (runModeRef.current === "turbo" ? TURBO : 1);
-    const { w: cw } = sizeRef.current;
+    const target = rail(top, newLevel);
+    const speed = stackSpeed(newLevel, runModeRef.current === "turbo");
     movingRef.current = {
-      x: fromLeft ? -top.w : cw,
-      w: top.w,
-      dir: fromLeft ? 1 : -1,
-      speed,
-      hue: HUES[newLevel % HUES.length],
+      x: target.x - REACH, w: target.w, dir: 1, speed,
     };
     tellRoom(); // friends, and anyone watching, see the block land where it really landed
     // Camera follows the tower up
-    camTargetRef.current = Math.max(0, newLevel * BLOCK_H - sizeRef.current.h * 0.45);
+    camTargetRef.current = (newLevel - 1) * BLOCK_H;
   }, [phase, blip, haptic, juice, address, needsMint, finish]);
 
   // ─── Resume after a bought save ────────────────────────────────────────────
@@ -497,16 +503,10 @@ export default function StackTowerPage() {
     const stack = stackRef.current;
     const top = stack[stack.length - 1];
     const level = levelRef.current;
-    const fromLeft = level % 2 === 0;
-    const speed = (BASE_SPEED + level * SPEED_RAMP
-      + Math.min(level * level * SPEED_RAMP_QUAD, SPEED_RAMP_QUAD_CAP)) * (runModeRef.current === "turbo" ? TURBO : 1);
-    const { w: cw } = sizeRef.current;
+    const target = rail(top, level);
+    const speed = stackSpeed(level, runModeRef.current === "turbo");
     movingRef.current = {
-      x: fromLeft ? -top.w : cw,
-      w: top.w,
-      dir: fromLeft ? 1 : -1,
-      speed,
-      hue: HUES[level % HUES.length],
+      x: target.x - REACH, w: target.w, dir: 1, speed,
     };
     // Give back the paused decision time so the clock stays fair.
     if (savePausedAtRef.current) {
@@ -570,13 +570,13 @@ export default function StackTowerPage() {
     }
     startingRef.current = true;
 
-    const { w } = sizeRef.current;
-    const startW = Math.min(280, Math.max(START_W_MIN, w * START_W_FRAC)) * (runModeRef.current === "thin" ? THIN : 1);
+    const w = FIELD;
+    const startW = w * START_W_FRAC * (runModeRef.current === "thin" ? THIN : 1);
     stackRef.current = [
-      { x: (w - startW) / 2, w: startW, hue: HUES[0] },
+      { x: (w - startW) / 2, z: (w - startW) / 2, w: startW, d: startW, hue: 190 },
     ];
     movingRef.current = {
-      x: 0, w: startW, dir: 1, speed: BASE_SPEED * (runModeRef.current === "turbo" ? TURBO : 1), hue: HUES[1],
+      x: (w - startW) / 2 - REACH, w: startW, dir: 1, speed: stackSpeed(1, runModeRef.current === "turbo"),
     };
     shardsRef.current = [];
     sparklesRef.current = [];
@@ -589,7 +589,7 @@ export default function StackTowerPage() {
     lineHeightRef.current = bestHeightRef.current;
     passedBestRef.current = false;
     dropLogRef.current = [];
-    setScore(0); setCombo(0);
+    setBestCombo(0); setFloors(0); setScore(0); setCombo(0);
     juice.reset();
     submittedRef.current = false;
     vatarSubmittedRef.current = false;
@@ -950,9 +950,13 @@ export default function StackTowerPage() {
   // ─── Input ────────────────────────────────────────────────────────────────
   useEffect(() => {
     if (phase !== "playing") return;
-    const onTap = (e: PointerEvent) => { e.preventDefault(); drop(); };
+    const onTap = (e: PointerEvent) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      drop();
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); drop(); }
+      if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); if (!e.repeat) drop(); }
     };
     window.addEventListener("pointerdown", onTap);
     window.addEventListener("keydown", onKey);
@@ -964,7 +968,9 @@ export default function StackTowerPage() {
 
   // ─── Game loop ────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (phase !== "playing") return;
+    // Finish scoring immediately, but let the last slice fall behind the overlay.
+    const ending = phase === "saving" || phase === "finished";
+    if (phase !== "playing" && phase !== "countdown" && !ending) return;
     let lastWall = performance.now();
     const tick = () => {
       const wall = performance.now();
@@ -976,10 +982,9 @@ export default function StackTowerPage() {
 
       // Move slider (frame-rate-independent via dt scaled to 60fps)
       const m = movingRef.current;
-      if (m) {
-        m.x += m.dir * m.speed * (dt * 60);
-        if (m.dir === 1 && m.x + m.w > w + 4) m.dir = -1;
-        if (m.dir === -1 && m.x < -4) m.dir = 1;
+      if (phase === "playing" && m) {
+        const level = levelRef.current;
+        advance(m, rail(stackRef.current[level - 1], level).x, dt * 60);
       }
       const step = dt * 60;
       // Camera ease (frame-rate-independent across 30Hz/60Hz/120Hz displays)
@@ -988,9 +993,9 @@ export default function StackTowerPage() {
       if (shardsRef.current.length > 0) {
         for (const s of shardsRef.current) {
           s.vy += SHARD_GRAVITY * step;
-          s.x += s.vx * step; s.y += s.vy * step; s.rot += s.vr * step;
+          s.y += s.vy * step; s.rot += s.vr * step;
         }
-        shardsRef.current = shardsRef.current.filter(s => s.y < h + camYRef.current + 200);
+        shardsRef.current = shardsRef.current.filter(s => s.y < h + 200);
       }
       // Sparkles (skip allocation when empty)
       if (sparklesRef.current.length > 0) {
@@ -998,6 +1003,7 @@ export default function StackTowerPage() {
       }
 
       draw(ctx, wall);
+      if (ending && !shardsRef.current.length) return;
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
@@ -1014,7 +1020,7 @@ export default function StackTowerPage() {
     if (process.env.NODE_ENV === "production") return;
     (window as unknown as { __stack?: unknown }).__stack = {
       phase, drop, level: () => levelRef.current, setMode, runMode: () => runModeRef.current, topW: () => stackRef.current[0]?.w, speed: () => movingRef.current?.speed,
-      offset: () => { const m = movingRef.current, st = stackRef.current; return m && st.length ? m.x - st[st.length - 1].x : null; },
+      offset: () => { const m = movingRef.current, st = stackRef.current; return m && st.length ? m.x - rail(st[st.length - 1], st.length).x : null; },
       setBest: (n: number) => { bestHeightRef.current = n; lineHeightRef.current = n; },
     };
   });
@@ -1051,11 +1057,13 @@ export default function StackTowerPage() {
     const { w, h } = sizeRef.current;
 
     // Background — shifts hue as you climb. Sells progress without a counter.
-    const climb = Math.min(levelRef.current / 60, 1);
+    const climb = (1 - Math.cos(levelRef.current * Math.PI / 24)) / 2;
     const gradKey = `${levelRef.current}|${h}`;
     if (!bgGradRef.current || bgGradRef.current.key !== gradKey) {
       const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, `hsl(${240 - climb * 80} 50% ${8 + climb * 10}%)`);
+      grad.addColorStop(0, `hsl(${250 - climb * 65} 60% 14%)`);
+      grad.addColorStop(.54, `hsl(${268 - climb * 75} 62% 44%)`);
+      grad.addColorStop(.77, `hsl(${336 - climb * 115} 72% 68%)`);
       grad.addColorStop(1, "#07021c");
       bgGradRef.current = { key: gradKey, grad };
     }
@@ -1071,18 +1079,28 @@ export default function StackTowerPage() {
       const pan = Math.min(dh - h, camYRef.current * 0.3);
       ctx.globalAlpha = 0.9;
       ctx.drawImage(sky, (w - dw) / 2, h - dh + pan, dw, dh);
-      ctx.globalAlpha = 0.34; // keep the hue shift that shows the climb
+      ctx.globalAlpha = 0.49; // keep the hue shift that shows the climb
       ctx.fillStyle = bgGradRef.current.grad;
       ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = 1;
     }
 
     ctx.save();
+    // Distant lights drift more slowly than the foreground.
+    ctx.fillStyle = "#fff";
+    for (let i = 1; i <= 36; i++) {
+      const x = (i * .618034 % 1) * w;
+      const y = ((i * i * 37.7 + camYRef.current * .14) % h);
+      const r = i % 6 === 0 ? 2.5 : 1;
+      ctx.globalAlpha = .52 + .28 * Math.sin(i + wall / 900);
+      ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    ctx.globalAlpha = 1;
     ctx.translate(0, camYRef.current);
 
     // YOUR BEST line: the top of the tallest tower you have ever built.
     const bestH = lineHeightRef.current;
-    if (bestH >= 3) {
+    if (bestH >= 3 && blockCenterY(bestH + 1) + camYRef.current > h * .3) {
       const ly = blockCenterY(bestH + 1) + BLOCK_H / 2; // top face of block number bestH
       const passed = levelRef.current - 1 > bestH;
       ctx.save();
@@ -1100,7 +1118,7 @@ export default function StackTowerPage() {
 
     // A friend's tower to beat, drawn as its own line in the sky.
     const ch = challengeRef.current;
-    if (ch && ch.blocks >= 1) {
+    if (ch && ch.blocks >= 1 && blockCenterY(ch.blocks + 1) + camYRef.current > h * .3) {
       const ly = blockCenterY(ch.blocks + 1) + BLOCK_H / 2;
       const beaten = levelRef.current - 1 > ch.blocks;
       ctx.save();
@@ -1117,50 +1135,42 @@ export default function StackTowerPage() {
       ctx.restore();
     }
 
-    // Stack
-    const crystal = hasCrystalRef.current;
     const stack = stackRef.current;
-    for (let i = 0; i < stack.length; i++) {
-      const b = stack[i];
-      const y = blockCenterY(i + 1) - BLOCK_H / 2;
-      drawSlab(ctx, b.x, y, b.w, b.hue, crystal, false);
+    const crystal = hasCrystalRef.current;
+    const scale = Math.min(w / FIELD * .49, h / 1900, .8);
+    const origin = FIELD / 2;
+    ctx.translate(w / 2 - origin, 0);
+    const surface = (i: number) => blockCenterY(i + 1) - BLOCK_H / 2;
+    // Extend the foundation below the viewport without adding scoring levels.
+    const bottom = Math.floor((camYRef.current - h * .44 - 240) / BLOCK_H);
+    for (let i = bottom; i < stack.length && stack.length; i++) {
+      const b = i < 0 ? { ...stack[0], hue: 190 + i * 11 } : stack[i];
+      const flash = sparklesRef.current.find(sp => sp.level === i);
+      drawIso(ctx, b, origin, surface(i), scale, crystal, false,
+        flash ? 1 - (wall - flash.born) / flash.life : 0);
     }
-
-    // Moving block (with glow)
-    const m = movingRef.current;
-    if (m && phase === "playing") {
-      const y = blockCenterY(levelRef.current + 1) - BLOCK_H / 2;
-      ctx.save();
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = crystal ? `hsl(188 85% 62%)` : `hsl(${m.hue} 78% 56%)`;
-      ctx.fillRect(m.x - 6, y - 4, m.w + 12, BLOCK_H + 8);
-      ctx.restore();
-      drawSlab(ctx, m.x, y, m.w, m.hue, crystal, true);
-    }
-
-    // Falling shards (sliced-off overhangs)
     for (const s of shardsRef.current) {
+      const b = s.slab;
+      const x = origin + (b.x + b.w / 2 - b.z - b.d / 2) * scale;
+      const y = surface(s.level) + (b.x + b.w / 2 + b.z + b.d / 2 - FIELD) * scale * .58;
       ctx.save();
-      ctx.translate(s.x, s.y);
+      ctx.translate(x + s.rot * 42, y + s.y);
       ctx.rotate(s.rot);
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = `hsl(${s.hue} 78% 50%)`;
-      ctx.fillRect(-s.w / 2, -BLOCK_H / 2, s.w, BLOCK_H - 3);
+      ctx.translate(-x, -y);
+      drawIso(ctx, b, origin, surface(s.level), scale, crystal, false);
       ctx.restore();
     }
-
-    // Perfect-drop sparkles — small expanding circles at the corners
-    for (const sp of sparklesRef.current) {
-      const age = (wall - sp.born) / sp.life;
-      ctx.save();
-      ctx.globalAlpha = 1 - age;
-      ctx.strokeStyle = "#fbbf24";
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, 6 + age * 22, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
+    const m = movingRef.current;
+    if (m && (phase === "playing" || phase === "countdown")) {
+      const b = place(stack[stack.length - 1], stack.length, m.x, m.w);
+      drawIso(ctx, b, origin, surface(stack.length), scale, crystal, true);
     }
-
     ctx.restore();
+    const haze = ctx.createLinearGradient(0, h * .72, 0, h);
+    haze.addColorStop(0, "rgba(71,35,122,0)");
+    haze.addColorStop(1, "rgba(31,14,74,.82)");
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, h * .72, w, h * .28);
   };
 
   // ─── Render ────────────────────────────────────────────────────────────────
@@ -1181,6 +1191,15 @@ export default function StackTowerPage() {
           display: "flex", alignItems: "flex-start", justifyContent: "space-between",
           pointerEvents: "none",
         }}>
+          {phase === "playing" && (
+            <div style={{ position:"absolute", top:"max(70px, 13dvh)", left:"50%", transform:"translateX(-50%)", textAlign:"center", color:"white", fontFamily:"system-ui,sans-serif" }}>
+              <div style={{ fontSize:10, letterSpacing:3, fontWeight:800, color:"#dfd5ff" }}>FLOOR</div>
+              <div key={floors} style={{ fontSize:"clamp(36px, 8dvh, 76px)", lineHeight:1.1, fontWeight:300, fontVariantNumeric:"tabular-nums" }}>{floors}</div>
+              <div style={{ display:"flex", gap:3, marginTop:8, justifyContent:"center" }}>
+                {Array.from({length:10}, (_, i) => <i key={i} style={{width:7,height:4,borderRadius:4,background:i < (floors % 10 || (floors ? 10 : 0)) ? "#79f9eb" : "#ffffff35"}} />)}
+              </div>
+            </div>
+          )}
           <div>
             <div style={{ color: "rgba(220,200,255,0.6)", fontSize: 9, fontWeight: 900, letterSpacing: "0.2em" }}>SCORE</div>
             <div style={{ color: "#fbbf24", fontSize: 36, fontWeight: 900, lineHeight: 1, textShadow: "0 0 18px rgba(251,191,36,0.7)" }}>{score}</div>
@@ -1192,7 +1211,7 @@ export default function StackTowerPage() {
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
             {phase === "playing" && showHowTo && (
-              <div aria-live="polite" style={{ position: "absolute", left: 0, right: 0, top: "22%", zIndex: 6, textAlign: "center", pointerEvents: "none", fontFamily: 'ui-sans-serif, system-ui, sans-serif' }}>
+              <div aria-live="polite" style={{ position: "absolute", left: 0, right: 0, top: "31dvh", zIndex: 6, textAlign: "center", pointerEvents: "none", fontFamily: 'ui-sans-serif, system-ui, sans-serif' }}>
                 <div style={{ display: "inline-block", padding: "9px 16px", borderRadius: 999, background: "rgba(4,0,20,0.72)", border: "1px solid rgba(103,232,249,0.5)", color: "#fff", fontSize: 15, fontWeight: 900, letterSpacing: "0.04em" }}>👆 TAP TO DROP THE BLOCK</div>
                 <div style={{ marginTop: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, fontWeight: 700, textShadow: "0 1px 4px #000" }}>Line it up. Whatever hangs over gets cut off.</div>
               </div>
@@ -1228,11 +1247,11 @@ export default function StackTowerPage() {
       {/* COUNTDOWN */}
       {phase === "countdown" && (
         <div key={countdown} style={{
-          position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center",
+          position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", bottom:"58%",
           pointerEvents: "none",
         }}>
           <span style={{
-            fontSize: "clamp(110px, 22vw, 180px)", fontWeight: 900, color: "white",
+            fontSize: "clamp(60px, 12dvh, 110px)", fontWeight: 900, color: "white",
             textShadow: "0 0 40px #e879f9, 0 0 80px #e879f9aa",
             animation: "bounce-scale-in 0.32s cubic-bezier(0.34,1.56,0.64,1) both",
           }}>{countdown <= 0 ? "GO!" : countdown}</span>
@@ -1245,14 +1264,13 @@ export default function StackTowerPage() {
       )}
 
       {/* IDLE · same shape as rhythm/simon · back X, title, copy, guest chip,
-            leaderboard preview, START. No decorative preview tower or stray
-            "YOUR BEST" line · the leaderboard preview shows where you stand. */}
+            leaderboard preview, START. */}
       {phase === "idle" && (
         <GameLobby
           title="Stack Tower" howTo="stack"
-          headline={<>Drop the block.<br />Stack it clean.</>}
-          rules={<>Tap to drop. Anything hanging over the edge gets sliced off. <b>A perfect drop keeps the full width</b> and builds a combo.</>}
-          cover="/games/covers/stack.jpg" focus="50% 60%"
+          headline={<>How high can<br />you go?</>}
+          rules={<>Tap when the edges line up. <b>Perfect drops build your combo.</b> Miss an edge and it breaks away.</>}
+          cover={<StackPreview />}
           onExit={() => router.push("/dashboard")}
           onStart={startGame}
           modes={MODES} mode={mode} onPickMode={setMode}
@@ -1272,7 +1290,7 @@ export default function StackTowerPage() {
       {/* FINISHED */}
       {/* SAVE YOUR RUN · the M1 hero moment (casual mode only). Mounted only
           while saving so each open is a fresh, clean countdown. */}
-      {phase === "saving" && (
+      {!falling && phase === "saving" && (
         <SaveRunOverlay
           open
           score={score}
@@ -1285,13 +1303,13 @@ export default function StackTowerPage() {
       )}
 
       {/* in a friend room the room's standings are the result screen */}
-      {phase === "finished" && runModeRef.current !== "room" && (() => {
+      {!falling && phase === "finished" && runModeRef.current !== "room" && (() => {
         const built = Math.max(0, levelRef.current - 1);
         const saving = submitting || signingOnChain;
         const d = challenge ? built - challenge.blocks : 0;
         return (
           <GameResult
-            eyebrow="Tower down" tone="#0e7490" badge="🧱" score={score}
+            eyebrow="Stack Tower" banner="/games/covers/stack-skyline.jpg" score={score}
             notes={<>
               {score >= localBest && score > 0 && <span className="gold">New personal best</span>}
               {bankedScore != null && <span className="warm">Ranked score: <b>{bankedScore.toLocaleString()}</b>, from before your continue. The rest was for fun.</span>}
@@ -1299,13 +1317,13 @@ export default function StackTowerPage() {
                 <span className={d > 0 ? "good" : "warm"}>{d > 0 ? `You beat ${challenge.by} by ${d} block${d === 1 ? "" : "s"}!` : d === 0 ? `Level with ${challenge.by}. One more block takes it` : `${-d} block${d === -1 ? "" : "s"} short of ${challenge.by}. Build again`}</span>
               )}
             </>}
-            stats={[{ label: "Blocks stacked", value: built }, { label: "Last combo", value: combo }]}
+            stats={[{ label: "Blocks stacked", value: built }, { label: "Best combo", value: bestCombo }]}
             saving={saving}
             playAgainLabel="Build again"
             onPlayAgain={startGame}
             onExit={() => {
               setPhase("idle");
-              setScore(0); setCombo(0);
+              setBestCombo(0); setFloors(0); setScore(0); setCombo(0);
               setSubmitResult(null); setSubmitError(null); setTxError(null);
               submittedRef.current = false;
             }}

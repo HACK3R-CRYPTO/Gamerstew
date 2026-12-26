@@ -33,7 +33,7 @@ export default function GameLobby<M extends string>({
   headline: ReactNode;
   /** how to play, a sentence or two */
   rules: ReactNode;
-  cover: string;
+  cover: string | ReactNode;
   focus?: string;
   onExit: () => void;
   onStart: () => void;
@@ -67,7 +67,7 @@ export default function GameLobby<M extends string>({
 
       <main className="gl-main">
         <section className="gl-show">
-          <div className="gl-art" style={{ backgroundImage: `url(${cover})`, backgroundPosition: focus }} role="img" aria-label={title} />
+          <div className="gl-art" style={{ backgroundImage: typeof cover === "string" ? `url(${cover})` : undefined, backgroundPosition: focus }} role="img" aria-label={title}>{typeof cover !== "string" && cover}</div>
           <h1 style={{ fontFamily: DISPLAY }}>{headline}</h1>
           <p className="gl-rules">{rules}</p>
           {howTo && <div className="gl-how"><HowToButton game={howTo} /></div>}

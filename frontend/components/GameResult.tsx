@@ -16,7 +16,7 @@ const DISPLAY = '"Melon Pop", "Fredoka", ui-sans-serif, system-ui, sans-serif';
 export interface ResultStat { label: string; value: ReactNode; tone?: string }
 
 export default function GameResult({
-  eyebrow, tone = "#6d28d9", badge, score, scoreLabel = "Score", notes, chips, stats, meter,
+  eyebrow, tone = "#6d28d9", badge, banner, score, scoreLabel = "Score", notes, chips, stats, meter,
   saving = false, playAgainLabel = "Play again", onPlayAgain, onExit, challengeLabel, onChallenge, status, after,
 }: {
   /** one or two words on how the run went: "Great", "Tower down" */
@@ -24,7 +24,8 @@ export default function GameResult({
   /** the colour of the grade; used for the ring and the eyebrow */
   tone?: string;
   /** a grade letter, or an emoji */
-  badge: ReactNode;
+  badge?: ReactNode;
+  banner?: string;
   score: number;
   scoreLabel?: string;
   /** short lines under the score: a new best, a friend beaten */
@@ -50,10 +51,18 @@ export default function GameResult({
     <div className="gr" role="dialog" aria-modal="true" aria-label="Your result">
       <main className="gr-main">
         <section className="gr-hero" style={{ ["--tone" as string]: tone }}>
-          <div className="gr-eyebrow">{eyebrow}</div>
-          <div className="gr-badge" style={{ fontFamily: DISPLAY }} aria-hidden>{badge}</div>
-          <div className="gr-label">{scoreLabel}</div>
-          <div className="gr-score" style={{ fontFamily: DISPLAY }}>{score.toLocaleString()}</div>
+          {banner ? (
+            <div className="gr-banner" style={{ backgroundImage: `linear-gradient(90deg,#1c0b46 32%,transparent 68%),url(${banner})` }}>
+              <div className="gr-eyebrow">{eyebrow}</div>
+              <div className="gr-score" style={{ fontFamily: DISPLAY }}>{score.toLocaleString()}</div>
+              <div className="gr-label">{scoreLabel}</div>
+            </div>
+          ) : <>
+            <div className="gr-eyebrow">{eyebrow}</div>
+            <div className="gr-badge" style={{ fontFamily: DISPLAY }} aria-hidden>{badge}</div>
+            <div className="gr-label">{scoreLabel}</div>
+            <div className="gr-score" style={{ fontFamily: DISPLAY }}>{score.toLocaleString()}</div>
+          </>}
           {notes && <div className="gr-notes">{notes}</div>}
           {chips && <div className="gr-chips">{chips}</div>}
         </section>
@@ -71,7 +80,7 @@ export default function GameResult({
         <section className="gr-actions">
           <button className="gr-play" style={{ fontFamily: DISPLAY }} onClick={onPlayAgain} disabled={saving}>{playAgainLabel}</button>
           <button className="gr-exit" onClick={onExit} disabled={saving}>Exit</button>
-          {saving && <p className="gr-saving" role="status">Saving your score. One moment.</p>}
+          {saving && !banner && <p className="gr-saving" role="status">Saving your score. One moment.</p>}
           {!saving && challengeLabel && onChallenge && <button className="gr-challenge" onClick={onChallenge}>{challengeLabel}</button>}
         </section>
 
@@ -85,6 +94,9 @@ export default function GameResult({
         .gr-main { width: 100%; max-width: 460px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; }
         .gr-hero { display: flex; flex-direction: column; align-items: center; text-align: center; }
         .gr-eyebrow { font-size: 11.5px; font-weight: 900; letter-spacing: 0.2em; text-transform: uppercase; color: var(--tone); }
+        .gr-banner { width:100%; box-sizing:border-box; padding:24px 18px; border-radius:24px; color:white; background-color:#1c0b46; background-position:right center; background-size:100% 100%,72% 100%; background-repeat:no-repeat; text-align:left; }
+        .gr-banner .gr-eyebrow, .gr-banner .gr-label { color:#ede7ff; }
+        .gr-banner .gr-score { margin:6px 0; text-shadow:0 2px 8px #230c53; }
         .gr-badge { margin: 10px 0 12px; width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; font-size: 46px; line-height: 1; color: #22104f; background: #fff; box-shadow: 0 0 0 4px var(--tone), 0 0 0 9px color-mix(in srgb, var(--tone) 18%, transparent), 0 22px 30px -18px rgba(76,29,149,0.8); animation: grPop .5s cubic-bezier(.2,.9,.3,1.3) .05s both; }
         @keyframes grPop { from { transform: scale(.6) rotate(-10deg); opacity: 0; } }
         .gr-label { font-size: 10.5px; font-weight: 900; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
