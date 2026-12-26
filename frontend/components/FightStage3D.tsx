@@ -425,6 +425,12 @@ function Rig({ state, advance }: { state: React.MutableRefObject<Shared>; advanc
   return null;
 }
 
+// Match the loader cache keys exactly so all assets start in parallel.
+export function preloadRing() {
+  for (const url of [HERO, BOT, ROCK_GLB, SCISSORS_GLB]) useGLTF.preload(url);
+  useGLTF.preload(CLIP_KEYS.map(key => CLIPS[key]));
+}
+
 function Ready({ onReady }: { onReady?: () => void }) {
   useEffect(() => { onReady?.(); }, [onReady]);
   return null;
