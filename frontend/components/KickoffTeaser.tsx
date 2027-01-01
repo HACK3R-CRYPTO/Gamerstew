@@ -125,85 +125,138 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
   const isOpen = phase === "registration";
   const clockStr = parts ? `${parts.d > 0 ? `${parts.d}d ` : ""}${parts.h}:${parts.m}:${parts.s}` : null;
 
-  // ── HOME (/dashboard): calm, refined single-row announcement strip ────────
-  // Matches GameArena's white card language so Stack Tower stays the #1 hero.
+  // ── HOME (/dashboard): sleek, slim championship ticker bar (~68px tall) ───
+  // High-craft royal-violet + golden trophy emblem + live countdown in the
+  // center (desktop) + tactile gold CTA — slim enough that Stack Tower stays
+  // the clear #1 hero, sharp enough to feel like a real 2027 tournament.
   if (compact) {
     return (
-      <Link
-        href="/tournament"
-        className="kt-compact"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "11px 14px",
-          borderRadius: 18,
-          textDecoration: "none",
-          color: "#23134d",
-          background: "#ffffff",
-          border: "1px solid #e3d8f8",
-          boxShadow: "0 3px 0 #e3d8f8, 0 10px 22px -16px rgba(65,17,132,0.35)",
-          transition: "transform 140ms ease",
-        }}
-      >
-        <div
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 13,
-            background: "linear-gradient(145deg, #3c1483, #170942)",
-            boxShadow: "inset 0 0 0 1px #9141ef",
-            display: "grid",
-            placeItems: "center",
-            flexShrink: 0,
-          }}
-        >
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#ffdf64" strokeWidth="2.1" strokeLinejoin="round" aria-hidden="true">
-            <path d="M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3q0 7 5 7M17 5h4q0 7-5 7M12 14v5m-5 2q5-4 10 0Z" />
-          </svg>
-        </div>
+      <Link href="/tournament" className="kt-bar-link" style={{ textDecoration: "none", display: "block" }}>
+        <style>{`
+          .kt-bar {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 10px 14px 10px 12px;
+            border-radius: 20px;
+            color: #ffffff;
+            background:
+              radial-gradient(ellipse 30% 140% at 6% 50%, rgba(255, 213, 92, 0.32), transparent 72%),
+              radial-gradient(ellipse 35% 140% at 88% 50%, rgba(206, 107, 247, 0.38), transparent 75%),
+              linear-gradient(108deg, #170942 0%, #3d1285 52%, #5820b0 100%);
+            box-shadow:
+              inset 0 0 0 1px rgba(176, 128, 255, 0.55),
+              0 4px #2a0d5e,
+              0 14px 26px -18px rgba(42, 13, 94, 0.75);
+            transition: transform 150ms ease;
+          }
+          .kt-bar::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: repeating-conic-gradient(
+              from 15deg at 6% 50%,
+              transparent 0deg 14deg,
+              rgba(255, 245, 190, 0.08) 15deg 21deg
+            );
+            mask-image: radial-gradient(ellipse 26% 120% at 6% 50%, #000, transparent);
+            -webkit-mask-image: radial-gradient(ellipse 26% 120% at 6% 50%, #000, transparent);
+            z-index: -1;
+            pointer-events: none;
+          }
+          .kt-bar-link:hover .kt-bar { transform: translateY(-1.5px); }
+          .kt-bar-mid { display: none; }
+          @media (min-width: 760px) {
+            .kt-bar { padding: 11px 18px 11px 14px; }
+            .kt-bar-mid { display: flex; align-items: center; gap: 10px; }
+          }
+        `}</style>
+        <div className="kt-bar">
+          {/* Left: Metallic Trophy + Title */}
+          <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+            <StageTrophy className="kt-mini-cup" />
+            <style>{`.kt-mini-cup { width: 52px; height: 44px; flex-shrink: 0; margin: -4px -2px -4px -4px; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.4)); }`}</style>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <strong style={{ fontFamily: '"Melon Pop", ui-rounded, system-ui, sans-serif', fontWeight: 400, fontSize: 19, lineHeight: 1.08, color: "#ffffff", textShadow: "0 2px 0 #240850", whiteSpace: "nowrap" }}>
+                  2027 <em style={{ color: "#ffdf64", fontStyle: "normal" }}>Kickoff</em>
+                </strong>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: 10,
+                    fontWeight: 900,
+                    padding: "2px 8px",
+                    borderRadius: 999,
+                    background: isLive ? "rgba(74,222,128,0.2)" : "rgba(255,223,100,0.18)",
+                    border: `1px solid ${isLive ? "rgba(74,222,128,0.5)" : "rgba(255,223,100,0.42)"}`,
+                    color: isLive ? "#86efac" : "#fff2ad",
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <i style={{ width: 6, height: 6, borderRadius: "50%", background: isLive ? "#4ade80" : "#ffdf64", display: "block" }} />
+                  {isLive ? `Day ${data?.day || 1}/9` : isOpen ? "Open" : "9 Days"}
+                </span>
+              </div>
+              <div style={{ fontSize: 12.5, color: "rgba(243,234,255,0.86)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                Gameplay + Invite Challenge · Free entry
+              </div>
+            </div>
+          </div>
 
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <strong style={{ fontFamily: '"Melon Pop", ui-rounded, system-ui, sans-serif', fontWeight: 400, fontSize: 18, lineHeight: 1.1, color: "#23134d" }}>
-              2027 Kickoff
-            </strong>
+          {/* Center (desktop): Live Countdown + Dual-Board Info so zero dead space */}
+          <div className="kt-bar-mid">
             <span
               style={{
-                fontSize: 10.5,
+                padding: "6px 12px",
+                borderRadius: 12,
+                background: "rgba(15, 4, 42, 0.48)",
+                border: "1px solid rgba(255, 223, 100, 0.34)",
+                fontSize: 12.5,
                 fontWeight: 800,
-                padding: "2px 8px",
-                borderRadius: 999,
-                background: isLive ? "#e6f9ef" : "#f3ecff",
-                color: isLive ? "#157a44" : "#662ade",
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
+                fontVariantNumeric: "tabular-nums",
+                color: "#ffdf64",
+                whiteSpace: "nowrap",
               }}
             >
-              {isLive ? `Day ${data?.day || 1}/9` : isOpen ? "Open" : "9 Days"}
+              {clockStr ? `${isLive ? "Ends in " : "Starts in "}${clockStr}` : "Starts Wed Jan 6 · 9 Days"}
             </span>
+            {data && data.entrants > 0 && (
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(243,234,255,0.85)", whiteSpace: "nowrap" }}>
+                {data.entrants.toLocaleString("en-US")} entered
+              </span>
+            )}
           </div>
-          <div style={{ fontSize: 13, color: "#625482", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-            {clockStr
-              ? `${isLive ? "Ends in" : "Starts in"} ${clockStr} · Gameplay & Invite boards`
-              : "Gameplay & Invite boards · Free entry"}
-          </div>
-        </div>
 
-        <span
-          style={{
-            flexShrink: 0,
-            padding: "7px 13px",
-            borderRadius: 12,
-            background: "#f3ecff",
-            color: "#662ade",
-            fontSize: 13,
-            fontWeight: 800,
-            whiteSpace: "nowrap",
-          }}
-        >
-          {isLive ? "View →" : "Enter →"}
-        </span>
+          {/* Right: Crisp tactile gold CTA */}
+          <span
+            style={{
+              flexShrink: 0,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              minHeight: 38,
+              padding: "0 16px",
+              borderRadius: 13,
+              background: "#ffdb57",
+              color: "#331450",
+              boxShadow: "0 3px #c76b0d, inset 0 1.5px 0 #fff5bc",
+              fontSize: 13.5,
+              fontWeight: 850,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {isLive ? "Standings →" : "Enter →"}
+          </span>
+        </div>
       </Link>
     );
   }
