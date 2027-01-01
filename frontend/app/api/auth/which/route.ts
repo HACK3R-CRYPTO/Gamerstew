@@ -47,11 +47,27 @@ export async function POST(req: Request) {
     if (existing) {
       return NextResponse.json({ provider: "privy" as const });
     }
-    // Also check Google-linked accounts in case the player signed up via
-    // "Continue with Google" on Privy (getUserByEmail covers email accounts;
-    // bulk search covers google_oauth email matches as well).
+    // Check bulk email filter first.
     const matches = await privyClient().getUsers({ emails: [email] });
     if (matches.length > 0) {
+      return NextResponse.json({ provider: "privy" as const });
+    }
+    // Also run Privy's full-text searchTerm lookup because `{ emails: [...] }`
+    // only searches `email` linked accounts and misses players who signed up
+    // with "Continue with Google" (google_oauth) or Apple (apple_oauth).
+    const searched = await privyClient().getUsers(email);
+    const hasOAuthEmailMatch = searched.some((u) => {
+      const linked = (u.linkedAccounts ?? []) as Array<{
+        address?: string;
+        email?: string;
+      }>;
+      return linked.some(
+        (a) =>
+          a.address?.toLowerCase() === email ||
+          a.email?.toLowerCase() === email,
+      );
+    });
+    if (hasOAuthEmailMatch) {
       return NextResponse.json({ provider: "privy" as const });
     }
     return NextResponse.json({ provider: "magic" as const });
