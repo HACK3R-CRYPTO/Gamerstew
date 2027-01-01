@@ -128,8 +128,14 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
   // ── HOME (/dashboard): sleek, slim championship ticker bar (~68px tall) ───
   // High-craft royal-violet + golden trophy emblem + live countdown in the
   // center (desktop) + tactile gold CTA — slim enough that Stack Tower stays
-  // the clear #1 hero, sharp enough to feel like a real 2027 tournament.
+  // the clear #1 hero, clean & breathable on 360px+ mobile screens.
   if (compact) {
+    const mobileSub = clockStr
+      ? `${isLive ? `Day ${data?.day || 1}/9 · ` : "Starts in "}${clockStr}`
+      : isLive
+        ? `Day ${data?.day || 1} of 9 · Live now`
+        : "Starts Wed Jan 6 · Free entry";
+
     return (
       <Link href="/tournament" className="kt-bar-link" style={{ textDecoration: "none", display: "block" }}>
         <style>{`
@@ -140,18 +146,18 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 14px;
-            padding: 10px 14px 10px 12px;
-            border-radius: 20px;
+            gap: 10px;
+            padding: 10px 12px 10px 10px;
+            border-radius: 18px;
             color: #ffffff;
             background:
-              radial-gradient(ellipse 30% 140% at 6% 50%, rgba(255, 213, 92, 0.32), transparent 72%),
-              radial-gradient(ellipse 35% 140% at 88% 50%, rgba(206, 107, 247, 0.38), transparent 75%),
+              radial-gradient(ellipse 36% 140% at 8% 50%, rgba(255, 213, 92, 0.30), transparent 72%),
+              radial-gradient(ellipse 40% 140% at 90% 50%, rgba(206, 107, 247, 0.36), transparent 75%),
               linear-gradient(108deg, #170942 0%, #3d1285 52%, #5820b0 100%);
             box-shadow:
               inset 0 0 0 1px rgba(176, 128, 255, 0.55),
               0 4px #2a0d5e,
-              0 14px 26px -18px rgba(42, 13, 94, 0.75);
+              0 12px 24px -16px rgba(42, 13, 94, 0.72);
             transition: transform 150ms ease;
           }
           .kt-bar::before {
@@ -159,35 +165,62 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
             position: absolute;
             inset: 0;
             background: repeating-conic-gradient(
-              from 15deg at 6% 50%,
+              from 15deg at 8% 50%,
               transparent 0deg 14deg,
               rgba(255, 245, 190, 0.08) 15deg 21deg
             );
-            mask-image: radial-gradient(ellipse 26% 120% at 6% 50%, #000, transparent);
-            -webkit-mask-image: radial-gradient(ellipse 26% 120% at 6% 50%, #000, transparent);
+            mask-image: radial-gradient(ellipse 28% 120% at 8% 50%, #000, transparent);
+            -webkit-mask-image: radial-gradient(ellipse 28% 120% at 8% 50%, #000, transparent);
             z-index: -1;
             pointer-events: none;
           }
           .kt-bar-link:hover .kt-bar { transform: translateY(-1.5px); }
+          .kt-bar-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+          .kt-mini-cup { width: 42px; height: 36px; flex-shrink: 0; margin: -2px -2px -2px -2px; filter: drop-shadow(0 3px 8px rgba(0,0,0,0.42)); }
+          .kt-bar-title { font-family: "Melon Pop", ui-rounded, system-ui, sans-serif; font-weight: 400; font-size: 17px; line-height: 1.08; color: #ffffff; text-shadow: 0 2px 0 #240850; white-space: nowrap; }
+          .kt-bar-badge { display: none; }
+          .kt-bar-sub-mob { font-size: 12px; font-weight: 650; color: #ffe89e; margin-top: 2px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .kt-bar-sub-desk { display: none; }
           .kt-bar-mid { display: none; }
+          .kt-bar-cta {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 36px;
+            padding: 0 13px;
+            border-radius: 12px;
+            background: #ffdb57;
+            color: #331450;
+            box-shadow: 0 3px #c76b0d, inset 0 1.5px 0 #fff5bc;
+            font-size: 13px;
+            font-weight: 850;
+            white-space: nowrap;
+          }
           @media (min-width: 760px) {
-            .kt-bar { padding: 11px 18px 11px 14px; }
+            .kt-bar { gap: 14px; padding: 11px 18px 11px 14px; border-radius: 20px; }
+            .kt-bar-left { gap: 11px; flex: 0 1 auto; }
+            .kt-mini-cup { width: 52px; height: 44px; margin: -4px -2px -4px -4px; }
+            .kt-bar-title { font-size: 19px; }
+            .kt-bar-badge { display: inline-flex; }
+            .kt-bar-sub-mob { display: none; }
+            .kt-bar-sub-desk { display: block; font-size: 12.5px; color: rgba(243,234,255,0.86); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .kt-bar-mid { display: flex; align-items: center; gap: 10px; }
+            .kt-bar-cta { min-height: 38px; padding: 0 16px; border-radius: 13px; font-size: 13.5px; }
           }
         `}</style>
         <div className="kt-bar">
           {/* Left: Metallic Trophy + Title */}
-          <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+          <div className="kt-bar-left">
             <StageTrophy className="kt-mini-cup" />
-            <style>{`.kt-mini-cup { width: 52px; height: 44px; flex-shrink: 0; margin: -4px -2px -4px -4px; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.4)); }`}</style>
-            <div style={{ minWidth: 0 }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                <strong style={{ fontFamily: '"Melon Pop", ui-rounded, system-ui, sans-serif', fontWeight: 400, fontSize: 19, lineHeight: 1.08, color: "#ffffff", textShadow: "0 2px 0 #240850", whiteSpace: "nowrap" }}>
+                <strong className="kt-bar-title">
                   2027 <em style={{ color: "#ffdf64", fontStyle: "normal" }}>Kickoff</em>
                 </strong>
                 <span
+                  className="kt-bar-badge"
                   style={{
-                    display: "inline-flex",
                     alignItems: "center",
                     gap: 4,
                     fontSize: 10,
@@ -206,13 +239,12 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
                   {isLive ? `Day ${data?.day || 1}/9` : isOpen ? "Open" : "9 Days"}
                 </span>
               </div>
-              <div style={{ fontSize: 12.5, color: "rgba(243,234,255,0.86)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                Gameplay + Invite Challenge · Free entry
-              </div>
+              <div className="kt-bar-sub-mob">{mobileSub}</div>
+              <div className="kt-bar-sub-desk">Gameplay + Invite Challenge · Free entry</div>
             </div>
           </div>
 
-          {/* Center (desktop): Live Countdown + Dual-Board Info so zero dead space */}
+          {/* Center (desktop): Live Countdown + Entrant count so zero dead space */}
           <div className="kt-bar-mid">
             <span
               style={{
@@ -237,24 +269,8 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
           </div>
 
           {/* Right: Crisp tactile gold CTA */}
-          <span
-            style={{
-              flexShrink: 0,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              minHeight: 38,
-              padding: "0 16px",
-              borderRadius: 13,
-              background: "#ffdb57",
-              color: "#331450",
-              boxShadow: "0 3px #c76b0d, inset 0 1.5px 0 #fff5bc",
-              fontSize: 13.5,
-              fontWeight: 850,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {isLive ? "Standings →" : "Enter →"}
+          <span className="kt-bar-cta">
+            {isLive ? "Open →" : "Enter →"}
           </span>
         </div>
       </Link>
@@ -279,7 +295,7 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
           background:
             radial-gradient(ellipse 42% 115% at 80% 52%, #ce6bf7 0%, #7134dc 52%, transparent 94%),
             linear-gradient(125deg, #170942, #42118e 58%, #110732);
-          border-radius: 28px;
+          border-radius: 24px;
           box-shadow:
             inset 0 0 0 1px #9141ef,
             0 5px #351472,
@@ -312,64 +328,71 @@ export default function KickoffTeaser({ isDesktop, compact = false }: { isDeskto
           z-index: -1;
           pointer-events: none;
         }
+        .kt-hero-copy { max-width: 66%; }
+        .kt-hero-cta {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-height: 44px;
+          padding: 0 20px;
+          border-radius: 15px;
+          background: #ffdb57;
+          color: #391955;
+          box-shadow: 0 4px #c76b0d, inset 0 2px 0 #fff5bc;
+          font-size: 15.5px;
+          font-weight: 850;
+          white-space: nowrap;
+        }
         @media (max-width: 640px) {
+          .kt-hero { border-radius: 22px; }
           .kt-hero-art {
-            width: 158px;
-            height: 128px;
-            right: -12px;
-            bottom: -6px;
-            opacity: 0.88;
+            width: 118px;
+            height: 96px;
+            top: 10px;
+            right: 4px;
+            bottom: auto;
+            opacity: 0.96;
           }
+          .kt-hero-copy { max-width: 100%; }
+          .kt-hero-head { padding-right: 104px; }
+          .kt-hero-cta { width: 100%; min-height: 44px; font-size: 15px; }
         }
       `}</style>
-      <div className="kt-hero" style={{ padding: isDesktop ? "26px 32px 28px" : "20px 20px 22px" }}>
+      <div className="kt-hero" style={{ padding: isDesktop ? "26px 32px 28px" : "18px 18px 20px" }}>
         <StageTrophy className="kt-hero-art" />
 
-        <div style={{ maxWidth: isDesktop ? "66%" : "82%" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#fff5dc", letterSpacing: "0.14em", fontSize: 11, fontWeight: 900, textTransform: "uppercase" }}>
-            <i style={{ display: "block", width: 8, height: 8, borderRadius: "50%", background: isLive ? "#67f5a6" : "#ffe56a", boxShadow: "0 0 0 4px rgba(255,194,67,0.18)" }} />
-            {eyebrow}
-          </div>
+        <div className="kt-hero-copy">
+          <div className="kt-hero-head">
+            <div style={{ display: "flex", alignItems: "center", gap: 7, color: "#fff5dc", letterSpacing: "0.12em", fontSize: 10.5, fontWeight: 900, textTransform: "uppercase" }}>
+              <i style={{ display: "block", width: 7, height: 7, borderRadius: "50%", flexShrink: 0, background: isLive ? "#67f5a6" : "#ffe56a", boxShadow: "0 0 0 4px rgba(255,194,67,0.18)" }} />
+              <span>{eyebrow}</span>
+            </div>
 
-          <div
-            style={{
-              fontFamily: '"Melon Pop", ui-rounded, system-ui, sans-serif',
-              fontWeight: 400,
-              fontSize: isDesktop ? 42 : 30,
-              lineHeight: 1.06,
-              margin: "8px 0 6px",
-              textShadow: "0 4px 0 #290959",
-            }}
-          >
-            2027 <em style={{ color: "#ffdf64", fontStyle: "normal" }}>Kickoff</em>
+            <div
+              style={{
+                fontFamily: '"Melon Pop", ui-rounded, system-ui, sans-serif',
+                fontWeight: 400,
+                fontSize: isDesktop ? 42 : 28,
+                lineHeight: 1.06,
+                margin: "7px 0 6px",
+                textShadow: "0 3px 0 #290959",
+              }}
+            >
+              2027 <em style={{ color: "#ffdf64", fontStyle: "normal" }}>Kickoff</em>
+            </div>
           </div>
 
           <p style={{ margin: 0, color: "#f5eeff", fontSize: isDesktop ? 15 : 13.5, lineHeight: 1.45 }}>
             Nine days. Two leaderboards — play for the top spot or bring active friends.
           </p>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginTop: 18 }}>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                minHeight: 44,
-                padding: "0 20px",
-                borderRadius: 15,
-                background: "#ffdb57",
-                color: "#391955",
-                boxShadow: "0 4px #c76b0d, inset 0 2px 0 #fff5bc",
-                fontSize: 15.5,
-                fontWeight: 850,
-                whiteSpace: "nowrap",
-              }}
-            >
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
+            <span className="kt-hero-cta">
               {isLive ? "Open standings →" : "Enter tournament →"}
             </span>
 
             {clockStr && (
-              <span style={{ fontSize: 13.5, fontWeight: 700, color: "#fff5dc", fontVariantNumeric: "tabular-nums" }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: "#fff5dc", fontVariantNumeric: "tabular-nums" }}>
                 {isLive ? "Ends in " : "Starts in "}
                 {clockStr}
               </span>
