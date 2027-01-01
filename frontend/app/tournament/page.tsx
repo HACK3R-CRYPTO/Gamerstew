@@ -41,7 +41,8 @@ export default function Tournament() {
     token.current = getAccessToken;
   }, [getAccessToken]);
   const [state, setState] = useState<State>({ owner: "" });
-  const [manualLink, setManualLink] = useState("");
+  const [inviteModalUrl, setInviteModalUrl] = useState("");
+  const [inviteCopied, setInviteCopied] = useState(false);
   const active = useRef<AbortController | null>(null);
   const [inviteCode, setInviteCode] = useState<string|null>(null);
   const inviteCodeRef=useRef<string|null>(null);
@@ -211,22 +212,38 @@ export default function Tournament() {
     onAction = owner ? () => void load(true) : signIn;
   }
   const code = data?.me?.code;
+  const copyInviteUrl = async (url: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        return true;
+      }
+    } catch {
+      // fall through to textarea copy
+    }
+    try {
+      const el = document.createElement("textarea");
+      el.value = url;
+      el.setAttribute("readonly", "");
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(el);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
   const share = async () => {
     if (!code) return;
     const url = "https://gamearenahq.xyz/tournament?invite=" + code;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: "Game Arena",
-          text: "I’m in the 2027 Kickoff. Join me on Game Arena!",
-          url,
-        });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
+    const copied = await copyInviteUrl(url);
+    setInviteCopied(copied);
+    setInviteModalUrl(url);
+    if (copied) {
       setState((prev) => ({ ...prev, notice: "Invite link copied." }));
-    } catch (e) {
-      if (!(e instanceof Error && e.name === "AbortError")) setManualLink(url);
     }
   };
   return (
@@ -256,29 +273,152 @@ export default function Tournament() {
           void load();
         }}
       />
-      {manualLink && code && manualLink.endsWith(code) && (
-        <dialog
-          open
+      {inviteModalUrl && code && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Share your invite link"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInviteModalUrl("");
+          }}
           style={{
             position: "fixed",
             inset: 0,
-            margin: "auto",
-            maxWidth: "90%",
-            borderRadius: 16,
-            padding: 24,
-            zIndex: 20,
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+            background: "rgba(18, 7, 46, 0.72)",
+            backdropFilter: "blur(6px)",
           }}
         >
-          <label>
-            Copy your invitation
-            <input
-              readOnly
-              value={manualLink}
-              onFocus={(e) => e.target.select()}
-            />
-          </label>
-          <button onClick={() => setManualLink("")}>Close</button>
-        </dialog>
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              borderRadius: 24,
+              background: "#ffffff",
+              color: "#22104f",
+              padding: 22,
+              boxShadow: "0 24px 60px rgba(18, 7, 46, 0.45), 0 0 0 1px rgba(109, 40, 217, 0.16)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 900, color: "#22104f" }}>
+                  Invite friends to 2027 Kickoff
+                </div>
+                <div style={{ fontSize: 13, color: "#5e4a8c", marginTop: 2 }}>
+                  Earn up to 30 pts for every active new player who joins with your link.
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setInviteModalUrl("")}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 10,
+                  border: "1px solid rgba(109,40,217,0.18)",
+                  background: "#f5f0ff",
+                  color: "#4c1d95",
+                  fontSize: 18,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                readOnly
+                value={inviteModalUrl}
+                onFocus={(e) => e.target.select()}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  border: "1.5px solid rgba(109,40,217,0.22)",
+                  background: "#faf7ff",
+                  color: "#22104f",
+                  fontSize: 13,
+                  fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                }}
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyInviteUrl(inviteModalUrl);
+                  setInviteCopied(ok);
+                  if (ok) setState((prev) => ({ ...prev, notice: "Invite link copied." }));
+                }}
+                style={{
+                  padding: "0 16px",
+                  borderRadius: 12,
+                  border: "none",
+                  background: inviteCopied ? "#16a34a" : "#6d28d9",
+                  color: "#ffffff",
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {inviteCopied ? "Copied ✓" : "Copy"}
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`I'm in the Game Arena 2027 Kickoff (9-day tournament starting Wed Jan 6). Join free with my link: ${inviteModalUrl}`)}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: 42,
+                  borderRadius: 12,
+                  background: "#16a34a",
+                  color: "#ffffff",
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  textDecoration: "none",
+                }}
+              >
+                Share on WhatsApp
+              </a>
+              <a
+                href={`https://x.com/intent/tweet?text=${encodeURIComponent(`I'm in the @GameArenaHQ 2027 Kickoff — 9 days of Word Ladder, Rhythm Rush & Street Strike. Join free:`)}&url=${encodeURIComponent(inviteModalUrl)}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: 42,
+                  borderRadius: 12,
+                  background: "#18181b",
+                  color: "#ffffff",
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  textDecoration: "none",
+                }}
+              >
+                Share on X
+              </a>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
