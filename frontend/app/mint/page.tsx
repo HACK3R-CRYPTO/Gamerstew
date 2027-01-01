@@ -145,7 +145,7 @@ function MintInner() {
   useEffect(() => {
     if (!ready) return;
     if (!connected) {
-      router.replace(`/connect?next=${encodeURIComponent(next)}`);
+      router.replace("/home?signin=1");
     }
   }, [ready, connected, next, router]);
 
