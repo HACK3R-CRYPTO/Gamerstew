@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { adminRead } from "@/lib/server/adminApi";
 import { Card, Grid, GAME_NAME, Heat, Kpi, Page, Problem, Table, addrUrl, num, txUrl, when, C } from "@/components/admin/ui";
+import { CopyButton } from "@/components/admin/CopyButton";
 
 interface Player {
   wallet: string; mint: { username: string | null; at: string; tx_hash: string; token_id: number } | null; user: Record<string, unknown> | null; first_seen: { first_at: string } | null;
@@ -22,7 +23,16 @@ export default async function OnePlayer({ params }: { params: Promise<{ wallet: 
   const byDay = new Map(p.by_day.map((d) => [String(d.day).slice(0, 10), Number(d.games)])); const days = Array.from({ length: 120 }, (_, i) => { const day = new Date(Date.now() - (119 - i) * 86400000).toISOString().slice(0, 10); return { day, value: byDay.get(day) ?? 0 }; });
   const vdate = p.verification?.verified_at ?? p.verification?.first_verified_at;
   return (
-    <Page title={p.mint?.username ? `@${p.mint.username}` : "Player"} sub={p.wallet} right={<span style={{ display: "flex", gap: 14, fontSize: 13.5, flexWrap: "wrap" }}><a href={addrUrl(p.wallet)} target="_blank" rel="noreferrer" style={{ color: C.accent, fontWeight: 700 }}>Celoscan</a><Link href={`/pass/${p.wallet}`} style={{ color: C.accent, fontWeight: 700 }}>Public passport</Link><Link href="/admin/users" style={{ color: C.accent, fontWeight: 700 }}>← All players</Link></span>}>
+    <Page
+      title={p.mint?.username ? `@${p.mint.username}` : "Player"}
+      sub={
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <code style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13 }}>{p.wallet}</code>
+          <CopyButton text={p.wallet} />
+        </span>
+      }
+      right={<span style={{ display: "flex", gap: 14, fontSize: 13.5, flexWrap: "wrap" }}><a href={addrUrl(p.wallet)} target="_blank" rel="noreferrer" style={{ color: C.accent, fontWeight: 700 }}>Celoscan</a><Link href={`/pass/${p.wallet}`} style={{ color: C.accent, fontWeight: 700 }}>Public passport</Link><Link href="/admin/users" style={{ color: C.accent, fontWeight: 700 }}>← All players</Link></span>}
+    >
       <Grid min={180}>
         <Kpi label="Joined" value={p.mint ? String(p.mint.at).slice(0, 10) : p.first_seen ? String(p.first_seen.first_at).slice(0, 10) : "–"} sub={p.mint ? <>GamePass #{num(p.mint.token_id)} · <Tx h={p.mint.tx_hash} /></> : "No GamePass minted"} />
         <Kpi label="Verified" value={p.verification ? (p.verification.verified ? "Yes" : "No") : "Not checked"} color="#16a34a" sub={vdate ? `since ${String(vdate).slice(0, 10)}` : p.verification?.checked_at ? `checked ${when(p.verification.checked_at)}` : undefined} />

@@ -5,6 +5,7 @@ import { useAccount, useSignMessage } from "wagmi";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMiniPay } from "@/hooks/useMiniPay";
+import SignInSheet from "@/components/SignInSheet";
 import { track } from "@/lib/track";
 import Arena from "./Arena";
 import {
@@ -30,9 +31,10 @@ export default function Tournament() {
   const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const isMiniPay = useIsMiniPay();
-  const { ready, authenticated, getAccessToken } = useAuth();
+  const { ready, authenticated, getAccessToken, login } = useAuth();
   const owner = (authenticated || isMiniPay) && address ? address.toLowerCase() : "";
   const router = useRouter();
+  const [signInOpen, setSignInOpen] = useState(false);
   const token = useRef(getAccessToken);
   const miniProof = useRef<{ wallet: string; sig: string; msg: string; at: number } | null>(null);
   useEffect(() => {
@@ -185,7 +187,7 @@ export default function Tournament() {
   }, [load, ready, isMiniPay]);
   const props = presentation(data);
   const back = () => encodeURIComponent("/tournament" + (inviteCode ? "?invite=" + inviteCode : ""));
-  const signIn = () => router.push("/connect?next=" + back());
+  const signIn = () => setSignInOpen(true);
   let actionLabel: string | undefined;
   let onAction: (() => void) | undefined;
   const isOpen = data?.phase === "registration" || data?.phase === "live";
@@ -244,6 +246,15 @@ export default function Tournament() {
             <button type="button" disabled={current?.busy} style={{color:"#512694",padding:"8px",fontWeight:800,textDecoration:"underline"}} onClick={()=>{forgetInvite();inviteCodeRef.current=null;setInviteCode(null)}}>Remove invite</button>
           </div>
         ):current?.code==="mint_pending"?<a href="/home?ob=1">Finish GamePass setup</a>:null}
+      />
+      <SignInSheet
+        open={signInOpen}
+        onClose={() => setSignInOpen(false)}
+        onPrivyLogin={() => login()}
+        onMagicSuccess={() => {
+          setSignInOpen(false);
+          void load();
+        }}
       />
       {manualLink && code && manualLink.endsWith(code) && (
         <dialog
