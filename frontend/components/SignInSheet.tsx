@@ -60,14 +60,6 @@ export default function SignInSheet({
 
   if (!open || typeof document === "undefined") return null;
 
-  const openGoogleOrWallet = () => {
-    if (busy) return;
-    setError(null);
-    setStatusNote(null);
-    onClose();
-    onPrivyLogin();
-  };
-
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = email.trim().toLowerCase();
@@ -251,35 +243,6 @@ export default function SignInSheet({
                 {busy ? "CHECKING…" : "CONTINUE WITH EMAIL"}
               </button>
             </form>
-
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" }}>
-              <div style={{ flex: 1, height: "1px", background: "rgba(167,139,250,0.22)" }} />
-              <span style={{ fontSize: "10.5px", fontWeight: 700, color: "rgba(221,214,254,0.65)", letterSpacing: "0.08em" }}>
-                OR
-              </span>
-              <div style={{ flex: 1, height: "1px", background: "rgba(167,139,250,0.22)" }} />
-            </div>
-
-            <button
-              type="button"
-              onClick={openGoogleOrWallet}
-              disabled={busy}
-              style={{
-                width: "100%",
-                padding: "12px 14px",
-                borderRadius: "12px",
-                border: "1.5px solid rgba(167,139,250,0.4)",
-                background: "rgba(124, 58, 237, 0.22)",
-                color: "#ede9fe",
-                fontSize: "12.5px",
-                fontWeight: 800,
-                letterSpacing: "0.03em",
-                cursor: busy ? "wait" : "pointer",
-                fontFamily: "inherit",
-              }}
-            >
-              Continue with Google or Wallet
-            </button>
 
             {statusNote && !error && (
               <div
