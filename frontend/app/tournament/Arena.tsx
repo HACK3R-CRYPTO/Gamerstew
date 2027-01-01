@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { HOME_GAMES } from "@/components/home/HomeGames";
 import s from "./arena.module.css";
@@ -274,6 +274,20 @@ function displayTime(value?: string | null) {
   );
 }
 
+function formatCountdown(targetIso?: string | null, nowMs = Date.now()): string | null {
+  if (!targetIso) return null;
+  const target = Date.parse(targetIso);
+  if (!Number.isFinite(target)) return null;
+  const diff = Math.max(0, Math.floor((target - nowMs) / 1000));
+  if (diff <= 0) return null;
+  const d = Math.floor(diff / 86400);
+  const h = Math.floor((diff % 86400) / 3600);
+  const m = Math.floor((diff % 3600) / 60);
+  const sec = diff % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return d > 0 ? `${d}d ${pad(h)}h ${pad(m)}m ${pad(sec)}s` : `${pad(h)}h ${pad(m)}m ${pad(sec)}s`;
+}
+
 export default function Arena({
   phase,
   startAt,
@@ -297,7 +311,15 @@ export default function Arena({
 }: ArenaProps) {
   const [friends, setFriends] = useState(false);
   const [page, setPage] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const rules = useRef<HTMLDetailsElement>(null);
+  const targetIso = phase === "live" ? endAt : phase === "upcoming" ? startAt : null;
+  useEffect(() => {
+    if (!targetIso) return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [targetIso]);
+  const liveClock = formatCountdown(targetIso, nowMs);
   const board = friends ? invites : gameplay;
   const mine = friends ? me?.invites : me?.gameplay;
   const pages = Math.max(1, Math.ceil(board.length / 10));
@@ -334,9 +356,11 @@ export default function Arena({
       ? "Start date to be announced"
       : ended
         ? "Competition closed"
-        : when
-          ? `${live ? "Ends" : "Starts"} ${when}`
-          : "";
+        : liveClock
+          ? `${live ? "Ends in" : "Starts in"} ${liveClock}${when ? ` · ${when}` : ""}`
+          : when
+            ? `${live ? "Ends" : "Starts"} ${when}`
+            : "";
   const showAction = Boolean(onAction && actionLabel);
   const canInvite = Boolean(
     registered && onInvite && (phase === "upcoming" || phase === "live"),

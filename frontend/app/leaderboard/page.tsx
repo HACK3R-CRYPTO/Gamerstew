@@ -25,6 +25,7 @@ import AppHeader from "@/components/AppHeader";
 import AppBottomNav from "@/components/AppBottomNav";
 import EventTeaser from "@/components/EventTeaser";
 import TugTeaser from "@/components/TugTeaser";
+import KickoffTeaser from "@/components/KickoffTeaser";
 import SkillLeaderboardTabs from "@/components/SkillLeaderboardTabs";
 import Link from "next/link";
 import { fetchAllTimeLeaderboard, fetchPlayerAllTimeCombinedStats, type AllTimeEntry } from "@/lib/subgraph";
@@ -801,6 +802,11 @@ export default function EventsPage() {
         {/* LIVE */}
         {tab === "live" && (
           <div style={{ display: "grid", gridTemplateColumns: isDesktop ? "1fr 1fr" : "1fr", gap: 12 }}>
+            {/* 2027 Kickoff 9-day Tournament + Invite Challenge */}
+            <div style={{ gridColumn: isDesktop ? "1 / -1" : "auto" }}>
+              <KickoffTeaser isDesktop={isDesktop} />
+            </div>
+
             {/* Tug of War leads while it is upcoming or live — it is the
                 headline event and the only one with an open window. Both
                 teasers hide themselves once their own window closes, so this

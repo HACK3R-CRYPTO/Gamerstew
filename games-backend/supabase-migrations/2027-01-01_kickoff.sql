@@ -161,4 +161,106 @@ select jsonb_build_object(
 $$;
 revoke all on function public.kickoff_register(text,text,text),public.kickoff_view(text),public.kickoff_lock_schedule() from public,anon,authenticated;
 grant execute on function public.kickoff_register(text,text,text),public.kickoff_view(text) to service_role;
+
+-- Admin-only full tournament & invite challenge analytics (service_role only).
+create or replace function public.admin_kickoff() returns jsonb
+language sql stable security definer set search_path = pg_catalog, public as $$
+with cfg as (
+  select starts_at as start_at, starts_at + interval '216 hours' as end_at, now() as t,
+    array['ladder','rhythm','strike','ladder','rhythm','strike','ladder','rhythm','strike'] as games
+  from public.kickoff_config where singleton
+), window_info as (
+  select *, case when start_at is null then 'draft' when t < start_at then 'registration'
+                 when t < end_at then 'live' else 'ended' end as phase,
+    least(9,greatest(0,1 + floor(extract(epoch from t-start_at)/86400)::int)) as day_no
+  from cfg
+), players as (
+  select e.*, coalesce(nullif(left(m.username,32),''),'Player '||m.token_id,'Player') as display_name
+  from public.kickoff_entries e join public.chain_mints m using(wallet)
+  cross join window_info w where w.end_at is null or e.joined_at < w.end_at
+), plays as (
+  select s.wallet, s.score, case s.game_type when 5 then 'ladder' when 0 then 'rhythm' else 'strike' end as game,
+    1 + floor(extract(epoch from s.at-w.start_at)/86400)::int as d
+  from window_info w join public.chain_scores s
+    on w.start_at is not null and s.at >= w.start_at and s.at < w.end_at and s.at <= w.t
+  join players p using(wallet)
+  where s.at >= p.joined_at and s.game_type in (0,5,6) and s.score>0 and exists (
+    select 1 from public.game_sessions r
+    where r.wallet=s.wallet and r.used and r.computed_score=s.score
+      and r.game=case s.game_type when 5 then 'ladder' when 0 then 'rhythm' else 'strike' end
+      and r.started_at>=w.start_at and r.started_at>=p.joined_at
+      and r.used_at>=r.started_at + interval '5 seconds' and r.used_at < w.end_at
+      and r.used_at <= s.at + interval '1 second'
+      and (lower(r.tx_hash)=lower(s.tx_hash) or (
+        r.tx_hash is null and r.used_at >= s.at - interval '10 minutes'
+        and floor(extract(epoch from r.used_at-w.start_at)/86400)
+          = floor(extract(epoch from s.at-w.start_at)/86400)
+      ))
+  )
+), daily as (
+  select wallet,d,count(distinct game) as types,max(score) filter(where game=w.games[d]) as best
+  from plays cross join window_info w group by wallet,d
+), placed as (
+  select *,rank() over(partition by d order by best desc nulls last) as pos,
+    count(best) over(partition by d) as field_size from daily
+), activity as (
+  select wallet, array_agg(d order by d) as days,
+    sum((case when best is not null then 50 else 0 end)
+       +(case when types=3 then 15 else 0 end)
+       +(case when best is not null and pos<=ceil(field_size/10.0) and (w.day_no>d or w.phase='ended') then 30 else 0 end))
+       + case when count(*)>=7 then 100 else 0 end as points
+  from placed cross join window_info w group by wallet
+), variety as (
+  select wallet,count(distinct game) as kinds from plays group by wallet
+), milestones as (
+  select p.inviter, count(*) as invited, count(a.wallet) as activated,
+    count(*) filter(where v.kinds=3) as variety,
+    count(*) filter(where cardinality(a.days)>=2) as returned,
+    count(*) filter(where cardinality(a.days)>=5) as regular
+  from players p left join activity a using(wallet) left join variety v using(wallet)
+  where p.inviter is not null group by p.inviter
+), totals as (
+  select p.wallet, p.display_name, p.joined_at, p.inviter,
+    coalesce(cardinality(a.days),0) as days_played,
+    coalesce(a.points,0) as gp,
+    coalesce(10*m.activated+5*m.variety+5*m.returned+10*m.regular,0) as ip,
+    coalesce(m.invited,0) as invited, coalesce(m.activated,0) as activated,
+    coalesce(m.variety,0) as variety, coalesce(m.returned,0) as returned, coalesce(m.regular,0) as regular
+  from players p left join activity a using(wallet) left join milestones m on p.wallet=m.inviter
+), by_day as (
+  select d as day, count(distinct wallet)::int as players, count(*)::int as runs
+  from plays group by d order by d
+)
+select jsonb_build_object(
+  'phase', w.phase,
+  'starts_at', w.start_at,
+  'ends_at', w.end_at,
+  'day', w.day_no,
+  'entrants', (select count(*)::int from players),
+  'invited_entrants', (select count(*) filter(where inviter is not null)::int from players),
+  'direct_entrants', (select count(*) filter(where inviter is null)::int from players),
+  'active_players', (select count(*)::int from activity),
+  'qualifying_runs', (select count(*)::int from plays),
+  'runs_today', (select count(*) filter(where d=w.day_no)::int from plays),
+  'total_gameplay_points', (select coalesce(sum(gp),0)::int from totals),
+  'total_invite_points', (select coalesce(sum(ip),0)::int from totals),
+  'milestones', jsonb_build_object(
+    'activated', (select coalesce(sum(activated),0)::int from milestones),
+    'variety', (select coalesce(sum(variety),0)::int from milestones),
+    'returned', (select coalesce(sum(returned),0)::int from milestones),
+    'regular', (select coalesce(sum(regular),0)::int from milestones)
+  ),
+  'daily', coalesce((select jsonb_agg(jsonb_build_object('day',day,'players',players,'runs',runs) order by day) from by_day), '[]'::jsonb),
+  'top_gameplay', coalesce((
+    select jsonb_agg(jsonb_build_object('wallet',wallet,'username',display_name,'points',gp,'days',days_played,'joined_at',joined_at) order by gp desc, joined_at, wallet)
+    from (select * from totals where gp>0 order by gp desc, joined_at, wallet limit 15) t
+  ), '[]'::jsonb),
+  'top_invites', coalesce((
+    select jsonb_agg(jsonb_build_object('wallet',wallet,'username',display_name,'points',ip,'invited',invited,'activated',activated,'variety',variety,'returned',returned,'regular',regular) order by ip desc, invited desc, joined_at, wallet)
+    from (select * from totals where invited>0 order by ip desc, invited desc, joined_at, wallet limit 15) t
+  ), '[]'::jsonb)
+) from window_info w;
+$$;
+revoke all on function public.admin_kickoff() from public,anon,authenticated;
+grant execute on function public.admin_kickoff() to service_role;
 commit;

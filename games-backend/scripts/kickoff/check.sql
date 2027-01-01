@@ -14,6 +14,7 @@ do $$
 begin
   assert not has_function_privilege('anon','kickoff_register(text,text,text)','execute');
   assert not has_function_privilege('authenticated','kickoff_view(text)','execute');
+  assert not has_function_privilege('authenticated','admin_kickoff()','execute');
   assert not has_table_privilege('anon','kickoff_entries','select');
   assert not has_table_privilege('authenticated','kickoff_entries','insert');
   assert not has_table_privilege('service_role','kickoff_config','update');
@@ -109,11 +110,18 @@ begin
 end; $$;
 reset role;
 update kickoff_config set starts_at=starts_at-interval '1 day';
+update kickoff_entries set joined_at=joined_at-interval '1 day';
 update game_sessions set started_at=started_at-interval '1 day',used_at=used_at-interval '1 day';
 update chain_scores set at=at-interval '1 day';
 do $$
+declare ak jsonb;
 begin
   assert kickoff_view(null)->>'phase'='ended';
   assert kickoff_register(wallet(99),null,md5('99'))='closed';
   assert kickoff_view(wallet(1))#>>'{me,gameplayPoints}'='175';
+  ak := admin_kickoff();
+  assert ak->>'phase'='ended';
+  assert (ak->>'entrants')::int = 15;
+  assert (ak->>'invited_entrants')::int = 13;
+  assert (ak->>'total_invite_points')::int = 150;
 end; $$;

@@ -326,6 +326,7 @@ export function createAdmin(deps: AdminDeps) {
         case 'runs': return call('admin_runs', { from_day: r.from, to_day: r.to });
         case 'pot': return call('admin_pot', { from_day: r.from, to_day: r.to });
         case 'freezes': return call('admin_freezes', { from_day: r.from, to_day: r.to });
+        case 'kickoff': return call('admin_kickoff', {});
         case 'push_devices': return ok({ data: deps.announce?.devices ? await deps.announce.devices().catch(() => null) : null });
         case 'announcements': return ok({ data: store.announcements ? await store.announcements(Math.min(lim, 30)) : [] });
         case 'money': return call('admin_money', { from_day: r.from, to_day: r.to });
