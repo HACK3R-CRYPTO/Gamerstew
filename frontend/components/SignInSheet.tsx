@@ -49,16 +49,52 @@ export default function SignInSheet({
   const [busy, setBusy] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Holds the checked email when no Privy account was found, so returning
+   *  Google/Privy players never accidentally create a duplicate Magic wallet. */
+  const [pendingMagicEmail, setPendingMagicEmail] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setError(null);
       setStatusNote(null);
       setBusy(false);
+      setPendingMagicEmail(null);
     }
   }, [open]);
 
   if (!open || typeof document === "undefined") return null;
+
+  const openPrivyDirect = () => {
+    if (busy) return;
+    setError(null);
+    setStatusNote(null);
+    setPendingMagicEmail(null);
+    onClose();
+    onPrivyLogin();
+  };
+
+  const handleConfirmMagic = async () => {
+    if (!pendingMagicEmail || busy) return;
+    setError(null);
+    setStatusNote("Sending Magic login code…");
+    setBusy(true);
+    try {
+      await magic.loginWithEmail(pendingMagicEmail);
+      setBusy(false);
+      setStatusNote(null);
+      setPendingMagicEmail(null);
+      onClose();
+      onMagicSuccess();
+    } catch (err) {
+      setBusy(false);
+      setStatusNote(null);
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Sign-in was cancelled or failed. Try again.",
+      );
+    }
+  };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,19 +111,18 @@ export default function SignInSheet({
       const provider = await lookupProvider(cleaned);
       if (provider === "privy") {
         setStatusNote("Existing account found — opening Privy sign-in…");
-        await new Promise((r) => setTimeout(r, 550));
+        await new Promise((r) => setTimeout(r, 450));
         setBusy(false);
         setStatusNote(null);
         onClose();
         onPrivyLogin();
         return;
       }
-      setStatusNote("New account — sending Magic login code…");
-      await magic.loginWithEmail(cleaned);
+      // Pause for 1-tap confirmation before issuing a Magic code so returning
+      // players who used Google or another email never spin up a duplicate wallet.
       setBusy(false);
       setStatusNote(null);
-      onClose();
-      onMagicSuccess();
+      setPendingMagicEmail(cleaned);
     } catch (err) {
       setBusy(false);
       setStatusNote(null);
@@ -195,54 +230,172 @@ export default function SignInSheet({
 
           {/* Body */}
           <div style={{ padding: "18px 20px 20px", display: "flex", flexDirection: "column", gap: "12px" }}>
-            <form onSubmit={handleEmailSubmit} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              <input
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (error) setError(null);
-                }}
-                disabled={busy}
-                style={{
-                  width: "100%",
-                  boxSizing: "border-box",
-                  padding: "13px 14px",
-                  borderRadius: "12px",
-                  border: "1.5px solid rgba(167,139,250,0.35)",
-                  background: "rgba(10, 3, 30, 0.85)",
-                  color: "#fff",
-                  fontSize: "14px",
-                  fontFamily: "inherit",
-                  outline: "none",
-                }}
-              />
+            {pendingMagicEmail ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div
+                  style={{
+                    padding: "12px 13px",
+                    borderRadius: "12px",
+                    background: "rgba(251, 191, 36, 0.12)",
+                    border: "1px solid rgba(251, 191, 36, 0.42)",
+                    color: "#fef3c7",
+                    fontSize: "12px",
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <div style={{ fontWeight: 800, marginBottom: "4px", color: "#fde68a" }}>
+                    No older account found for {pendingMagicEmail}
+                  </div>
+                  If you already played before with <b>Google</b>, a wallet, or a different email, sign in with Google / Privy below so you don&apos;t create a second empty profile.
+                </div>
 
-              <button
-                type="submit"
-                disabled={busy}
-                style={{
-                  width: "100%",
-                  padding: "13px 16px",
-                  borderRadius: "12px",
-                  border: "1.5px solid rgba(255,255,255,0.35)",
-                  background:
-                    "linear-gradient(160deg, #6ee76e 0%, #22c55e 50%, #15803d 100%)",
-                  color: "#fff",
-                  fontSize: "13px",
-                  fontWeight: 900,
-                  letterSpacing: "0.08em",
-                  cursor: busy ? "wait" : "pointer",
-                  fontFamily: "inherit",
-                  boxShadow: "0 6px 18px -4px rgba(34,197,94,0.5)",
-                }}
-              >
-                {busy ? "CHECKING…" : "CONTINUE WITH EMAIL"}
-              </button>
-            </form>
+                <button
+                  type="button"
+                  onClick={openPrivyDirect}
+                  disabled={busy}
+                  style={{
+                    width: "100%",
+                    padding: "13px 16px",
+                    borderRadius: "12px",
+                    border: "1.5px solid rgba(196, 181, 253, 0.55)",
+                    background: "linear-gradient(160deg, #7c3aed 0%, #5b21b6 100%)",
+                    color: "#fff",
+                    fontSize: "12.5px",
+                    fontWeight: 900,
+                    letterSpacing: "0.06em",
+                    cursor: busy ? "wait" : "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  I ALREADY HAVE AN ACCOUNT (GOOGLE / PRIVY)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleConfirmMagic}
+                  disabled={busy}
+                  style={{
+                    width: "100%",
+                    padding: "12px 16px",
+                    borderRadius: "12px",
+                    border: "1.5px solid rgba(255,255,255,0.3)",
+                    background:
+                      "linear-gradient(160deg, #6ee76e 0%, #22c55e 50%, #15803d 100%)",
+                    color: "#fff",
+                    fontSize: "12.5px",
+                    fontWeight: 900,
+                    letterSpacing: "0.06em",
+                    cursor: busy ? "wait" : "pointer",
+                    fontFamily: "inherit",
+                    boxShadow: "0 6px 18px -4px rgba(34,197,94,0.45)",
+                  }}
+                >
+                  {busy ? "SENDING CODE…" : "SEND MAGIC CODE (NEW / MAGIC ACCOUNT)"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (busy) return;
+                    setPendingMagicEmail(null);
+                    setError(null);
+                  }}
+                  disabled={busy}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "rgba(221,214,254,0.8)",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: busy ? "wait" : "pointer",
+                    padding: "4px 0 0",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  ← Try a different email
+                </button>
+              </div>
+            ) : (
+              <>
+                <form onSubmit={handleEmailSubmit} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    disabled={busy}
+                    style={{
+                      width: "100%",
+                      boxSizing: "border-box",
+                      padding: "13px 14px",
+                      borderRadius: "12px",
+                      border: "1.5px solid rgba(167,139,250,0.35)",
+                      background: "rgba(10, 3, 30, 0.85)",
+                      color: "#fff",
+                      fontSize: "14px",
+                      fontFamily: "inherit",
+                      outline: "none",
+                    }}
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    style={{
+                      width: "100%",
+                      padding: "13px 16px",
+                      borderRadius: "12px",
+                      border: "1.5px solid rgba(255,255,255,0.35)",
+                      background:
+                        "linear-gradient(160deg, #6ee76e 0%, #22c55e 50%, #15803d 100%)",
+                      color: "#fff",
+                      fontSize: "13px",
+                      fontWeight: 900,
+                      letterSpacing: "0.08em",
+                      cursor: busy ? "wait" : "pointer",
+                      fontFamily: "inherit",
+                      boxShadow: "0 6px 18px -4px rgba(34,197,94,0.5)",
+                    }}
+                  >
+                    {busy ? "CHECKING…" : "CONTINUE WITH EMAIL"}
+                  </button>
+                </form>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" }}>
+                  <div style={{ flex: 1, height: "1px", background: "rgba(167,139,250,0.22)" }} />
+                  <span style={{ fontSize: "10.5px", fontWeight: 700, color: "rgba(221,214,254,0.65)", letterSpacing: "0.08em" }}>
+                    OR
+                  </span>
+                  <div style={{ flex: 1, height: "1px", background: "rgba(167,139,250,0.22)" }} />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={openPrivyDirect}
+                  disabled={busy}
+                  style={{
+                    width: "100%",
+                    padding: "11px 14px",
+                    borderRadius: "12px",
+                    border: "1.5px solid rgba(167,139,250,0.4)",
+                    background: "rgba(124, 58, 237, 0.22)",
+                    color: "#ede9fe",
+                    fontSize: "12px",
+                    fontWeight: 800,
+                    letterSpacing: "0.04em",
+                    cursor: busy ? "wait" : "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Returning player? Sign in with Google / Privy
+                </button>
+              </>
+            )}
 
             {statusNote && !error && (
               <div
