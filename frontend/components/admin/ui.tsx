@@ -11,11 +11,11 @@ export const dayOf = (v: string | null | undefined) => (v ? String(v).slice(0, 1
 export const txUrl = (h: string) => `https://celoscan.io/tx/${h}`;
 export const addrUrl = (a: string) => `https://celoscan.io/address/${a}`;
 
-export function Page({ title, sub, children, right }: { title: string; sub?: string; children: ReactNode; right?: ReactNode }) {
+export function Page({ title, sub, children, right }: { title: string; sub?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
-        <div><h1 style={{ margin: 0, fontFamily: '"Melon Pop", "Fredoka", system-ui, sans-serif', fontSize: 28, color: C.ink, fontWeight: 400 }}>{title}</h1>{sub && <p style={{ margin: "4px 0 0", color: C.dim, fontSize: 14 }}>{sub}</p>}</div>
+        <div><h1 style={{ margin: 0, fontFamily: '"Melon Pop", "Fredoka", system-ui, sans-serif', fontSize: 28, color: C.ink, fontWeight: 400 }}>{title}</h1>{sub && <div style={{ margin: "4px 0 0", color: C.dim, fontSize: 14 }}>{sub}</div>}</div>
         {right}
       </div>
       {children}
