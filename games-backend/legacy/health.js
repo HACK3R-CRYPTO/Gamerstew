@@ -15,6 +15,10 @@ function* (core) {
   yield; // every part's shared names exist before any part runs
 
 // ─── GET /health ────────────────────────────────────────────────────────────
+core.platform.registerKickoffRoutes(core.app, {
+  db: core.supabaseAdmin, identity: (wallet) => core.isVerifiedStrict(wallet),
+}, { secret: core.requireSecret, limiter: core.gameSubmitLimiter });
+
 // Which Rhythm Rush songs this server can score. The game asks before offering
 // any song beyond the original, so a newer game talking to an older server
 // never lets someone play a song that would be replayed against the wrong chart.

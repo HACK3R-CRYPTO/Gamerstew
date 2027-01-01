@@ -25,6 +25,7 @@ import AppHeader from "@/components/AppHeader";
 import AppBottomNav from "@/components/AppBottomNav";
 import EventTeaser from "@/components/EventTeaser";
 import TugTeaser from "@/components/TugTeaser";
+import KickoffTeaser from "@/components/KickoffTeaser";
 import SkillLeaderboardTabs from "@/components/SkillLeaderboardTabs";
 import Link from "next/link";
 import { fetchAllTimeLeaderboard, fetchPlayerAllTimeCombinedStats, type AllTimeEntry } from "@/lib/subgraph";
@@ -742,6 +743,9 @@ export default function EventsPage() {
           <h2 style={{ fontFamily: T.display, fontSize: isDesktop ? 32 : 24, color: T.ink, margin: "4px 0 0", letterSpacing: "-0.01em" }}>Rankings</h2>
           <p style={{ fontFamily: T.body, fontSize: 14, color: T.inkDim, margin: "6px 0 0", lineHeight: 1.45 }}>See who is on top this week, game by game.</p>
         </div>
+
+        {/* 2027 Kickoff Tournament · visible immediately on Ranks above the tabs */}
+        <KickoffTeaser isDesktop={isDesktop} />
 
         {/* Private Sprint · only rendered when the backend confirms this wallet
             is on the roster (or is the host). Invisible to everyone else. */}

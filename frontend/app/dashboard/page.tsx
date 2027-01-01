@@ -18,6 +18,7 @@ import InstallPrompt from "@/components/InstallPrompt";
 import WhatsNewModal from "@/components/WhatsNewModal";
 import { DecemberSnow } from "@/components/DecemberDecor";
 import PotCard from "@/components/home/PotCard";
+import KickoffTeaser from "@/components/KickoffTeaser";
 import StreakFlame from "@/components/StreakFlame";
 import FriendsStrip from "@/components/home/FriendsStrip";
 import LiveNow from "@/components/home/LiveNow";
@@ -620,6 +621,7 @@ export default function DashboardPage() {
           )}
         </div>
 
+        <KickoffTeaser compact />
         {/* today's pot: shown only while the pot is switched on */}
         <PotCard />
         {/* who is online right now, and a way into friends */}
