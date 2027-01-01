@@ -621,7 +621,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <KickoffTeaser isDesktop={isDesktop} />
+        <KickoffTeaser compact />
         {/* today's pot: shown only while the pot is switched on */}
         <PotCard />
         {/* who is online right now, and a way into friends */}

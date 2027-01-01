@@ -67,7 +67,7 @@ function MiniTrophyArt() {
   );
 }
 
-export default function KickoffTeaser({ isDesktop }: { isDesktop?: boolean }) {
+export default function KickoffTeaser({ isDesktop, compact = false }: { isDesktop?: boolean; compact?: boolean }) {
   const [data, setData] = useState<KickoffSummary | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -101,6 +101,74 @@ export default function KickoffTeaser({ isDesktop }: { isDesktop?: boolean }) {
     : isOpen
       ? "REGISTRATION OPEN · 9-DAY EVENT"
       : "2027 KICKOFF · 9-DAY EVENT";
+
+  // Compact single-row bar for Home (/dashboard) so it NEVER competes with
+  // the Stack Tower PLAY hero card right below it.
+  if (compact) {
+    return (
+      <Link
+        href="/tournament"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          padding: "11px 14px",
+          borderRadius: 18,
+          textDecoration: "none",
+          color: "#22104f",
+          background: "linear-gradient(95deg, #ffffff 0%, #faf5ff 68%, #fefce8 100%)",
+          border: "1px solid rgba(109, 40, 217, 0.16)",
+          boxShadow: "0 8px 20px -14px rgba(76, 29, 149, 0.25)",
+        }}
+      >
+        <div
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 12,
+            background: "linear-gradient(145deg, #fef08a, #f59e0b)",
+            display: "grid",
+            placeItems: "center",
+            flexShrink: 0,
+            boxShadow: "0 3px 0 #b45309",
+          }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#220b52" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
+            <path d="M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3q0 7 5 7M17 5h4q0 7-5 7M12 14v5m-5 2q5-4 10 0Z" />
+          </svg>
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <strong style={{ fontFamily: '"Melon Pop", "Fredoka", system-ui, sans-serif', fontSize: 16, lineHeight: 1.1, color: "#22104f" }}>
+              2027 Kickoff
+            </strong>
+            <span
+              style={{
+                fontSize: 10,
+                fontWeight: 800,
+                padding: "2px 7px",
+                borderRadius: 999,
+                background: isLive ? "#dcfce7" : "#ede9fe",
+                color: isLive ? "#15803d" : "#5b21b6",
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+              }}
+            >
+              {isLive ? `Day ${data?.day || 1}/9` : "9-Day Event"}
+            </span>
+          </div>
+          <div style={{ fontSize: 12.5, color: "rgba(34,16,79,0.68)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {parts
+              ? `${isLive ? "Ends in" : "Starts in"} ${parts.d > 0 ? `${parts.d}d ` : ""}${parts.h}:${parts.m}:${parts.s} · Gameplay & Invites`
+              : "Gameplay & Invite leaderboards · Free entry"}
+          </div>
+        </div>
+        <span aria-hidden="true" style={{ fontSize: 18, fontWeight: 800, color: "#6d28d9", flexShrink: 0 }}>
+          ›
+        </span>
+      </Link>
+    );
+  }
 
   return (
     <Link href="/tournament" className="kt-card" style={{ textDecoration: "none", display: "block" }}>
