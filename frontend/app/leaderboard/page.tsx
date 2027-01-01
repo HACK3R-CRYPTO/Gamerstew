@@ -744,6 +744,9 @@ export default function EventsPage() {
           <p style={{ fontFamily: T.body, fontSize: 14, color: T.inkDim, margin: "6px 0 0", lineHeight: 1.45 }}>See who is on top this week, game by game.</p>
         </div>
 
+        {/* 2027 Kickoff Tournament · visible immediately on Ranks above the tabs */}
+        <KickoffTeaser isDesktop={isDesktop} />
+
         {/* Private Sprint · only rendered when the backend confirms this wallet
             is on the roster (or is the host). Invisible to everyone else. */}
         {sprintAllowed && (
@@ -802,11 +805,6 @@ export default function EventsPage() {
         {/* LIVE */}
         {tab === "live" && (
           <div style={{ display: "grid", gridTemplateColumns: isDesktop ? "1fr 1fr" : "1fr", gap: 12 }}>
-            {/* 2027 Kickoff 9-day Tournament + Invite Challenge */}
-            <div style={{ gridColumn: isDesktop ? "1 / -1" : "auto" }}>
-              <KickoffTeaser isDesktop={isDesktop} />
-            </div>
-
             {/* Tug of War leads while it is upcoming or live — it is the
                 headline event and the only one with an open window. Both
                 teasers hide themselves once their own window closes, so this

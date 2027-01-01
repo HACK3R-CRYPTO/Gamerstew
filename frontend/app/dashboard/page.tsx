@@ -18,6 +18,7 @@ import InstallPrompt from "@/components/InstallPrompt";
 import WhatsNewModal from "@/components/WhatsNewModal";
 import { DecemberSnow } from "@/components/DecemberDecor";
 import PotCard from "@/components/home/PotCard";
+import KickoffTeaser from "@/components/KickoffTeaser";
 import StreakFlame from "@/components/StreakFlame";
 import FriendsStrip from "@/components/home/FriendsStrip";
 import LiveNow from "@/components/home/LiveNow";
@@ -620,13 +621,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <Link href="/tournament" style={{ display: "flex", alignItems: "center", gap: 12, background: "linear-gradient(110deg,#261151,#54219e)", color: "#fff", padding: "13px 18px", borderRadius: 18, textDecoration: "none" }}>
-          <svg width="29" height="29" viewBox="0 0 24 24" fill="none" stroke="#ffda74" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
-            <path d="M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3q0 7 5 7M17 5h4q0 7-5 7M12 14v5m-5 2q5-4 10 0Z" />
-          </svg>
-          <span style={{ flex: 1 }}><strong style={{ fontFamily:T.display, fontSize:19 }}>2027 Kickoff</strong><span style={{ display:"block",fontSize:13,color:"#eee2ff" }}>9 days · Gameplay and invite standings</span></span>
-          <span aria-hidden="true" style={{fontSize:22}}>→</span>
-        </Link>
+        <KickoffTeaser isDesktop={isDesktop} />
         {/* today's pot: shown only while the pot is switched on */}
         <PotCard />
         {/* who is online right now, and a way into friends */}
