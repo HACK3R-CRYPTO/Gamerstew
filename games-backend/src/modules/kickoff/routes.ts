@@ -61,9 +61,30 @@ export async function kickoff(deps: Dependencies, action: Action, input: Record<
   }
 }
 
+// Only anonymous reads share a snapshot. Never cache registrations or viewer data.
+export function publicBoard(deps: Dependencies, now = Date.now) {
+  type Result = Awaited<ReturnType<typeof kickoff>>;
+  let snapshot: Result | undefined;
+  let expires = 0;
+  let pending: Promise<Result> | undefined;
+  return () => {
+    if (snapshot && now() < expires) return Promise.resolve(snapshot);
+    if (pending) return pending;
+    pending = kickoff(deps, 'public', {}).then(result => {
+      if (result.status !== 200) return result;
+      const safe = { status: 200, body: { ...result.body, me: null } };
+      snapshot = safe;
+      expires = now() + 5000;
+      return safe;
+    }).finally(() => { pending = undefined; });
+    return pending;
+  };
+}
+
 export function registerKickoffRoutes(app: Application, deps: Dependencies, gates: { secret: RequestHandler; limiter: RequestHandler }) {
+  const board = publicBoard(deps);
   const handle = (action: Action): RequestHandler => async (req, res) => {
-    const result = await kickoff(deps, action, req.body ?? {});
+    const result = action === "public" ? await board() : await kickoff(deps, action, req.body ?? {});
     res.set('Cache-Control', 'private, no-store').status(result.status).json(result.body);
   };
   app.get('/api/kickoff', handle('public'));

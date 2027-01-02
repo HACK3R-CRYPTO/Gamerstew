@@ -1,0 +1,156 @@
+.wrap {
+  width: min(100%, 1024px);
+  margin: auto;
+  padding: max(14px, env(safe-area-inset-top)) 16px
+    max(60px, env(safe-area-inset-bottom));
+}
+.wrap button {
+  min-height: 44px;
+}
+.layout,
+.identity,
+.records,
+.stats {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+.layout {
+  margin-top: 14px;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 32px;
+  overflow-wrap: anywhere;
+}
+.stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  color: white;
+  box-shadow:
+    0 5px #351569,
+    0 16px 26px -16px #43207899;
+  padding: 18px;
+  text-align: center;
+  margin-bottom: 5px;
+}
+.scene,
+.hero::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.hero::before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(
+    #22105466,
+    transparent 33%,
+    #210b54e8 76%,
+    #190b44
+  );
+}
+.tag {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-weight: 850;
+  background: #1c0b49ad;
+  border: 1px solid #fff5;
+  border-radius: 20px;
+  width: fit-content;
+  padding: 6px 12px;
+}
+.pet {
+  display: block;
+  width: clamp(110px, 29vw, 156px);
+  margin: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  filter: drop-shadow(0 9px 6px #1b064a96);
+}
+.hero h1,
+.records h2,
+.row strong {
+  font:
+    32px/1.15 "Melon Pop",
+    system-ui;
+}
+.hero h1 {
+  text-shadow: 0 3px 5px #170a41;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 750;
+}
+.tags span {
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #ffe391;
+  color: #422552;
+}
+.tags span + span {
+  background: #ccffed;
+  color: #07503e;
+}
+.tags small {
+  font-size: 13px;
+}
+.sheet {
+  background: white;
+  border: 1px solid #e1d7fa;
+  border-radius: 20px;
+  box-shadow: 0 10px 26px -20px #45298b;
+  padding: 0 14px;
+}
+.records h2 {
+  font-size: 25px;
+  margin-bottom: 10px;
+}
+.row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 19% 1fr auto;
+  gap: 10px;
+  font-size: 14px;
+  padding: 11px 0;
+}
+.row + .row {
+  border-top: 1px solid #eee9fa;
+}
+.row span {
+  aspect-ratio: 1.42;
+  background-size: cover;
+  border-radius: 10px;
+}
+.row strong {
+  font-size: 20px;
+  color: #5925be;
+  max-width: 10ch;
+}
+@media (max-width: 780px) {
+  .wrap {
+    max-width: 560px;
+  }
+  .layout {
+    grid-template-columns: 100%;
+    gap: 24px;
+  }
+  .row strong {
+    font-size: 18px;
+  }
+}

@@ -53,6 +53,7 @@ begin
 end; $$;
 reset role;
 
+\ir ../../supabase-migrations/2027-01-01_kickoff.sql
 -- Advance fixtures to day nine. Only the test DB owner can do this.
 alter table kickoff_config disable trigger kickoff_schedule;
 update kickoff_config set starts_at=date_trunc('second', now())-interval '8 days 1 hour';
@@ -102,6 +103,9 @@ begin
   assert v#>>'{me,invitePoints}'='150';
   assert v#>>'{me,inviteRank}'='1';
   assert v#>>'{me,returned}'='1' and v#>>'{me,regular}'='1' and v#>>'{me,variety}'='1';
+  assert jsonb_array_length(v#>'{me,friends}')=13;
+  assert v#>'{me,friends,0}'='{"days":7,"games":3}'::jsonb;
+  assert z#>'{me,friends}'='[]'::jsonb;
   assert z#>>'{me,gameplayPoints}'='420',z::text;
   assert z#>>'{me,gameplayRank}'='1';
   assert z#>>'{me,inviteRank}' is null;
@@ -125,3 +129,24 @@ begin
   assert (ak->>'invited_entrants')::int = 13;
   assert (ak->>'total_invite_points')::int = 150;
 end; $$;
+
+-- Uncapped invite board. Duplicate scores cannot earn milestones twice.
+begin;
+insert into chain_mints select wallet(i),'Player '||i,i,starts_at-interval '1 day'
+  from kickoff_config, generate_series(101,151) i;
+insert into kickoff_entries(wallet,code,inviter,joined_at)
+  select wallet(i),md5(i::text),case when i>101 then wallet(101) end,starts_at-interval '1 hour'
+  from kickoff_config,generate_series(101,151) i;
+select count(record_run(i,d,g,10)) from generate_series(102,151) i,generate_series(1,5) d,unnest(array[0,5,6,6]) g;
+set local role service_role;
+do $$
+declare m jsonb:=kickoff_view(wallet(101))->'me';
+begin
+  assert m->>'invitePoints'='1500';
+  assert m->>'gameplayPoints'='0';
+  assert jsonb_array_length(m->'friends')=50;
+  assert not exists(select 1 from jsonb_array_elements(m->'friends') f where f <> '{"days":5,"games":3}'::jsonb);
+  assert kickoff_view(wallet(102))#>>'{me,invitePoints}'='0';
+  assert not (kickoff_view(null)::text like '%"friends"%');
+end; $$;
+rollback;

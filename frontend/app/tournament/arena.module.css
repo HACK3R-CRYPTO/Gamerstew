@@ -531,28 +531,30 @@
       ),
       linear-gradient(140deg, #200949, #3f188d 78%, #230c58);
   }
+  .banner {
+    display:grid;
+    align-items:center;
+    grid-template-columns:54% 46%;
+    margin-bottom:12px;
+  }
   .art {
-    top: 0;
-    right: -5%;
-    transform: none;
-    width: min(57%, 240px);
+    position:static;
+    transform:none;
+    width:115%;
+    height:auto;
+    grid-column:2;
+    grid-row:1;
+    justify-self:center;
   }
   .hero h1 {
-    font-size: clamp(35px, 11.6vw, 56px);
-    line-height: 1;
-    margin: 10px 0 20px;
+    font-size:clamp(34px,10.8vw,58px);
+    line-height:1;
+    margin:10px 0 0;
   }
-  .hero em {
-    display: block;
-  }
-  .eyebrow {
-    font-size: 10px;
-  }
-  .hero p {
-    max-width: 100%;
-    font-size: 14px;
-    text-shadow: 0 1px 3px #17085f;
-  }
+  .hero em {display:block}
+  .eyebrow {font-size:10px;letter-spacing:.07em;line-height:1.35}
+  .eyebrow i {flex-shrink:0}
+  .hero p {max-width:none;font-size:15px}
   .actions {
     margin-top: 15px;
     font-size: 13px;
@@ -588,44 +590,17 @@
     font-size: clamp(20px, 5.8vw, 26px);
   }
   .cards {
-    gap: 8px;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:12px;
   }
   .game {
-    padding: 0;
-    display: block;
-    border-radius: 15px;
-    background: white;
-    color: var(--ink);
-    box-shadow: 0 3px #cebaf7;
+    padding:12px;
+    min-height:145px;
+    border-radius:18px;
   }
-  .game > div {
-    height: clamp(72px, 21vw, 114px);
-    position: relative;
-    z-index: auto;
-  }
-  .game > div:before {
-    display: none;
-  }
-  .game b {
-    font-size: 10px;
-    border-radius: 6px;
-    right: 4px;
-    top: 4px;
-    padding: 2px 6px;
-  }
-  .game section {
-    padding: 10px 3px;
-    text-align: center;
-  }
-  .game strong {
-    font-size: clamp(12px, 3.5vw, 19px);
-    text-shadow: none;
-  }
-  .game span {
-    font-size: clamp(10px, 2.7vw, 13px);
-    color: var(--muted);
-    margin-top: 3px;
-  }
+  .game strong {font-size:20px}
+  .game span {font-size:12px}
+  .game > div:before {background:linear-gradient(transparent 25%,#130733ec 79%)}
   .standings,
   .games,
   .details,
@@ -651,27 +626,42 @@
     border-radius: 19px;
   }
 }
-@media (min-width: 455px) and (max-width: 670px) {
-  .hero p {
-    max-width: 52%;
+.timing {display:grid;gap:2px;font-variant-numeric:tabular-nums}
+.timing span+span {color:#e5dafa;font-size:13px}
+@media(max-width:560px){
+  .cards {
+    margin-inline:-14px;
+    padding:4px 14px 12px;
+    overflow-x:auto;
+    scroll-padding-inline:14px;
+    scroll-snap-type:x mandatory;
+    grid-template-columns:repeat(3, min(65vw,235px));
+    scrollbar-width:thin;
   }
+  .game {scroll-snap-align:start}
+  .game:last-child {scroll-snap-align:end}
 }
-
+@media(min-width:671px){
+  .actions {max-width:55%}
+  .hero h1 {font-size:clamp(45px,6.3vw,73px)}
+}
 .caption {
   font-size: 13px;
   color: var(--muted);
   margin-bottom: 14px;
 }
-@media (max-width: 454px) {
-  .hero h1 {
-    margin-bottom: max(20px, calc(18vw - 49px));
-  }
-  .art {
-    max-height: calc(23.2vw + 64px);
-  }
-}
-@media (min-width: 671px) and (max-width: 760px) {
-  .hero h1 {
-    font-size: 48px;
-  }
+.friends {margin-top:14px}
+.friends summary {cursor:pointer;font-weight:800;color:#5b21b6;padding:12px 0}
+.friend {padding:12px 0;border-top:1px solid #e6dff5}
+.friend > div {display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.friend strong {color:#5b21b6}
+.friend > div + div {justify-content:flex-start;margin-top:8px}
+.friend span {font-weight:700;font-size:12px;background:#f0ebfc;color:#55496d;border-radius:8px;padding:5px 8px}
+.friend span[data-earned="true"] {color:#006442;background:#d6f9e9}
+
+.skeleton { display:grid; gap:20px; padding:16px 0; }
+.skeleton span {
+  height:32px;
+  background:linear-gradient(to right,#ece6fa 10%,transparent 10% 15%,#f2eefb 15% 64%,transparent 64% 80%,#ece6fa 80%);
+  border-radius:9px;
 }

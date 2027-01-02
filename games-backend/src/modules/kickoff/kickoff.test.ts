@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { draft, kickoff } from './routes';
+import { draft, kickoff, publicBoard } from './routes';
 
 const W1 = '0x1111111111111111111111111111111111111111';
 const INV = 'a'.repeat(32);
@@ -99,3 +99,26 @@ test('kickoff rejects malformed invite codes and propagates invalid_invite / min
   assert.strictEqual((pending.body as { code: string }).code, 'mint_pending');
 });
 
+
+test('1000 simultaneous public reads share one query, expire, and never share private data', async () => {
+  const { deps, calls } = fakeDeps({phase:'live', registered:true});
+  let clock = 0;
+  const get = publicBoard(deps, () => clock);
+  const results = await Promise.all(Array.from({length:1000}, () => get()));
+  assert.equal(calls.length,1);
+  assert.ok(results.every(r => r.status === 200 && 'me' in r.body && r.body.me === null));
+  const personal = await kickoff(deps,'view',{wallet:W1});
+  assert.ok('me' in personal.body && personal.body.me);
+  assert.deepEqual(await get(),results[0]);
+  assert.equal(calls.length,2);
+  clock = 5001;
+  await get();
+  assert.equal(calls.length,3);
+});
+test('failed board reads can immediately retry', async () => {
+  const { deps, calls } = fakeDeps({rpcErrorCode:'500'});
+  const get = publicBoard(deps);
+  assert.equal((await get()).status,503);
+  await get();
+  assert.equal(calls.length,2);
+});

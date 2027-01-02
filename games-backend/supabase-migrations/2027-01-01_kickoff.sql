@@ -155,6 +155,14 @@ select jsonb_build_object(
       'registered',r.wallet is not null,'name',r.display_name,'code',r.code,
       'gameplayPoints',coalesce(r.gp,0),'invitePoints',coalesce(r.ip,0),'gameplayRank',r.gr,'inviteRank',r.ir,
       'days',coalesce(r.days,'{}'::int[]),'gamesToday',coalesce(r.today,'{}'::text[]),
+      -- Private per-friend progress in stable join order. No identities, codes or timestamps.
+      'friends',coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'games',coalesce(v.kinds,0),'days',coalesce(cardinality(a.days),0)
+        ) order by f.joined_at,f.wallet)
+        from players f left join activity a using(wallet) left join variety v using(wallet)
+        where f.inviter=r.wallet
+      ),'[]'::jsonb),
       'invited',coalesce(r.invited,0),'activated',coalesce(r.activated,0),'variety',coalesce(r.variety,0),
       'returned',coalesce(r.returned,0),'regular',coalesce(r.regular,0)) end
 ) from window_info w left join ranked r on r.wallet=viewer;

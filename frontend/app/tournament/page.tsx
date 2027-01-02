@@ -27,19 +27,24 @@ type State = {
 const retry =
   "Couldn’t refresh the tournament. Check your connection and try again.";
 
+// Never keep a signed-in response between page visits.
+let publicPreview: {data:EventData; until:number} | undefined;
+
 export default function Tournament() {
   const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const isMiniPay = useIsMiniPay();
-  const { ready, authenticated, getAccessToken, login } = useAuth();
+  const { authenticated, getAccessToken, login } = useAuth();
   const owner = (authenticated || isMiniPay) && address ? address.toLowerCase() : "";
   const router = useRouter();
   const [signInOpen, setSignInOpen] = useState(false);
+  const signer = useRef(signMessageAsync);
   const token = useRef(getAccessToken);
   const miniProof = useRef<{ wallet: string; sig: string; msg: string; at: number } | null>(null);
   useEffect(() => {
+    signer.current = signMessageAsync;
     token.current = getAccessToken;
-  }, [getAccessToken]);
+  }, [getAccessToken, signMessageAsync]);
   const [state, setState] = useState<State>({ owner: "" });
   const [inviteModalUrl, setInviteModalUrl] = useState("");
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -69,13 +74,17 @@ export default function Tournament() {
       }
       inviteCodeRef.current=invite;
       if (register || requestMiniView) update({ busy: true, error: undefined, notice: undefined });
+      let signing = false;
+      let deadline: ReturnType<typeof setTimeout> | undefined;
       try {
         const headers: Record<string, string> = {};
         if (owner) {
           if (isMiniPay && !authenticated) {
             if (register) {
-              const msg = `GameArena|kickoff|register|${Date.now()}`;
-              const sig = await signMessageAsync({ message: msg });
+              const msg = `GameArena|kickoff|register|${Date.now()}|${invite && !withoutInvite ? invite : "direct"}`;
+              signing = true;
+              const sig = await signer.current({ message: msg });
+              signing = false;
               headers["x-minipay-sig"] = sig;
               headers["x-minipay-msg"] = msg;
             } else {
@@ -94,7 +103,9 @@ export default function Tournament() {
               } else if (requestMiniView) {
                 const nowMs = Date.now();
                 const msg = `GameArena|kickoff|view|${nowMs}`;
-                const sig = await signMessageAsync({ message: msg });
+                signing = true;
+                const sig = await signer.current({ message: msg });
+                signing = false;
                 const proofObj = { wallet: owner, sig, msg, at: nowMs };
                 miniProof.current = proofObj;
                 try { sessionStorage.setItem("kickoff-minipay-view", JSON.stringify(proofObj)); } catch { /* ignore */ }
@@ -103,7 +114,13 @@ export default function Tournament() {
               }
             }
           } else {
-            const proof = await token.current();
+            let timeout: ReturnType<typeof setTimeout> | undefined;
+            const proof = await Promise.race([
+              token.current(),
+              new Promise<never>((_,reject) => {
+                timeout = setTimeout(() => reject(new Error("Session timeout")), 7000);
+              }),
+            ]).finally(() => clearTimeout(timeout));
             if (!proof) {
               update({
                 status: 401,
@@ -121,11 +138,15 @@ export default function Tournament() {
           }
         } else if (register) return;
         const usePost = Boolean(headers.authorization || headers["x-minipay-sig"]);
+        if (controller.signal.aborted) return;
+        const network = new AbortController();
+        controller.signal.addEventListener("abort", () => network.abort(), {once:true});
+        deadline = setTimeout(() => network.abort(), usePost ? 18000 : 9000);
         const response = await fetch("/api/kickoff", {
           method: usePost ? "POST" : "GET",
           headers,
           cache: "no-store",
-          signal: controller.signal,
+          signal: network.signal,
         });
         const body = await response.json();
         if (controller.signal.aborted) return;
@@ -136,6 +157,9 @@ export default function Tournament() {
             code: body.code,
           });
           return;
+        }
+        if (!usePost && body.me === null) {
+          publicPreview = {data: body, until: Date.now()+30000};
         }
         if (body.me?.registered && invite) {
           forgetInvite();
@@ -160,23 +184,28 @@ export default function Tournament() {
           };
         });
       } catch {
-        update({ error: retry, status: 503 });
+        update(signing ? {error:"Signing was cancelled or unavailable. Copy this link into your browser and sign in there.", code:withoutInvite?"browser-direct":"browser", status:503} : { error: retry, status: 503 });
       } finally {
+        clearTimeout(deadline);
         if (active.current === controller) {
           active.current = null;
           update({ busy: false });
         }
       }
     },
-    [owner, isMiniPay, authenticated, signMessageAsync],
+    [owner, isMiniPay, authenticated],
   );
   useEffect(() => {
-    if (!ready && !isMiniPay) return;
+
+    const preview = publicPreview;
+    if (preview && preview.until>Date.now()) {
+      setState(prev => prev.owner===owner && prev.data ? prev : {owner,data:preview.data});
+    }
     const refresh = () => {
       if (!document.hidden) void load();
     };
     const timer = setTimeout(refresh, 0);
-    const interval = setInterval(refresh, 60000);
+    const interval = setInterval(refresh, 55000 + Math.random() * 10000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       clearTimeout(timer);
@@ -185,7 +214,7 @@ export default function Tournament() {
       active.current?.abort();
       active.current = null;
     };
-  }, [load, ready, isMiniPay]);
+  }, [load,owner]);
   const props = presentation(data);
   const back = () => encodeURIComponent("/tournament" + (inviteCode ? "?invite=" + inviteCode : ""));
   const signIn = () => setSignInOpen(true);
@@ -257,7 +286,10 @@ export default function Tournament() {
         busy={current?.busy}
         error={current?.error}
         notice={current?.notice}
-        inviteChoice={inviteCode && isOpen && !props.registered && current?.code!=="invalid_invite" ? (
+        inviteChoice={(current?.code==="browser" || current?.code==="browser-direct") ? (
+          <input aria-label="Tournament link for browser" readOnly style={{width:"100%",padding:12}}
+            onFocus={e=>e.target.select()} value={"https://gamearenahq.xyz/tournament"+(inviteCode && current?.code==="browser" ? "?invite="+inviteCode : "")} />
+        ) : inviteCode && isOpen && !props.registered && current?.code!=="invalid_invite" ? (
           <div style={{background:"#fff9e6",borderRadius:16,padding:"12px 18px",color:"#452905",fontSize:14}}>
             Your inviter can earn points when you play. Your game score stays yours.{" "}
             <button type="button" disabled={current?.busy} style={{color:"#512694",padding:"8px",fontWeight:800,textDecoration:"underline"}} onClick={()=>{forgetInvite();inviteCodeRef.current=null;setInviteCode(null)}}>Remove invite</button>
@@ -273,7 +305,7 @@ export default function Tournament() {
           void load();
         }}
       />
-      {inviteModalUrl && code && (
+      {inviteModalUrl && code && inviteModalUrl.endsWith(code) && (
         <div
           role="dialog"
           aria-modal="true"

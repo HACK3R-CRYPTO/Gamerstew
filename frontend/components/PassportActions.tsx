@@ -10,6 +10,7 @@
 // It also banks any ?ref on THIS page into the existing referral store, since
 // a shared passport link is exactly where new players land first.
 
+import { passportCard, type CardStats } from "@/lib/passportCard";
 import AddFriendButton from "@/components/AddFriendButton";
 import { useEffect, useMemo, useState } from "react";
 import { useAccount } from "wagmi";
@@ -24,7 +25,7 @@ const T = {
   body: 'ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif',
 };
 
-export default function PassportActions({ address, name, refCode }: { address: string; name: string; refCode?: string | null }) {
+export default function PassportActions({ address, name, refCode, stats }: { stats: CardStats; address: string; name: string; refCode?: string | null }) {
   const { address: viewer } = useAccount();
   const isOwner = !!viewer && viewer.toLowerCase() === address.toLowerCase();
   const [copied, setCopied] = useState(false);
@@ -59,30 +60,26 @@ export default function PassportActions({ address, name, refCode }: { address: s
   const passUrl = useMemo(() => `${base}/pass/${code}?ref=${code}`, [base, code]);
   const playUrl = useMemo(() => `${base}/?ref=${code}`, [base, code]);
 
-  // Save the passport as a PNG · reuses the OG card (it IS the designed
-  // shareable asset — one renderer, no drift). Mobile: native share sheet with
-  // the image file; desktop: straight download.
   const [savingCard, setSavingCard] = useState(false);
+  const [cardError, setCardError] = useState(false);
   const saveCard = async () => {
     if (savingCard) return;
     setSavingCard(true);
+    setCardError(false);
     try {
-      const res = await fetch(`/pass/${address}/opengraph-image`);
-      const blob = await res.blob();
-      const file = new File([blob], "gamearena-passport.png", { type: "image/png" });
-      if (navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: "My Game Arena passport", text: `My Game Arena passport ⚔️ ${passUrl}` });
-          return;
-        } catch { /* cancelled → fall through to download */ }
-      }
+      const blob = await passportCard(name, stats, code);
+      const link = document.createElement("a");
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "gamearena-passport.png";
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {} finally {
+      link.href = url;
+      link.download = "gamearena-passport.png";
+      document.body.append(link);
+      try { link.click(); } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+    } catch {
+      setCardError(true);
+    } finally {
       setSavingCard(false);
     }
   };
@@ -103,8 +100,7 @@ export default function PassportActions({ address, name, refCode }: { address: s
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {!isOwner && <AddFriendButton wallet={address} />}
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {isOwner ? (
         <>
           <button
@@ -114,16 +110,18 @@ export default function PassportActions({ address, name, refCode }: { address: s
             {copied ? "Link copied" : "Share my passport"}
           </button>
           <button
+            disabled={savingCard}
             onClick={saveCard}
             style={{ borderRadius: 16, border: `1px solid ${T.hairline}`, background: "#fff", color: T.inkDim, padding: "13px", fontFamily: T.display, fontSize: 16, cursor: savingCard ? "wait" : "pointer" }}
           >
-            {savingCard ? "Making the image…" : "Save as image"}
+            {savingCard ? "Making the image…" : "Download passport"}
           </button>
+          {cardError && <p role="alert">Couldn’t make your card. Check that your pet has loaded and try again.</p>}
           <div style={{ textAlign: "center", fontFamily: T.body, fontSize: 13, lineHeight: 1.45, color: T.inkSoft, fontWeight: 600 }}>
             {refCount !== null && refCount > 0 ? (
               <span style={{ color: "#166534" }}>🎉 {refCount} joined through you{refVerified !== null ? <> · <strong>{refVerified} verified now</strong></> : null}{refCode ? <> · code: <strong>{refCode}</strong></> : null}</span>
             ) : refCode ? (
-              <>Your code is <strong style={{ color: "#6d28d9" }}>{refCode}</strong> . A referral counts once your friend verifies.</>
+              <>Your code is <strong style={{ color: "#6d28d9" }}>{refCode}</strong>. A referral counts once your friend verifies.</>
             ) : (
               <>A referral counts once your friend verifies.</>
             )}
@@ -140,6 +138,7 @@ export default function PassportActions({ address, name, refCode }: { address: s
           <div style={{ textAlign: "center", fontFamily: T.body, fontSize: 13, lineHeight: 1.45, color: T.inkSoft, fontWeight: 600 }}>
             Free to play. Nothing to download.
           </div>
+          <AddFriendButton wallet={address} />
         </>
       )}
     </div>

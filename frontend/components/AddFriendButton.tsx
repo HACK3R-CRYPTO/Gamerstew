@@ -28,4 +28,4 @@ export default function AddFriendButton({ wallet }: { wallet: string }) {
     {err && <div role="status" style={{ textAlign: "center", fontSize: 13.5, fontWeight: 600, color: "#b91c1c" }}>{err}</div>}
   </>);
 }
-const base: React.CSSProperties = { borderRadius: 16, border: "none", background: "linear-gradient(180deg, #7c3aed, #6d28d9)", color: "#fff", padding: "14px", fontWeight: 800, fontSize: 16, cursor: "pointer", boxShadow: "0 5px 0 #4c1d95", transition: "background .18s ease" };
+const base: React.CSSProperties = { borderRadius: 16, border: "1px solid #cebbf4", background: "#fff", color: "#5822ad", padding: "14px", fontWeight: 800, fontSize: 16, cursor: "pointer", transition: "background .18s ease" };

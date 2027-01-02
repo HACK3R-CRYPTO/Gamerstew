@@ -21,7 +21,7 @@ async function request(
       action === "public" ? "/api/kickoff" : "/internal/kickoff/" + action;
     const res = await fetch(backend + url, {
       cache: "no-store",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(action === "public" ? 6000 : 12000),
       redirect: "error",
       ...(action === "public"
         ? { headers: { "x-internal-secret": secret ?? "" } }
@@ -68,7 +68,11 @@ async function request(
       !Array.isArray(data.games)
     )
       return reply({ error: unavailable }, 503);
-    return reply(action === "public" ? { ...data, me: null } : data);
+    if (action !== "public") return reply(data);
+    const {phase,startsAt,endsAt,day,games,entrants,gameplay,invites} = data;
+    return Response.json({phase,startsAt,endsAt,day,games,entrants,gameplay,invites,me:null}, {
+      headers: {"Cache-Control":"public, max-age=0, s-maxage=5, stale-while-revalidate=5"},
+    });
   } catch {
     return reply({ error: unavailable }, 503);
   }
@@ -83,11 +87,13 @@ async function verifyMiniPayKickoffSig(
   message: string | null,
   wallet: string,
   action: "view" | "register",
+  referrer?: string,
 ): Promise<boolean> {
   if (!sig || !message) return false;
   try {
     const parts = message.split("|");
-    if (parts.length !== 4 || parts[0] !== "GameArena" || parts[1] !== "kickoff") return false;
+    if (parts.length !== (action === "register" ? 5 : 4) || parts[0] !== "GameArena" || parts[1] !== "kickoff") return false;
+    if (action === "register" && parts[4] !== (referrer ?? "direct")) return false;
     if (parts[2] !== action) return false;
     if (!/^\d+$/.test(parts[3])) return false;
     const ts = Number(parts[3]);
@@ -118,16 +124,16 @@ export async function POST(req: Request) {
       401,
     );
   }
+  const referrer = req.headers.get("x-invite") ?? undefined;
   const authed = token
     ? await tokenPrimaryWallet(token, wallet).catch(() => false)
-    : await verifyMiniPayKickoffSig(miniSig, miniMsg, wallet, action);
+    : await verifyMiniPayKickoffSig(miniSig, miniMsg, wallet, action, referrer);
   if (!authed) {
     return reply(
       { error: "Sign in again to confirm your player account." },
       401,
     );
   }
-  const referrer = req.headers.get("x-invite") ?? undefined;
   if (referrer !== undefined && !/^[a-f0-9]{32}$/.test(referrer))
     return reply(
       { error: "Invalid invite link.", code: "invalid_invite" },

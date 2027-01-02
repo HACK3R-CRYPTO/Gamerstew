@@ -2,8 +2,7 @@
 // Mirrors the passport hero instead of a flat gradient: the player's equipped
 // HABITAT is the scene, their pet stands in it, name + rank + stats ride a
 // dark bottom gradient (WCAG-grade legibility over imagery — the NN/g
-// text-over-images rule). This is the card people save and the card link
-// previews show — one asset, both jobs.
+// text-over-images rule). Link previews stay landscape. Player downloads use the portrait canvas.
 
 import { ImageResponse } from "next/og";
 import { getPassport, resolvePassHandle } from "@/lib/passport";

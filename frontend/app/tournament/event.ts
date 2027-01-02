@@ -25,6 +25,7 @@ export type EventData = {
     variety: number;
     returned: number;
     regular: number;
+    friends?: {days:number; games:number}[];
   };
 };
 
@@ -65,6 +66,7 @@ export function presentation(data?: EventData): ArenaProps {
           days: me.days,
           gamesToday: me.gamesToday,
           invited: me.invited,
+          friends: me.friends,
           milestones: [me.activated, me.variety, me.returned, me.regular],
         }
       : undefined,

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { HOME_GAMES } from "@/components/home/HomeGames";
+import { HOME_GAMES } from "@/lib/gameCatalog";
 import s from "./arena.module.css";
 
 export type Entry = {
@@ -28,6 +28,7 @@ export type ArenaProps = {
     milestones?: number[];
     gamesToday?: string[];
     invited?: number;
+    friends?: {days:number; games:number}[];
   };
   actionLabel?: string;
   onAction?: () => void;
@@ -261,6 +262,28 @@ const referral = [
   ["Played on two different days", 5],
   ["Played on five different days", 10],
 ] as const;
+function FriendProgress({friends}:{friends:{days:number;games:number}[]}) {
+  const [page,setPage]=useState(0);
+  const last=Math.max(0, Math.ceil(friends.length / 5)-1);
+  const current=Math.min(page,last);
+  return <details className={s.friends}>
+    <summary>View each friend’s progress</summary>
+    <p>Friends are numbered in the order they joined. Only you can see this list.</p>
+    {friends.slice(current*5,current*5+5).map(({games,days}, index)=>{
+      const number=current*5+index+1;
+      const earned=[days>=1,games>=3,days>=2,days>=5];
+      const points=referral.reduce((sum,[,amount],i)=>sum+(earned[i]?amount:0),0);
+      return <div className={s.friend} key={number}>
+        <div><b>Friend {number}</b><strong>{points} / 30 pts</strong></div>
+        <div>{["First game","3 games","2 days","5 days"].map((label,i)=>
+          <span key={label} data-earned={earned[i]} aria-label={label+(earned[i]?", complete":", pending")}>{earned[i]?"✓ ":"○ "}{label}</span>
+        )}</div>
+      </div>;
+    })}
+    {last>0&&<div className={s.pager}><button disabled={!current} onClick={()=>setPage(current-1)}>Previous</button><span>{current+1} / {last+1}</span><button disabled={current===last} onClick={()=>setPage(current+1)}>Next</button></div>}
+  </details>;
+}
+
 function displayTime(value?: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   return (
@@ -342,7 +365,7 @@ export default function Arena({
   const status = unavailable
     ? "Status unavailable"
     : loading
-      ? "Loading event"
+      ? "Tournament"
       : ended
         ? "Final standings"
         : live
@@ -402,7 +425,9 @@ export default function Arena({
           </button>
         </nav>
         <section className={s.hero}>
+          <div className={s.banner}>
           <Cup />
+          <div>
           <div className={s.eyebrow}>
             <i />
             {status}
@@ -410,17 +435,19 @@ export default function Arena({
           <h1>
             2027 <em>Kickoff</em>
           </h1>
+          </div>
+          </div>
           <p>
             {live && !registered ? (
-              "The 9-day event is live. Enter now to compete on both the gameplay and invite leaderboards."
+              "Enter once to compete in gameplay and invites."
             ) : ended ? (
               "See who led the gameplay and invite boards across nine days of play."
             ) : live ? (
               "Score in today’s featured game, play all three for a bonus, and keep inviting active friends."
             ) : registered ? (
-              "You’re registered. Invite new players before and throughout the 9 days to compete on both boards."
+              "You’re in. Invite friends now. Earn points when they play during the event."
             ) : phase === "upcoming" ? (
-              "Verify your account and get your GamePass to enter. One registration puts you on both leaderboards."
+              "One entry, two leaderboards. Verify your account and get your GamePass to join."
             ) : (
               <>
                 Nine days. Two leaderboards.
@@ -443,7 +470,9 @@ export default function Arena({
                 {label} <span>↓</span>
               </a>
             )}
-            {!loading && <span>{dateText}</span>}
+            {!loading && dateText && <span className={s.timing}>
+              {dateText.split(" · ").map((part,i)=><span key={i}>{part}</span>)}
+            </span>}
           </div>
         </section>
         {error && (
@@ -487,7 +516,7 @@ export default function Arena({
               <span>{cutoff ? `Day ends ${cutoff}` : "3 games · 9 days"}</span>
             </div>
             <div className={s.cards}>
-              {[...new Set(schedule)].map((id) => {
+              {[...new Set(today ? [today,...schedule] : schedule)].map((id) => {
                 const game = HOME_GAMES.find(
                   (g) => g.id === (id === "strike" ? "streetstrike" : id),
                 );
@@ -553,7 +582,9 @@ export default function Arena({
                 </div>
               )}
               {loading ? (
-                <p className={s.empty}>Checking the standings…</p>
+                <div className={s.skeleton} role="status" aria-label="Loading standings">
+                  <span/><span/><span/>
+                </div>
               ) : board.length ? (
                 <>
                   <ol
@@ -636,6 +667,7 @@ export default function Arena({
                     <span style={{ opacity: 0.78 }}>Your position</span>
                     <strong>{me?.invites?.rank ? `#${me.invites.rank}` : "—"}</strong>
                   </div>
+                  {!!me?.friends?.length && <FriendProgress friends={me.friends} />}
                   {canInvite && (
                     <button
                       className={s.invite}
@@ -651,7 +683,7 @@ export default function Arena({
               <h3>{friends ? "Points per friend" : "How to score"}</h3>
               <p>
                 {friends
-                  ? "Invite as many friends as you like. Registration alone earns 0 pts — each genuinely active friend earns up to 30 pts."
+                  ? "Invite as many friends as you like. Each friend can earn you up to 30 points through ranked play. Joining alone earns zero."
                   : "Play ranked games during the event. Invite points stay on a separate board."}
               </p>
               <ul className={s.rules}>
@@ -676,11 +708,14 @@ export default function Arena({
         </section>
         <details ref={rules} className={s.details}>
           <summary>Event rules</summary>
+          <h3>Prize pool</h3>
+          <p>₦50,000 worth of G$ across the tournament. Entry is free.</p>
+          {startAt && endAt && <p>Starts {displayTime(startAt)}. Ends {displayTime(endAt)}.</p>}
           <h3>How to enter</h3>
           <p>
             Verify your account, get your GamePass and enter before kickoff or
             at any point during the nine days. One registration enters you on
-            both leaderboards. Entry is free.
+            both leaderboards. Only runs started after registration and confirmed during the event count.
           </p>
           <h3>Gameplay</h3>
           <p>
@@ -701,7 +736,7 @@ export default function Arena({
             ends. Existing accounts and self-invites do not count.
           </p>
           <p>
-            Each friend can complete each milestone once. Their three different
+            Registration alone earns zero. Your friend’s first confirmed ranked score earns you 10 points. Each milestone counts once. Their three different
             games can be spread across the event. You can invite as many new
             players as you like.
           </p>
