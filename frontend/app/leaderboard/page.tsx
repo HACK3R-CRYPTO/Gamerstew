@@ -467,10 +467,10 @@ export default function EventsPage() {
   // All-time tab state
   const [allEntries, setAllEntries] = useState<AllTimeEntry[] | null>(null);
   const [allPage, setAllPage] = useState(0);
-  const [myAllRank, setMyAllRank] = useState<{ rank: number; peak: number } | null>(null);
+  const [remoteRank, setRemoteRank] = useState<{ owner:string; rank: number; peak: number } | null>(null);
   // Detail modal · opens when a past event card is tapped.
   const [selectedEvent, setSelectedEvent] = useState<SelectedEvent | null>(null);
-  const [sprintAllowed, setSprintAllowed] = useState(false); // private sprint entry, only for roster/host
+  const [sprint,setSprint]=useState<{owner:string;startsAt:string;endsAt:string;host:boolean}|null>(null); // private sprint entry, only for roster/host
 
   useEffect(() => {
     const update = () => setIsDesktop(window.innerWidth >= 900);
@@ -479,13 +479,15 @@ export default function EventsPage() {
     return () => window.removeEventListener("resize", update);
   }, []);
 
-  // Private sprint entry card — the backend decides if this wallet is on the
-  // roster (or is the host), so the roster never ships to the client.
-  useEffect(() => {
-    if (!address) { setSprintAllowed(false); return; }
-    fetch(`/api/sprint?wallet=${address}`, { cache: "no-store" })
-      .then((r) => r.json()).then((j) => setSprintAllowed(!!j?.viewer?.allowed)).catch(() => setSprintAllowed(false));
-  }, [address]);
+  useEffect(()=>{
+    if(!address)return;
+    let active=true;
+    fetch("/api/sprint?wallet="+address,{cache:"no-store",signal:AbortSignal.timeout(9000)})
+      .then(r=>r.ok?r.json():null)
+      .then(d=>{if(active)setSprint(d?.viewer?.allowed&&d.event?{owner:address,startsAt:d.event.startsAt,endsAt:d.event.endsAt,host:!!d.viewer.isHost}:null)})
+      .catch(()=>{if(active)setSprint(null)});
+    return ()=>{active=false};
+  },[address]);
 
   // LIVE + PAST data — pulled from the same endpoints the legacy /leaderboard uses.
   useEffect(() => {
@@ -561,17 +563,20 @@ export default function EventsPage() {
     return () => { cancelled = true; };
   }, [tab, allEntries]);
 
-  useEffect(() => {
-    if (!address || !allEntries) { setMyAllRank(null); return; }
+  const localRank = useMemo(() => {
+    if (!address || !allEntries) return null;
     const i = allEntries.findIndex(e => e.player.toLowerCase() === address.toLowerCase());
-    if (i >= 0) { setMyAllRank({ rank: i + 1, peak: allEntries[i].score }); return; }
+    return i < 0 ? null : {rank:i+1,peak:allEntries[i].score};
+  }, [address,allEntries]);
+  const myAllRank = localRank ?? (remoteRank && remoteRank.owner===address ? remoteRank : null);
+  useEffect(() => {
+    if (!address || !allEntries || localRank) return;
     let cancelled = false;
     fetchPlayerAllTimeCombinedStats(address).then(s => {
-      if (cancelled) return;
-      setMyAllRank(s ? { rank: s.rank, peak: s.peak } : null);
+      if (!cancelled) setRemoteRank(s ? { owner:address, rank:s.rank, peak:s.peak } : null);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [address, allEntries]);
+  }, [address, allEntries, localRank]);
 
   // Combined PAST events list, sorted by sealed_at (newest first).
   const pastUnified: UnifiedPastEvent[] = useMemo(() => {
@@ -738,30 +743,12 @@ export default function EventsPage() {
 
       <div style={{ maxWidth: isDesktop ? 1180 : 480, margin: "0 auto", padding: isDesktop ? "16px 32px 130px" : "12px 16px 110px", display: "flex", flexDirection: "column", gap: 16 }}>
 
-        <div>
-          <div style={{ fontFamily: T.body, fontSize: 11, color: T.inkSoft, fontWeight: 700, letterSpacing: "0.16em" }}>RANKS</div>
-          <h2 style={{ fontFamily: T.display, fontSize: isDesktop ? 32 : 24, color: T.ink, margin: "4px 0 0", letterSpacing: "-0.01em" }}>Rankings</h2>
-          <p style={{ fontFamily: T.body, fontSize: 14, color: T.inkDim, margin: "6px 0 0", lineHeight: 1.45 }}>See who is on top this week, game by game.</p>
-        </div>
+        <h1 style={{ fontFamily: T.display, fontSize: isDesktop ? 32 : 26, color: T.ink, margin: 0 }}>Rankings</h1>
 
         {/* 2027 Kickoff Tournament · visible immediately on Ranks above the tabs */}
-        <KickoffTeaser isDesktop={isDesktop} />
+        <KickoffTeaser />
 
-        {/* Private Sprint · only rendered when the backend confirms this wallet
-            is on the roster (or is the host). Invisible to everyone else. */}
-        {sprintAllowed && (
-          <Link href="/sprint" style={{ textDecoration: "none", color: "inherit" }}>
-            <div style={{ position: "relative", overflow: "hidden", borderRadius: 18, padding: "16px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
-              background: "linear-gradient(115deg, rgba(16,109,87,0.55) 0%, rgba(255,255,255,0.96) 60%, rgba(20,8,52,0.9) 100%)", border: "1px solid rgba(52,211,153,0.4)" }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontFamily: T.body, fontSize: 11, fontWeight: 900, letterSpacing: "0.16em", color: "#047857", textTransform: "uppercase" }}>Private Sprint · Invite only</div>
-                <div style={{ fontFamily: T.display, fontSize: isDesktop ? 22 : 19, color: T.ink, marginTop: 4 }}>You're in — open the room</div>
-                <div style={{ fontFamily: T.body, fontSize: 12, color: T.inkDim, marginTop: 3 }}>$50 in G$ · top 10 · 5 days. See the live board and your rank.</div>
-              </div>
-              <span style={{ flexShrink: 0, fontFamily: T.display, fontSize: 24, color: "#047857" }}>→</span>
-            </div>
-          </Link>
-        )}
+        {sprint && sprint.owner===address && <SprintLink {...sprint}/>}
 
         {/* LIVE / PAST / ALL-TIME tab switcher */}
         <div style={{ display: "inline-flex", gap: 2, padding: 4, borderRadius: 999, background: "#fff", border: `1px solid ${T.hairline}`, alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto" }}>
@@ -1357,4 +1344,22 @@ function LiveClimbBody({ data, address }: { data: MarkovClimbData; address?: str
       </div>
     </div>
   );
+}
+
+function SprintLink({startsAt,endsAt,host}:{startsAt:string;endsAt:string;host:boolean}){
+  const [now,setNow]=useState(Date.now);
+  const next=[Date.parse(startsAt),Date.parse(endsAt)].find(t=>t>now);
+  useEffect(()=>{
+    if(!next)return;
+    const timer=setTimeout(()=>setNow(Date.now()), Math.min(2147483647,next-Date.now()+50));
+    return ()=>clearTimeout(timer);
+  },[next,now]);
+  const label=now>=Date.parse(endsAt)?"Final results":now<Date.parse(startsAt)?"Upcoming":"Live standings";
+  return <Link href="/sprint" style={{display:"flex",gap:12,alignItems:"center",padding:"14px 18px",borderRadius:18,border:"1px solid #d8cbef",color:"#26134b",background:"white",textDecoration:"none"}}>
+    <div style={{flex:1}}>
+      <div style={{fontSize:12,fontWeight:750,color:"#634c85"}}>Private Sprint · {host?"Host view":"Invite only"}</div>
+      <strong style={{font:'22px "Melon Pop",system-ui'}}>{label}</strong>
+    </div>
+    <span aria-hidden style={{fontSize:24,color:"#632dc6"}}>→</span>
+  </Link>
 }

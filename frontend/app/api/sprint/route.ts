@@ -9,14 +9,14 @@ export async function GET(req: Request) {
   const wallet = new URL(req.url).searchParams.get("wallet") || "";
   try {
     const r = await fetch(`${backend}/api/sprint?wallet=${encodeURIComponent(wallet)}`, {
-      cache: "no-store",
+      cache: "no-store", signal: AbortSignal.timeout(7000),
       headers: { "x-internal-secret": process.env.INTERNAL_SECRET || "" },
     });
     if (!r.ok) throw new Error(`backend ${r.status}`);
     return NextResponse.json(await r.json(), {
-      headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" },
+      headers: { "Cache-Control": "private, no-store" },
     });
   } catch {
-    return NextResponse.json({ event: null, viewer: { allowed: false }, board: [] });
+    return NextResponse.json({error:"Sprint unavailable"},{status:503,headers:{"Cache-Control":"private, no-store"}});
   }
 }

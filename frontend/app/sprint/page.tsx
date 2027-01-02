@@ -69,49 +69,38 @@ function Confetti({ p }: { p: typeof CONFETTI[number] }) {
 }
 
 // Character podium · the app's own board language (mirrors the Cup).
-function Podium({ rows, dollarOf }: { rows: Row[]; dollarOf: (g: number) => number }) {
+function Podium({ rows }: { rows: Row[] }) {
   const P = [
     { char: "/characters/char1.png", e: rows[0], color: "#b45309", w: 18, bottom: 38, left: 50, z: 3 },
     { char: "/characters/char2.png", e: rows[1], color: "#475569", w: 16, bottom: 33, left: 32, z: 2 },
     { char: "/characters/char3.png", e: rows[2], color: "#f97316", w: 16, bottom: 32, left: 67, z: 2 },
   ];
   return (
-    <div style={{ position: "relative", width: "100%", maxWidth: 520, aspectRatio: "3 / 2", margin: "0 auto" }}>
+    <div style={{ position: "relative", width: "100%", maxWidth: 420, aspectRatio: "3 / 2", margin: "0 auto" }}>
       <img src="/characters/podium.png" alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", filter: "drop-shadow(0 20px 40px rgba(0,0,0,0.6))", zIndex: 1 }} />
       {CONFETTI.map((p, i) => <Confetti key={i} p={p} />)}
       {P.map((pl) => pl.e && (
         <img key={pl.left} src={pl.char} alt="" style={{ position: "absolute", left: `${pl.left}%`, bottom: `${pl.bottom}%`, transform: "translateX(-50%)", width: `${pl.w}%`, zIndex: pl.z, objectFit: "contain", filter: `drop-shadow(0 4px 8px rgba(0,0,0,0.5)) drop-shadow(0 0 14px ${pl.color}55)` }} />
       ))}
-      {P.map((pl) => {
-        if (!pl.e) return null;
-        const labelBottom = pl.bottom + pl.w * 2.25 + 1;
-        return (
-          <div key={`l${pl.left}`} style={{ position: "absolute", left: `${pl.left}%`, bottom: `${labelBottom}%`, transform: "translateX(-50%)", textAlign: "center", zIndex: 4, pointerEvents: "none", whiteSpace: "nowrap" }}>
-            <div style={{ color: "#fff", fontSize: 12, fontWeight: 900, letterSpacing: "0.02em", textShadow: `0 0 10px ${pl.color}dd, 0 2px 4px rgba(0,0,0,0.8)` }}>{pl.e.you ? "You" : (pl.e.name || short(pl.e.wallet))}</div>
-            <div style={{ color: pl.color, fontFamily: T.display, fontSize: 14, textShadow: `0 0 14px ${pl.color}, 0 2px 4px rgba(0,0,0,0.8)`, marginTop: 2 }}>≈${dollarOf(pl.e.prizeG)}</div>
-          </div>
-        );
-      })}
     </div>
   );
 }
 
-// Glowing gradient-ring pill · one board row (ranks 4+).
 function Pill({ e, dollarOf, winners }: { e: Row; dollarOf: (g: number) => number; winners: number }) {
-  const inMoney = e.rank != null && e.rank <= winners;
   const played = e.rank != null;
+  const inMoney = e.rank != null && e.rank <= winners && e.prizeG>0;
   const tint = e.you ? T.green : inMoney ? T.gold : T.accent;
   return (
-    <div style={{ borderRadius: 999, padding: 2, background: `linear-gradient(135deg, ${tint} 0%, ${tint}55 100%)`, boxShadow: `0 0 10px ${tint}33, 0 5px 14px rgba(0,0,0,0.45)`, opacity: played ? 1 : 0.6 }}>
-      <div style={{ borderRadius: 999, background: e.you ? `linear-gradient(90deg, ${tint}2e 0%, rgba(255,255,255,0.96) 100%)` : "linear-gradient(90deg, rgba(24,12,56,0.92) 0%, rgba(12,6,34,0.95) 100%)", padding: "8px 15px 8px 8px", display: "flex", alignItems: "center", gap: 11 }}>
+    <div style={{ borderRadius: 16, border: e.you?"2px solid #047857":"1px solid #e1d9f5", background:e.you?"#ebfff7":"white" }}>
+      <div style={{padding: "11px 15px", display: "flex", alignItems: "center", gap: 11 }}>
         <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, borderRadius: 999, background: `${tint}22`, border: `1px solid ${tint}66`, fontFamily: T.display, fontSize: 12.5, color: T.ink, flexShrink: 0 }}>{e.rank ?? "–"}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.you ? `You · ${e.name || short(e.wallet)}` : (e.name || short(e.wallet))}</div>
-          <div style={{ fontSize: 10, color: T.inkSoft }}>{played ? `${e.score} pts` : "not played yet"}</div>
+          <div style={{ fontSize: 13, color: T.inkSoft }}>{played ? `${e.score} pts` : "not played yet"}</div>
         </div>
         {inMoney
           ? <span style={{ fontFamily: T.display, fontSize: 14, color: T.gold, flexShrink: 0 }}>≈${dollarOf(e.prizeG)}</span>
-          : played && <span style={{ fontSize: 9.5, color: T.inkSoft, flexShrink: 0, fontWeight: 700 }}>chasing top {winners}</span>}
+          : null}
       </div>
     </div>
   );
@@ -152,20 +141,58 @@ function Expandable({ title, tint, defaultOpen, children }: { title: string; tin
 export default function SprintPage() {
   const router = useRouter();
   const { address } = useAccount();
-  const [data, setData] = useState<Sprint | null>(null);
+  const [snapshot,setSnapshot]=useState<{owner:string;data:Sprint}|null>(null);
+  const owner=address??"";
+  const data=snapshot?.owner===owner?snapshot.data:null;
+  const [errorOwner,setErrorOwner]=useState<string|null>(null);
+  const [attempt,retry]=useState(0);
   const [now, setNow] = useState(Date.now());
   const [isDesktop, setIsDesktop] = useState(false);
 
   useEffect(() => { const u = () => setIsDesktop(window.innerWidth >= 900); u(); window.addEventListener("resize", u); return () => window.removeEventListener("resize", u); }, []);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  useEffect(() => {
-    const q = address ? `?wallet=${address}` : "";
-    const load = () => fetch(`/api/sprint${q}`, { cache: "no-store" }).then((r) => r.json()).then(setData).catch(() => {});
-    load();
-    const t = setInterval(() => { if (!document.hidden) void load(); }, 20000) /* a tab nobody is looking at does not need fresh data */;
-    return () => clearInterval(t);
-  }, [address]);
+  const end=data?.event?.endsAt;
+  useEffect(()=>{
+    if(!end || Date.parse(end)<=Date.now())return;
+    const t=setInterval(()=>{
+      const time=Date.now();
+      if(time>=Date.parse(end))clearInterval(t);
+      if(!document.hidden || time>=Date.parse(end))setNow(time);
+    },1000);
+    return ()=>clearInterval(t);
+  },[end]);
+  useEffect(()=>{
+    let active=true,pending=false,finished=false;
+    let timer:ReturnType<typeof setTimeout>;
+    const load=async()=>{
+      if(document.hidden||pending||finished)return;
+      pending=true;
+      clearTimeout(timer);
+      let delay=20000;
+      try{
+        const r=await fetch("/api/sprint"+(owner?"?wallet="+owner:""),{cache:"no-store",signal:AbortSignal.timeout(10000)});
+        if(!r.ok)throw Error();
+        const result:Sprint=await r.json();
+        if(!active)return;
+        const time=Date.now();
+        setNow(time);
+        setSnapshot({owner,data:result});
+        setErrorOwner(null);
+        const remaining=Date.parse(result.event?.endsAt??"")-time;
+        finished=!result.viewer?.allowed||!result.event||remaining<=0;
+        if(remaining>0)delay=Math.min(delay,remaining+500);
+      }catch{
+        if(active)setErrorOwner(owner);
+      }finally{
+        pending=false;
+        if(active&&!finished)timer=setTimeout(load,delay);
+      }
+    };
+    void load();
+    document.addEventListener("visibilitychange",load);
+    return ()=>{active=false;clearTimeout(timer);document.removeEventListener("visibilitychange",load)};
+  },[owner,attempt]);
 
+  const error=errorOwner===owner && <Card><div role="alert">Couldn’t refresh the sprint. <button style={{minHeight:44,color:T.accent,fontWeight:800}} onClick={()=>{setErrorOwner(null);retry(n=>n+1)}}>Retry</button></div></Card>;
   const wrap = (child: React.ReactNode) => (
     <div style={{ minHeight: "100vh", width: "100%", background: T.bg, color: T.ink, fontFamily: T.body }}>
       <AppHeader />
@@ -174,7 +201,7 @@ export default function SprintPage() {
     </div>
   );
 
-  if (!data) return wrap(<div style={{ color: T.inkSoft, fontSize: 13, paddingTop: 46, textAlign: "center" }}>Opening the room…</div>);
+  if (!data) return wrap(error || <div style={{ color: T.inkSoft, fontSize: 13, paddingTop: 46, textAlign: "center" }}>Opening the room…</div>);
 
   const ev = data.event;
 
@@ -206,6 +233,7 @@ export default function SprintPage() {
   const played = data.board.filter((r) => r.rank != null);
   const podium = played.slice(0, 3);
   const rest = played.slice(3);
+
   const notPlayed = data.board.filter((r) => r.rank == null);
   const yourRank = data.viewer.rank;
 
@@ -224,13 +252,13 @@ export default function SprintPage() {
           <span style={{ fontSize: 9.5, fontWeight: 900, letterSpacing: "0.12em", color: T.gold, textTransform: "uppercase" }}>Invite only · {ev.rosterSize}</span>
         </span>
       </div>
-      <h1 style={{ fontFamily: T.display, fontSize: isDesktop ? 32 : 27, margin: "7px 0 0", letterSpacing: "-0.01em", lineHeight: 1.05 }}>The {ev.rosterSize}. One board.</h1>
+      <h1 style={{ fontFamily: T.display, fontSize: isDesktop ? 32 : 27, margin: "7px 0 0", letterSpacing: "-0.01em", lineHeight: 1.05 }}>{phase==="ended"?"Final standings":"Sprint standings"}</h1>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 9, flexWrap: "wrap" }}>
         <span style={{ fontFamily: T.display, fontSize: 28, color: T.gold, textShadow: `0 0 22px ${T.gold}55` }}>${ev.usd}</span>
         <span style={{ fontSize: 11, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase" }}>in G$ · top {ev.winners} split</span>
         {countdown && (
           <span style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: "6px 12px", borderRadius: 999, background: "rgba(251,191,36,0.12)", border: `1px solid ${T.gold}44` }}>
-            <Eyebrow tint="rgba(253,230,138,0.8)">{phase === "upcoming" ? "starts in" : "ends in"}</Eyebrow>
+            <Eyebrow tint={T.gold}>{phase === "upcoming" ? "starts in" : "ends in"}</Eyebrow>
             <span style={{ fontFamily: T.display, fontSize: 15, color: T.gold, fontVariantNumeric: "tabular-nums" }}>{countdown}</span>
           </span>
         )}
@@ -242,17 +270,17 @@ export default function SprintPage() {
   const statusStrip = data.viewer.isHost ? (
     <Card style={{ borderColor: `${T.accent}55`, background: `radial-gradient(120% 140% at 100% 0%, ${T.accent}22, transparent 55%), ${T.surface}`, padding: "11px 15px" }}>
       <Eyebrow tint={T.accent}>Host view</Eyebrow>
-      <div style={{ fontSize: 12.5, color: T.inkDim, marginTop: 3 }}>You can see the whole room — you&apos;re running it, not competing.</div>
+      <div style={{ fontSize: 12.5, color: T.inkDim, marginTop: 3 }}>Your scores are excluded from the standings.</div>
     </Card>
   ) : (
     <Card style={{ borderColor: `${(yourRank && yourRank <= ev.winners) ? T.green : T.accent}55`, background: `radial-gradient(120% 140% at 100% 0%, ${(yourRank && yourRank <= ev.winners) ? T.green : T.accent}22, transparent 55%), ${T.surface}`, padding: "12px 15px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
       <div style={{ minWidth: 0 }}>
         <Eyebrow tint={(yourRank && yourRank <= ev.winners) ? T.green : T.accent}>Your standing</Eyebrow>
         <div style={{ fontFamily: T.display, fontSize: 19, marginTop: 2 }}>
-          {yourRank ? `#${yourRank}` : phase === "upcoming" ? "You're in" : "Not on the board yet"}
+          {yourRank ? `#${yourRank}` : phase === "upcoming" ? "You're in" : phase==="ended"?"Unranked":"Not on the board yet"}
         </div>
         <div style={{ fontSize: 11, color: T.inkSoft, marginTop: 2 }}>
-          {yourRank
+          {phase==="ended" ? (yourRank ? `${data.viewer.score} points` : "No score recorded") : yourRank
             ? (yourRank <= ev.winners ? `In the money · ${data.viewer.score} pts · keep climbing` : `${data.viewer.score} pts · crack the top ${ev.winners} to win`)
             : phase === "upcoming" ? "Warm up now so you start strong" : "Play any of the 3 games to join the board"}
         </div>
@@ -264,6 +292,7 @@ export default function SprintPage() {
   return wrap(
     <>
       {hero}
+      {error}
 
       {/* time progress · only while live */}
       {phase === "live" && (
@@ -309,14 +338,28 @@ export default function SprintPage() {
       {phase !== "upcoming" && (
         <>
           <div style={{ fontSize: 10.5, color: T.inkSoft, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", alignSelf: "center", textAlign: "center", padding: "0 12px" }}>
-            {phase === "ended" ? "Final board · winners paid in G$" : `Best score across the 3 games · top ${ev.winners} win`}
+            {phase === "ended" ? "Results · prizes shown in approximate USD" : `Best score across the 3 games · top ${ev.winners} win`}
           </div>
 
           {played.length === 0 ? (
-            <Card style={{ padding: 26, textAlign: "center", color: T.inkSoft, fontSize: 12.5 }}>No scores yet. Be the first on the board.</Card>
+            <Card style={{ padding: 26, textAlign: "center", color: T.inkSoft, fontSize: 12.5 }}>{phase==="ended"?"No scores recorded.":"No scores yet."}</Card>
           ) : (
             <>
-              <Podium rows={podium} dollarOf={dollarOf} />
+              <div style={{background:"radial-gradient(ellipse at 50% 70%,#7145bf,#231044 75%)",borderRadius:22,overflow:"hidden",color:"white"}}>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6,padding:"18px 10px 0",textAlign:"center",position:"relative",zIndex:5}}>
+                  {[1,0,2].map(i=>{
+                    const r=podium[i];
+                    return <div key={i} style={{minWidth:0}}>
+                      {r&&<><b style={{color:i===0?"#ffe392":"#e1d7ff"}}>#{r.rank}</b>
+                      <div style={{fontSize:14,fontWeight:750,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.you?"You":r.name||short(r.wallet)}</div>
+                      <div style={{fontSize:13,color:"#fff"}}>{r.score.toLocaleString()} pts</div>
+                      {r.prizeG > 0 && <div style={{color:"#ffe58c",fontFamily:T.display,fontSize:17}}>≈${dollarOf(r.prizeG)}</div>}
+                      </>}
+                    </div>
+                  })}
+                </div>
+                <div style={{marginTop:"-4%"}}><Podium rows={podium}/></div>
+              </div>
               {rest.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
                   {rest.map((e) => <Pill key={e.wallet} e={e} dollarOf={dollarOf} winners={ev.winners} />)}
